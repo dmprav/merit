@@ -5,21 +5,23 @@ import { invitationTokenInput } from "@merit/organizations/api";
 
 export const readWorkspaces = createServerFn({ method: "GET" }).handler(({ context }) => {
   return withActor(context.currentIdentity, async (actor) => {
-    const result = await context.organizations.workspaces(actor);
+    const result = await context.workspaceDiscovery.workspaces(actor);
     return {
       ...result,
       draftScope: actor.userId,
-      canAdminister: await context.organizations.canAdminister(actor),
+      canAdminister: await context.operatorOrganizations.canAdminister(actor),
     };
   });
 });
 export const readInvitation = createServerFn({ method: "GET" })
   .validator(invitationTokenInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.invitation(actor, data)),
+    withActor(context.currentIdentity, (actor) =>
+      context.invitationAcceptance.invitation(actor, data),
+    ),
   );
 export const acceptInvitation = createServerFn({ method: "POST" })
   .validator(invitationTokenInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.accept(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.invitationAcceptance.accept(actor, data)),
   );

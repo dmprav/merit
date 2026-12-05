@@ -11,7 +11,8 @@ in [application assembly](../../../app/src/server/services.server.ts).
 Define inputs and typed outcomes in the owner's API. Its service factory binds
 infrastructure and receives the current actor on every call. Web and MCP handlers
 call the named owner, such as `recommendations.saveRecommendation` for a proposal
-or `grantmaking.readApplicationPage` for a combined view. Transports resolve
+or `grantmakingPages.readApplicationPage` for a combined web view. The
+`roundClosure` service owns the closure preview and commands. Transports resolve
 identity, parse input, and present outcomes. They do not coordinate database writes.
 
 ## Preserve transaction and version guarantees

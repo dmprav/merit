@@ -7,14 +7,13 @@ import {
   endRoundInput,
   roundClosureSummarySchema,
   roundReadInput,
+  type RoundClosureService,
 } from "@merit/grantmaking/api";
 import type { Actor } from "@merit/identity";
 
-import type { GrantmakingOperations } from "./operations";
-
 const saved = z.object({ status: z.literal("ok") });
 
-export const createRoundClosureTools = (actor: Actor, operations: GrantmakingOperations) => [
+export const createRoundClosureTools = (actor: Actor, operations: RoundClosureService) => [
   defineActorTool(
     "get_funding_round_closure",
     {

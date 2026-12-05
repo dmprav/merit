@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, within } from "storybook/test";
 
 import { MessagesProvider } from "@merit/i18n";
-import type { OrganizationService } from "@merit/organizations/api";
+import type { AccessRequestService } from "@merit/organizations/api";
 
 import { accessRequest } from "../access-request-messages";
 import { AccessRequestDialog } from "./access-request";
@@ -14,7 +14,7 @@ const meta = {
   parameters: { controls: { disable: true } },
   args: {
     hydrated: true,
-    request: fn<OrganizationService["requestAccess"]>(async () => ({ status: "ok" as const })),
+    request: fn<AccessRequestService["requestAccess"]>(async () => ({ status: "ok" as const })),
   },
   decorators: [
     (Story) => (
@@ -55,7 +55,7 @@ export const Open: Story = {
 export const PseudoLocalised: Story = {
   name: "Pseudo-localised (text expansion)",
   args: {
-    request: fn<OrganizationService["requestAccess"]>(async () => ({
+    request: fn<AccessRequestService["requestAccess"]>(async () => ({
       status: "unavailable" as const,
     })),
   },
@@ -96,7 +96,7 @@ export const Validation: Story = {
   },
 };
 export const Submitting: Story = {
-  args: { request: fn<OrganizationService["requestAccess"]>(() => new Promise(() => {})) },
+  args: { request: fn<AccessRequestService["requestAccess"]>(() => new Promise(() => {})) },
   play: async (context) => {
     const dialog = await submit(context);
     await expect(dialog.getByRole("button", { name: "Submitting request…" })).toBeDisabled();
@@ -106,7 +106,9 @@ export const Submitting: Story = {
 };
 export const RateLimited: Story = {
   args: {
-    request: fn<OrganizationService["requestAccess"]>(async () => ({ status: "limited" as const })),
+    request: fn<AccessRequestService["requestAccess"]>(async () => ({
+      status: "limited" as const,
+    })),
   },
   play: async (context) => {
     const dialog = await submit(context);
@@ -118,7 +120,7 @@ export const RateLimited: Story = {
 };
 export const Unavailable: Story = {
   args: {
-    request: fn<OrganizationService["requestAccess"]>(async () => ({
+    request: fn<AccessRequestService["requestAccess"]>(async () => ({
       status: "unavailable" as const,
     })),
   },

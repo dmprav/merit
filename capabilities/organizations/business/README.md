@@ -6,20 +6,20 @@ and [team workflow](../../../docs/workflows/manage-team.md) explain the behavior
 
 ## Source ownership
 
-| Source                                                  | Responsibility                                                               |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `domain/`                                               | Membership decisions and invitation eligibility, without I/O.                |
-| `api/commands.ts`                                       | Provisioning, invitation, membership, and access-request inputs and results. |
-| `api/queries.ts`                                        | Workspace, organization, team, invitation, and history read shapes.          |
-| `api/identifiers.ts`, `api/records.ts`, `api/result.ts` | Definitions shared by commands and queries.                                  |
-| `api/service.ts`                                        | The explicit browser-safe service interface used by web and MCP.             |
-| `server/commands/`                                      | Authorization, transaction ownership, changes, and invitation delivery.      |
-| `server/queries/`                                       | Authorized reads and public result assembly.                                 |
-| `server/persistence/commands/`                          | Locks, decision-state reads, and writes in the caller's transaction.         |
-| `server/persistence/queries/`                           | Consumer reads and pagination SQL.                                           |
-| `server/persistence/`                                   | Schema, shared SQL predicates and lookups, and cross-capability scopes.      |
-| `server/service.ts`                                     | Binds commands and queries to the public interface.                          |
-| `server/demo.ts`                                        | Trusted demo creation, reset, entry limits, and cleanup.                     |
+| Source                                                  | Responsibility                                                                |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `domain/`                                               | Membership decisions and invitation eligibility, without I/O.                 |
+| `api/commands.ts`                                       | Provisioning, invitation, membership, and access-request inputs and results.  |
+| `api/queries.ts`                                        | Workspace, organization, team, invitation, and history read shapes.           |
+| `api/identifiers.ts`, `api/records.ts`, `api/result.ts` | Definitions shared by commands and queries.                                   |
+| `api/service.ts`                                        | Browser-safe contracts for public requests, operators, invitees, and members. |
+| `server/commands/`                                      | Authorization, transaction ownership, changes, and invitation delivery.       |
+| `server/queries/`                                       | Authorized reads and public result assembly.                                  |
+| `server/persistence/commands/`                          | Locks, decision-state reads, and writes in the caller's transaction.          |
+| `server/persistence/queries/`                           | Consumer reads and pagination SQL.                                            |
+| `server/persistence/`                                   | Schema, shared SQL predicates and lookups, and cross-capability scopes.       |
+| `server/service.ts`                                     | Binds commands and queries for application assembly.                          |
+| `server/demo.ts`                                        | Trusted demo creation, reset, entry limits, and cleanup.                      |
 
 The [architecture checks](../../../docs/guides/architecture-checks.md) enforce
 the dependency directions between these roles.

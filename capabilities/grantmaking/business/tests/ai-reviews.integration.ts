@@ -178,7 +178,7 @@ it("presents availability and provider with the application page, keeping saved 
     createGrantmakingService({
       database: (operation) => operation(db),
       aiReviewProvider: provider,
-    }).readApplicationPage(actor, address);
+    }).grantmakingPages.readApplicationPage(actor, address);
 
   expect(await read()).toMatchObject({
     aiReviews: [],

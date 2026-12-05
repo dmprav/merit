@@ -4,11 +4,11 @@ import { useTranslation } from "react-i18next";
 import { useAnalytics } from "@merit/analytics";
 import { useForm, useTranslatedSchema } from "@merit/forms";
 import { accessRequestInput } from "@merit/organizations/api";
-import type { OrganizationService } from "@merit/organizations/api";
+import type { AccessRequestService } from "@merit/organizations/api";
 
 /** A saved request closes the dialog; onSubmitted confirms it outside the dialog. */
 export const useAccessRequest = (
-  request: OrganizationService["requestAccess"],
+  request: AccessRequestService["requestAccess"],
   onSubmitted: () => void,
 ) => {
   const analytics = useAnalytics();

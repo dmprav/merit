@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import { withActor } from "@merit/auth/request";
 import type {
+  GrantmakingPageQueries,
   GrantmakingQueries,
   ApplicationRequest,
   PublicRoundRequest,
@@ -20,7 +21,7 @@ const workspaceFailure = (status: "not_found" | "forbidden") =>
 
 export const loadFundingRounds = (
   workspaceSlug: string,
-  services: WithIdentity<Pick<GrantmakingQueries, "listRounds">>,
+  services: WithIdentity<Pick<GrantmakingPageQueries, "listRounds">>,
 ) =>
   withActor(services.currentIdentity, async (actor) => {
     const result = await services.listRounds(actor, workspaceSlug);
@@ -29,7 +30,7 @@ export const loadFundingRounds = (
 
 export const loadFundingRoundPage = (
   input: PublicRoundRequest,
-  services: WithIdentity<Pick<GrantmakingQueries, "readRoundPage">>,
+  services: WithIdentity<Pick<GrantmakingPageQueries, "readRoundPage">>,
 ) =>
   withActor(services.currentIdentity, async (actor) => {
     const page = await services.readRoundPage(actor, input);
@@ -38,7 +39,7 @@ export const loadFundingRoundPage = (
 
 export const loadFundingApplicationPage = (
   input: ApplicationRequest,
-  services: WithIdentity<Pick<GrantmakingQueries, "readApplicationPage">>,
+  services: WithIdentity<Pick<GrantmakingPageQueries, "readApplicationPage">>,
 ) =>
   withActor(services.currentIdentity, async (actor) => {
     const page = await services.readApplicationPage(actor, input);
@@ -47,7 +48,7 @@ export const loadFundingApplicationPage = (
 
 export const loadWorkspaceApplications = (
   input: WorkspaceApplicationsInput,
-  services: WithIdentity<Pick<GrantmakingQueries, "listWorkspaceApplications">>,
+  services: WithIdentity<Pick<GrantmakingPageQueries, "listWorkspaceApplications">>,
 ) =>
   withActor(services.currentIdentity, async (actor) => {
     const result = await services.listWorkspaceApplications(actor, input);

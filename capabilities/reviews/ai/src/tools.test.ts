@@ -1,6 +1,6 @@
 import { assert, expect, it, vi } from "vite-plus/test";
 
-import type { ReviewerService, ReviewerSummary } from "@merit/reviews/api";
+import type { ReviewerParticipationService, ReviewerSummary } from "@merit/reviews/api";
 
 import { createReviewerTools } from "./tools";
 
@@ -52,7 +52,7 @@ it("lists only the signed-in reviewer's assignments without workspace or MCP ser
   const sam = assignment("sam");
   const jules = assignment("jules");
 
-  const listPage: ReviewerService["listPage"] = async (actor) => ({
+  const listPage: ReviewerParticipationService["listPage"] = async (actor) => ({
     status: "ok",
     value: {
       assignments: [sam, jules]
@@ -96,7 +96,7 @@ it("exposes a submission's delivery ticket only to Assistant execution", async (
     kind: "submission" as const,
   };
 
-  const submit: ReviewerService["submit"] = async () => ({
+  const submit: ReviewerParticipationService["submit"] = async () => ({
     status: "ok",
     value: { revision: 2 },
     reviewerDelivery,

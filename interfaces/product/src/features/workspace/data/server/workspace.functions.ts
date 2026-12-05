@@ -9,7 +9,7 @@ export const readWorkspace = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     return loadWorkspace(
       {
-        readWorkspace: context.organizations.readWorkspace,
+        readWorkspace: context.workspaceDiscovery.readWorkspace,
         currentIdentity: context.currentIdentity,
       },
       data,

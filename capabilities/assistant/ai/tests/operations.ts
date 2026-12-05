@@ -12,14 +12,19 @@ export const testAssistantOperations = (): Omit<AssistantOperations, "readWorksp
     reviewer: {
       ...ops.reviewer,
       assignmentAuthority: vi.fn<AssistantOperations["reviewer"]["assignmentAuthority"]>(),
-      forApplication: vi.fn<AssistantOperations["reviewer"]["forApplication"]>(),
     },
-    grantmaking: {
-      ...ops.grantmaking,
-      readWorkingRevision: vi.fn<AssistantOperations["grantmaking"]["readWorkingRevision"]>(),
-      readReviewRequest: vi.fn<AssistantOperations["grantmaking"]["readReviewRequest"]>(),
-      readAssessmentVersion: vi.fn<AssistantOperations["grantmaking"]["readAssessmentVersion"]>(),
-      readWithdrawalReviews: vi.fn<AssistantOperations["grantmaking"]["readWithdrawalReviews"]>(),
+    managerAssignments: {
+      ...ops.managerAssignments,
+      forApplication: vi.fn<AssistantOperations["managerAssignments"]["forApplication"]>(),
+    },
+    applicationRecords: {
+      readWorkingRevision:
+        vi.fn<AssistantOperations["applicationRecords"]["readWorkingRevision"]>(),
+      readReviewRequest: vi.fn<AssistantOperations["applicationRecords"]["readReviewRequest"]>(),
+      readAssessmentVersion:
+        vi.fn<AssistantOperations["applicationRecords"]["readAssessmentVersion"]>(),
+      readWithdrawalReviews:
+        vi.fn<AssistantOperations["applicationRecords"]["readWithdrawalReviews"]>(),
     },
   };
 };

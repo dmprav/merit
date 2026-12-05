@@ -11,7 +11,8 @@ import {
   reviewerApplicationSchema,
   type ReviewerDelivery,
   type ReviewerResult,
-  type ReviewerService,
+  type ManagerAssignmentService,
+  type ReviewerParticipationService,
   type ReviewerSummary,
   type ReviewerWriteResult,
 } from "../api/reviewer";
@@ -48,10 +49,8 @@ type ReviewerDependencies = ReviewerDeliveryDependencies & {
 
 const reviewerReads = ({
   database,
-}: Dependencies): Pick<
-  ReviewerService,
-  "read" | "list" | "listPage" | "forApplication" | "forApplicationPage"
-> => ({
+}: Dependencies): Pick<ReviewerParticipationService, "read" | "list" | "listPage"> &
+  Pick<ManagerAssignmentService, "forApplication" | "forApplicationPage"> => ({
   listPage: async (actor, input) => {
     const parsed = reviewerAssignmentsPageInput.safeParse(input);
     return parsed.success
@@ -95,7 +94,9 @@ const withDelivery = <T>(
 ): ReviewerWriteResult<T> =>
   result.status === "ok" && reviewerDelivery ? { ...result, reviewerDelivery } : result;
 
-export const createReviewerService = (dependencies: ReviewerDependencies): ReviewerService => {
+export const createReviewerService = (
+  dependencies: ReviewerDependencies,
+): ManagerAssignmentService & ReviewerParticipationService => {
   const { database } = dependencies;
   const reads = reviewerReads(dependencies);
 
@@ -124,9 +125,7 @@ export const createReviewerService = (dependencies: ReviewerDependencies): Revie
         actor.userId,
         result.id,
         "invitation",
-        {
-          workspaceSlug: input.workspaceSlug,
-        },
+        { workspaceSlug: input.workspaceSlug },
       );
       return withDelivery(await managerAssignment(actor, input, result.id), delivery);
     },

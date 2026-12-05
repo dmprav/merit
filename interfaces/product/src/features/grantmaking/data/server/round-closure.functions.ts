@@ -11,20 +11,20 @@ export const readRoundClosure = createServerFn({ method: "GET" })
   .validator(roundClosureInput)
   .handler(({ data, context }) =>
     withActor(context.currentIdentity, (actor) =>
-      context.grantmaking.readRoundClosure(actor, data),
+      context.roundClosure.readRoundClosure(actor, data),
     ),
   );
 
 export const endRound = createServerFn({ method: "POST" })
   .validator(endRoundInput)
   .handler(({ data, context }) =>
-    withActor(context.currentIdentity, (actor) => context.grantmaking.endRound(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.roundClosure.endRound(actor, data)),
   );
 
 export const confirmDecisionConditions = createServerFn({ method: "POST" })
   .validator(confirmDecisionConditionsInput)
   .handler(({ data, context }) =>
     withActor(context.currentIdentity, (actor) =>
-      context.grantmaking.confirmDecisionConditions(actor, data),
+      context.roundClosure.confirmDecisionConditions(actor, data),
     ),
   );

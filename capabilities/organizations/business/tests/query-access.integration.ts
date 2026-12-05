@@ -5,7 +5,6 @@ import { expect } from "vite-plus/test";
 
 import { withDatabase, type Database } from "@merit/db";
 
-import type { OrganizationService } from "../src/api/service";
 import { getWorkspace } from "../src/server/index";
 import { readScoped, writeScoped } from "../src/server/persistence/member-transactions";
 import { createInlineOrganizationService } from "../src/server/testing";
@@ -21,7 +20,10 @@ const serviceFor = (db: Database) =>
     invitationUrl: (token) => `https://merit.example/invitations/${token}`,
   });
 
-const queries: [string, (service: OrganizationService, db: Database) => Promise<unknown>][] = [
+const queries: [
+  string,
+  (service: ReturnType<typeof serviceFor>, db: Database) => Promise<unknown>,
+][] = [
   ["access requests", (service) => service.accessRequests(actor)],
   ["organization list", (service) => service.list(actor)],
   ["organization details", (service) => service.read(actor, { organizationId: "alder" })],

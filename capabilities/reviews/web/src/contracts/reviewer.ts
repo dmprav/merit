@@ -1,6 +1,7 @@
 import type { PageSource } from "@merit/query/contracts";
 import type {
-  ReviewerService,
+  ManagerAssignmentService,
+  ReviewerParticipationService,
   ReviewerResult,
   ReviewerPage,
   ReviewerSummary,
@@ -12,13 +13,13 @@ export type ReviewerResponse<T> = ReviewerResult<T> | { status: "unavailable" | 
 export type ReviewerData = {
   read: () => Promise<ReviewerResponse<ReviewerPage>>;
   respond: (
-    input: Parameters<ReviewerService["respond"]>[1],
+    input: Parameters<ReviewerParticipationService["respond"]>[1],
   ) => Promise<ReviewerResponse<ReviewerSummary>>;
   save: (
-    input: Parameters<ReviewerService["saveDraft"]>[1],
+    input: Parameters<ReviewerParticipationService["saveDraft"]>[1],
   ) => Promise<ReviewerResponse<{ revision: number }>>;
   submit: (
-    input: Parameters<ReviewerService["submit"]>[1],
+    input: Parameters<ReviewerParticipationService["submit"]>[1],
   ) => Promise<ReviewerResponse<{ revision: number }>>;
 };
 
@@ -32,7 +33,7 @@ export type ManagerReviewerData = {
   ) => Promise<ReviewerResponse<ReviewerSummary>>;
   manage: (
     assignment: ReviewerSummary,
-    action: Parameters<ReviewerService["manage"]>[1]["action"],
+    action: Parameters<ManagerAssignmentService["manage"]>[1]["action"],
     note: string,
     commandId: string,
   ) => Promise<ReviewerResponse<ReviewerSummary>>;

@@ -7,7 +7,7 @@ export const requestAccess = createServerFn({ method: "POST" })
   .validator(accessRequestInput)
   .handler(async ({ context, data }) => {
     try {
-      return await context.organizations.requestAccess(data);
+      return await context.accessRequests.requestAccess(data);
     } catch (error) {
       reportError(error, { surface: "server", operation: "accessRequest.save" });
       return { status: "unavailable" } as const;

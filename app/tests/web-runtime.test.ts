@@ -59,7 +59,7 @@ it.each([
         resetWorkspaceId: "expired-demo",
       });
       // An invalid email reaches validation only when the runtime provided an address.
-      const access = await options?.context?.organizations.requestAccess({ email: "invalid" });
+      const access = await options?.context?.accessRequests.requestAccess({ email: "invalid" });
       return Response.json({ demoStatus: demo?.state.status, accessStatus: access?.status });
     },
   });

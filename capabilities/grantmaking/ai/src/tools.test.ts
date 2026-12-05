@@ -42,9 +42,6 @@ it("lists contact-related applications using the signed-in actor's grantmaking q
 
   const queries = {
     listContactApplications,
-    readRoundClosure: vi.fn(),
-    endRound: vi.fn(),
-    confirmDecisionConditions: vi.fn(),
     listRoundSummaries: vi.fn(),
     readRound: vi.fn(),
     listApplications: vi.fn(),

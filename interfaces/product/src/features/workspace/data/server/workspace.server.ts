@@ -1,9 +1,9 @@
 import { withActor } from "@merit/auth/request";
 import type { Identity } from "@merit/identity";
-import type { OrganizationService } from "@merit/organizations/api";
+import type { WorkspaceDiscoveryService } from "@merit/organizations/api";
 
 export const loadWorkspace = (
-  services: Pick<OrganizationService, "readWorkspace"> & {
+  services: Pick<WorkspaceDiscoveryService, "readWorkspace"> & {
     currentIdentity: () => Promise<Identity>;
   },
   workspaceSlug?: string,

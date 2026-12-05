@@ -2,7 +2,7 @@ import { defineActorTool } from "@merit/ai";
 import { cursorPage } from "@merit/ai/contracts";
 import type { Actor } from "@merit/identity";
 import {
-  type ReviewerService,
+  type ReviewerParticipationService,
   reviewerAddressSchema,
   reviewerDeliverySchema,
   reviewerAssignmentsPageInput,
@@ -25,7 +25,10 @@ const reviewPageSchema = reviewerListSchema.extend({
   nextPage: reviewerAssignmentsPageInput.required({ after: true }).nullable(),
 });
 
-const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "listPage" | "read">) =>
+const reviewerReads = (
+  actor: Actor,
+  reviewer: Pick<ReviewerParticipationService, "listPage" | "read">,
+) =>
   [
     defineReviewerTool(
       "list_my_reviews",
@@ -63,7 +66,7 @@ const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "listPage" 
 
 const reviewerWrites = (
   actor: Actor,
-  reviewer: Pick<ReviewerService, "respond" | "saveDraft" | "submit">,
+  reviewer: Pick<ReviewerParticipationService, "respond" | "saveDraft" | "submit">,
 ) =>
   [
     defineReviewerTool(
@@ -123,7 +126,7 @@ const reviewerWrites = (
   ] as const;
 
 export type ReviewerToolOperations = Pick<
-  ReviewerService,
+  ReviewerParticipationService,
   "listPage" | "read" | "respond" | "saveDraft" | "submit"
 >;
 

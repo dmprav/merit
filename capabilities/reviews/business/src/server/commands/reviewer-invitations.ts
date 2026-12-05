@@ -4,7 +4,7 @@ import type { Database } from "@merit/db";
 import { type Actor } from "@merit/identity";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
-import { inviteReviewerSchema, type ReviewerService } from "../../api/reviewer";
+import { inviteReviewerSchema, type ManagerAssignmentService } from "../../api/reviewer";
 import { decideInvitation, emptyReviewerDraft } from "../../domain/reviewer";
 import {
   recordReviewerEvent,
@@ -36,7 +36,7 @@ const decideRequestInvitation = async (
 export const inviteReviewer = async (
   db: Database,
   actor: Actor,
-  input: Parameters<ReviewerService["invite"]>[1],
+  input: Parameters<ManagerAssignmentService["invite"]>[1],
 ) => {
   const parsed = inviteReviewerSchema.safeParse(input);
   if (!parsed.success) {

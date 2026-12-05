@@ -1,7 +1,11 @@
 import type { Database } from "@merit/db";
 
 import type { NavigationService } from "../api/navigation";
-import type { GrantmakingQueries } from "../api/service";
+import type {
+  ApplicationRecordQueries,
+  GrantmakingPageQueries,
+  GrantmakingQueries,
+} from "../api/service";
 import { changeNavigationPin } from "./commands/navigation";
 import { listWorkspaceActivity } from "./queries/activity";
 import { listWorkspaceApplications } from "./queries/application-overview";
@@ -26,7 +30,6 @@ import {
   listFundingRoundHistory,
   listFundingApplicationHistory,
 } from "./queries/reading";
-import { readRoundClosure } from "./queries/round-closure";
 import { searchWorkspace } from "./queries/workspace-search";
 
 type Dependencies = {
@@ -46,37 +49,45 @@ export const createNavigationService = ({ database }: Dependencies): NavigationS
 export const createGrantmakingService = ({
   database,
   aiReviewProvider = null,
-}: QueryDependencies): Omit<GrantmakingQueries, "endRound" | "confirmDecisionConditions"> => ({
-  readWorkingRevision: (actor, input) => database((db) => getWorkingRevision(db, actor, input)),
-  readReviewRequest: (actor, input) => database((db) => getReviewRequest(db, actor, input)),
-  readAssessmentVersion: (actor, input) => database((db) => getAssessmentVersion(db, actor, input)),
-  readWithdrawalReviews: (actor, input) => database((db) => getWithdrawalReviews(db, actor, input)),
-  readRoundClosure: (actor, input) => database((db) => readRoundClosure(db, actor, input)),
-  applicationAuditHistory: (actor, input) =>
-    database((db) => applicationAuditHistory(db, actor, input)),
-  roundBudgetHistory: (actor, input) => database((db) => roundBudgetHistory(db, actor, input)),
-  readApplicationPage: (actor, input) =>
-    database((db) => getFundingApplicationPage(db, actor, input, aiReviewProvider)),
-  readRoundPage: (actor, input) => database((db) => getFundingRoundPage(db, actor, input)),
-  listWorkspaceApplications: (actor, input) =>
-    database((db) => listWorkspaceApplications(db, actor, input)),
-  searchWorkspace: (actor, input) => database((db) => searchWorkspace(db, actor, input)),
-  listWorkspaceActivity: (actor, input) =>
-    database((db) => listWorkspaceActivity(db, actor, input)),
-  listRounds: (actor, input) => database((db) => listFundingRounds(db, actor, input)),
-  listReviews: (actor, input) => database((db) => listApplicationReviewSummaries(db, actor, input)),
-  listContactApplications: (actor, input) =>
-    database((db) => listContactApplications(db, actor, input)),
-  listRoundSummaries: (actor, input) =>
-    database((db) => listFundingRoundSummaries(db, actor, input)),
-  readRound: (actor, input) => database((db) => getFundingRoundOverview(db, actor, input)),
-  listApplications: (actor, input) => database((db) => listFundingApplications(db, actor, input)),
-  readApplication: (actor, input) =>
-    database((db) => getFundingApplicationContext(db, actor, input)),
-  roundContent: (actor, input) => database((db) => getFundingRoundContent(db, actor, input)),
-  applicationContent: (actor, input) =>
-    database((db) => getFundingApplicationContent(db, actor, input)),
-  roundHistory: (actor, input) => database((db) => listFundingRoundHistory(db, actor, input)),
-  applicationHistory: (actor, input) =>
-    database((db) => listFundingApplicationHistory(db, actor, input)),
+}: QueryDependencies) => ({
+  applicationRecords: {
+    readWorkingRevision: (actor, input) => database((db) => getWorkingRevision(db, actor, input)),
+    readReviewRequest: (actor, input) => database((db) => getReviewRequest(db, actor, input)),
+    readAssessmentVersion: (actor, input) =>
+      database((db) => getAssessmentVersion(db, actor, input)),
+    readWithdrawalReviews: (actor, input) =>
+      database((db) => getWithdrawalReviews(db, actor, input)),
+  } satisfies ApplicationRecordQueries,
+  grantmakingPages: {
+    applicationAuditHistory: (actor, input) =>
+      database((db) => applicationAuditHistory(db, actor, input)),
+    roundBudgetHistory: (actor, input) => database((db) => roundBudgetHistory(db, actor, input)),
+    readApplicationPage: (actor, input) =>
+      database((db) => getFundingApplicationPage(db, actor, input, aiReviewProvider)),
+    readRoundPage: (actor, input) => database((db) => getFundingRoundPage(db, actor, input)),
+    listWorkspaceApplications: (actor, input) =>
+      database((db) => listWorkspaceApplications(db, actor, input)),
+    listRounds: (actor, input) => database((db) => listFundingRounds(db, actor, input)),
+  } satisfies GrantmakingPageQueries,
+  grantmaking: {
+    searchWorkspace: (actor, input) => database((db) => searchWorkspace(db, actor, input)),
+    listWorkspaceActivity: (actor, input) =>
+      database((db) => listWorkspaceActivity(db, actor, input)),
+    listReviews: (actor, input) =>
+      database((db) => listApplicationReviewSummaries(db, actor, input)),
+    listContactApplications: (actor, input) =>
+      database((db) => listContactApplications(db, actor, input)),
+    listRoundSummaries: (actor, input) =>
+      database((db) => listFundingRoundSummaries(db, actor, input)),
+    readRound: (actor, input) => database((db) => getFundingRoundOverview(db, actor, input)),
+    listApplications: (actor, input) => database((db) => listFundingApplications(db, actor, input)),
+    readApplication: (actor, input) =>
+      database((db) => getFundingApplicationContext(db, actor, input)),
+    roundContent: (actor, input) => database((db) => getFundingRoundContent(db, actor, input)),
+    applicationContent: (actor, input) =>
+      database((db) => getFundingApplicationContent(db, actor, input)),
+    roundHistory: (actor, input) => database((db) => listFundingRoundHistory(db, actor, input)),
+    applicationHistory: (actor, input) =>
+      database((db) => listFundingApplicationHistory(db, actor, input)),
+  } satisfies GrantmakingQueries,
 });

@@ -19,20 +19,28 @@ export const readOrganization = createServerFn({ method: "GET" })
 export const createOrganization = createServerFn({ method: "POST" })
   .validator(createOrganizationInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.create(actor, data)),
+    withActor(context.currentIdentity, (actor) =>
+      context.operatorOrganizations.create(actor, data),
+    ),
   );
 export const renameOrganization = createServerFn({ method: "POST" })
   .validator(renameOrganizationInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.rename(actor, data)),
+    withActor(context.currentIdentity, (actor) =>
+      context.operatorOrganizations.rename(actor, data),
+    ),
   );
 export const inviteAdministrator = createServerFn({ method: "POST" })
   .validator(replaceInvitationInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.invite(actor, data)),
+    withActor(context.currentIdentity, (actor) =>
+      context.operatorOrganizations.invite(actor, data),
+    ),
   );
 export const revokeInvitation = createServerFn({ method: "POST" })
   .validator(organizationIdInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.revoke(actor, data)),
+    withActor(context.currentIdentity, (actor) =>
+      context.operatorOrganizations.revoke(actor, data),
+    ),
   );

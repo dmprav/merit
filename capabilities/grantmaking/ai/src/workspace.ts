@@ -3,6 +3,7 @@ import type { ApplicationsService } from "@merit/applications/api";
 import { createContactTools, type ContactOperations } from "@merit/contacts-ai";
 import { createDecisionTools } from "@merit/decisions-ai";
 import type { DecisionsService } from "@merit/decisions/api";
+import type { RoundClosureService } from "@merit/grantmaking/api";
 import type { Actor } from "@merit/identity";
 import { createWorkspaceTools, type WorkspaceOperations } from "@merit/organizations-ai";
 import { createRecommendationTools } from "@merit/recommendations-ai";
@@ -17,28 +18,32 @@ import { createRoundTools } from "@merit/rounds-ai";
 import type { RoundsService } from "@merit/rounds/api";
 
 import type { GrantmakingOperations } from "./operations";
+import { createRoundClosureTools } from "./round-closure";
 import { createGrantmakingTools } from "./tools";
 
-export type { ApplicationRecordOperations } from "./operations";
+export type { ApplicationRecordQueries } from "@merit/grantmaking/api";
 
 export type WorkspaceToolOperations = {
   rounds: RoundsService;
   applications: ApplicationsService;
   reviews: ManagerReviewOperations;
-  reviewer: ReviewerToolOperations & ManagerAssignmentOperations;
+  reviewer: ReviewerToolOperations;
+  managerAssignments: ManagerAssignmentOperations;
   recommendations: RecommendationsService;
   decisions: DecisionsService;
   grantmaking: GrantmakingOperations;
+  roundClosure: RoundClosureService;
   contacts: ContactOperations;
   organizations: WorkspaceOperations;
 };
 
 export const workspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations) => [
   ...createWorkspaceTools(actor, ops.organizations),
+  ...createRoundClosureTools(actor, ops.roundClosure),
   ...createGrantmakingTools(actor, ops.grantmaking),
   ...createRoundTools(actor, ops.rounds),
   ...createApplicationTools(actor, ops.applications),
-  ...createManagerTools(actor, ops.reviews, ops.reviewer),
+  ...createManagerTools(actor, ops.reviews, ops.managerAssignments),
   ...createReviewerTools(actor, ops.reviewer),
   ...createRecommendationTools(actor, ops.recommendations),
   ...createDecisionTools(actor, ops.decisions),

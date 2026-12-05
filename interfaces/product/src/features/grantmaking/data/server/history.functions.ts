@@ -7,13 +7,13 @@ export const readApplicationHistory = createServerFn({ method: "GET" })
   .validator(applicationAuditInput)
   .handler(({ context, data }) =>
     withActor(context.currentIdentity, (actor) =>
-      context.grantmaking.applicationAuditHistory(actor, data),
+      context.grantmakingPages.applicationAuditHistory(actor, data),
     ),
   );
 export const readBudgetHistory = createServerFn({ method: "GET" })
   .validator(roundBudgetHistoryInput)
   .handler(({ context, data }) =>
     withActor(context.currentIdentity, (actor) =>
-      context.grantmaking.roundBudgetHistory(actor, data),
+      context.grantmakingPages.roundBudgetHistory(actor, data),
     ),
   );

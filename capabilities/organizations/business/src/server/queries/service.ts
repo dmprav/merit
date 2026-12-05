@@ -15,7 +15,7 @@ import {
   workspacePageInput,
   type Workspace,
 } from "../../api/queries";
-import type { OrganizationService } from "../../api/service";
+import type { TeamService, WorkspaceDiscoveryService } from "../../api/service";
 import { invitationProblem } from "../../domain/index";
 import type { Dependencies } from "../dependencies";
 import { createExecution, organizationResult } from "../execution";
@@ -96,9 +96,10 @@ export const createQueries = (
 export const createOrganizationWorkspaceQueries = ({
   database,
 }: Pick<Dependencies, "database">): Pick<
-  OrganizationService,
-  "readWorkspace" | "workspacesPage" | "membersPage"
-> => ({
+  WorkspaceDiscoveryService,
+  "readWorkspace" | "workspacesPage"
+> &
+  Pick<TeamService, "membersPage"> => ({
   readWorkspace: (actor, slug) => database((db) => getWorkspace(db, actor, slug)),
 
   workspacesPage: async (actor, input) => {

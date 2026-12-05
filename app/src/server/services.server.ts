@@ -17,6 +17,7 @@ import { applicationDecisionWork, roundCommitments } from "@merit/decisions/serv
 import type { RoundClosureService } from "@merit/grantmaking/api";
 import {
   readLockedRoundClosureFacts,
+  readRoundClosure,
   createGrantmakingService,
   createNavigationService,
 } from "@merit/grantmaking/server";
@@ -29,6 +30,7 @@ import {
 import { productLinks } from "@merit/product/links";
 import { createRecommendationsService } from "@merit/recommendations/server";
 import { applicationRecommendationWork } from "@merit/recommendations/server/integrations";
+import type { ManagerAssignmentService, ReviewerParticipationService } from "@merit/reviews/api";
 import type { AiReviewer } from "@merit/reviews/domain";
 import { createReviewService, readReviewerApplicationPdf } from "@merit/reviews/server";
 import {
@@ -49,6 +51,7 @@ import { reportError } from "@merit/telemetry/errors";
 import type { Keyring } from "@merit/workflows/encryption";
 import type { OutcomeWait } from "@merit/workflows/outcome";
 
+import type { ApplicationRequestContext } from "../request-context";
 import type { OrganizationIdentity } from "./identity.server";
 
 export type GrantServiceDependencies = {
@@ -98,55 +101,62 @@ const createGrantWorkServices = (
   database: DatabaseRunner,
   observe: Observe,
   aiReviewProvider: GrantServiceDependencies["aiReviewProvider"],
-) => ({
-  grantmaking: instrumentService("grantmaking", {
-    ...createGrantmakingService({ database, aiReviewProvider }),
-    endRound: ((actor, input) =>
-      database((db) =>
-        endRound(db, actor, input, {
-          readFacts: readLockedRoundClosureFacts,
-          closeReviews: closeReviewsForRoundClosure,
-        }),
-      )) satisfies RoundClosureService["endRound"],
-    confirmDecisionConditions: ((actor, input) =>
-      database((db) =>
-        confirmDecisionConditions(db, actor, input),
-      )) satisfies RoundClosureService["confirmDecisionConditions"],
-  }),
-  rounds: instrumentService(
-    "rounds",
-    createRoundsService({
-      database,
-      roundHasApplications,
-      roundCommitments,
-      onCreated: observe("round_created"),
+) => {
+  const { grantmaking, grantmakingPages, applicationRecords } = createGrantmakingService({
+    database,
+    aiReviewProvider,
+  });
+  return {
+    grantmaking: instrumentService("grantmaking", grantmaking),
+    grantmakingPages: instrumentService("grantmaking", grantmakingPages),
+    applicationRecords: instrumentService("grantmaking", applicationRecords),
+    roundClosure: instrumentService<RoundClosureService>("grantmaking", {
+      readRoundClosure: query(database, readRoundClosure),
+      endRound: (actor, input) =>
+        database((db) =>
+          endRound(db, actor, input, {
+            readFacts: readLockedRoundClosureFacts,
+            closeReviews: closeReviewsForRoundClosure,
+          }),
+        ),
+      confirmDecisionConditions: (actor, input) =>
+        database((db) => confirmDecisionConditions(db, actor, input)),
     }),
-  ),
-  applications: instrumentService(
-    "applications",
-    createApplicationsService({
-      database,
-      onCreated: observe("application_recorded"),
-      work: {
-        reviews: applicationReviewWork,
-        recommendations: applicationRecommendationWork,
-        decisions: applicationDecisionWork,
-      },
-    }),
-  ),
-  recommendations: instrumentService(
-    "recommendations",
-    createRecommendationsService({
-      database,
-      isCurrentAssessment,
-      onSaved: observe("funding_recommendation_saved"),
-    }),
-  ),
-  decisions: instrumentService(
-    "decisions",
-    createDecisionsService({ database, onSaved: observe("committee_decision_recorded") }),
-  ),
-});
+    rounds: instrumentService(
+      "rounds",
+      createRoundsService({
+        database,
+        roundHasApplications,
+        roundCommitments,
+        onCreated: observe("round_created"),
+      }),
+    ),
+    applications: instrumentService(
+      "applications",
+      createApplicationsService({
+        database,
+        onCreated: observe("application_recorded"),
+        work: {
+          reviews: applicationReviewWork,
+          recommendations: applicationRecommendationWork,
+          decisions: applicationDecisionWork,
+        },
+      }),
+    ),
+    recommendations: instrumentService(
+      "recommendations",
+      createRecommendationsService({
+        database,
+        isCurrentAssessment,
+        onSaved: observe("funding_recommendation_saved"),
+      }),
+    ),
+    decisions: instrumentService(
+      "decisions",
+      createDecisionsService({ database, onSaved: observe("committee_decision_recorded") }),
+    ),
+  };
+};
 
 /** Telemetry sees the operation only: the cause of a failed read can carry record details. */
 const reportOutcomeError = (operation: string) => () =>
@@ -170,17 +180,8 @@ const createReviewServices = (
   }: GrantServiceDependencies,
   observe: Observe,
   deferReviewerDelivery: boolean,
-) => ({
-  reviews: instrumentService(
-    "reviews",
-    createReviewService({
-      database,
-      reviewer: aiReviewProvider,
-      startReviewWork,
-      stopReviewWork,
-    }),
-  ),
-  reviewer: instrumentService(
+) => {
+  const assignments = instrumentService(
     "reviewer",
     createReviewerService({
       database,
@@ -190,8 +191,23 @@ const createReviewServices = (
       onOutcomeError: reportReviewerOutcomeError,
       onSubmitted: observe("assessment_submitted"),
     }),
-  ),
-});
+  );
+  const reviewer: ReviewerParticipationService = assignments;
+  const managerAssignments: ManagerAssignmentService = assignments;
+  return {
+    reviews: instrumentService(
+      "reviews",
+      createReviewService({
+        database,
+        reviewer: aiReviewProvider,
+        startReviewWork,
+        stopReviewWork,
+      }),
+    ),
+    reviewer,
+    managerAssignments,
+  };
+};
 
 export const createGrantServices = (
   dependencies: GrantServiceDependencies,
@@ -221,13 +237,11 @@ export const createWebServices = ({
   networkAddress,
   startOrganizationInvitation,
   ...grantDependencies
-}: WebServiceDependencies) => ({
-  ...createGrantServices(grantDependencies),
-  navigation: instrumentService(
-    "navigation",
-    createNavigationService({ database: grantDependencies.database }),
-  ),
-  organizations: instrumentService(
+}: WebServiceDependencies): Omit<
+  ApplicationRequestContext,
+  "applicationPdfs" | "assistant" | "demo" | "secureCookies" | "currentIdentity"
+> => {
+  const organizations = instrumentService(
     "organizations",
     createOrganizationService({
       invitationKey,
@@ -239,8 +253,21 @@ export const createWebServices = ({
       wait: grantDependencies.deliveryWait,
       onOutcomeError: reportInvitationOutcomeError,
     }),
-  ),
-});
+  );
+  return {
+    ...createGrantServices(grantDependencies),
+    navigation: instrumentService(
+      "navigation",
+      createNavigationService({ database: grantDependencies.database }),
+    ),
+    accessRequests: organizations,
+    operatorAccessRequests: organizations,
+    operatorOrganizations: organizations,
+    invitationAcceptance: organizations,
+    workspaceDiscovery: organizations,
+    team: organizations,
+  };
+};
 
 /**
  * The operations the MCP and assistant tools run with their own actor.
@@ -250,11 +277,15 @@ export const createToolOperations = (
   dependencies: GrantServiceDependencies,
   { linkBase, deferReviewerDelivery }: { linkBase: string; deferReviewerDelivery?: boolean },
 ) => {
-  const services = createGrantServices(dependencies, deferReviewerDelivery);
+  const {
+    grantmaking,
+    grantmakingPages: _grantmakingPages,
+    ...services
+  } = createGrantServices(dependencies, deferReviewerDelivery);
   return {
     ...services,
     grantmaking: {
-      ...services.grantmaking,
+      ...grantmaking,
       recordUrl: (workspaceSlug: string, kind: "application" | "round", id: string) =>
         new URL(
           kind === "round"

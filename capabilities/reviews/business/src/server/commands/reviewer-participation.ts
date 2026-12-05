@@ -4,7 +4,7 @@ import type { Database, Transaction } from "@merit/db";
 import { type Actor } from "@merit/identity";
 import { assignmentScope, writeScoped } from "@merit/organizations/transactions";
 
-import { reviewerActionSchema, type ReviewerService } from "../../api/reviewer";
+import { reviewerActionSchema, type ReviewerParticipationService } from "../../api/reviewer";
 import {
   decideParticipation,
   isInvitationExpired,
@@ -30,7 +30,7 @@ import {
 } from "../persistence/reviewer-records";
 import { expires } from "./reviewer-invitations";
 
-type ReviewerResponse = Parameters<ReviewerService["respond"]>[1];
+type ReviewerResponse = Parameters<ReviewerParticipationService["respond"]>[1];
 
 const responseAcceptanceUpdate = (action: ReviewerResponse["action"], status: ReviewerStatus) => {
   if (action === "accept") {

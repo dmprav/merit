@@ -12,7 +12,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { createMessages, MessagesProvider, type LocaleSettings } from "@merit/i18n";
-import type { OrganizationService } from "@merit/organizations/api";
+import type { AccessRequestService } from "@merit/organizations/api";
 import type { workspaceHomeLocation } from "@merit/product/links";
 import { reportError } from "@merit/telemetry/errors";
 import { Link } from "@merit/ui/link";
@@ -129,7 +129,7 @@ const Root = ({ children }: { children: ReactNode }) => {
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
-  requestAccess: OrganizationService["requestAccess"];
+  requestAccess: AccessRequestService["requestAccess"];
   workspaceHomeLocation: typeof workspaceHomeLocation;
   locale: LocaleSettings;
 }>()({

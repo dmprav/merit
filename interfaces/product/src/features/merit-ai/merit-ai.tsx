@@ -18,7 +18,7 @@ import { useShortcut } from "../navigation/search-shortcut";
 import { meritAiSettingsOptions, setMeritAiConsent } from "../workspace/data/merit-ai-settings";
 import { MeritAiConsentDialog } from "../workspace/merit-ai-consent";
 import { AssistantRequestError, type PanelWidthStorage } from "./contracts";
-import { useMeritAiChat } from "./controllers/use-merit-ai-chat";
+import { useMeritAiChat, type MeritAiChat } from "./controllers/use-merit-ai-chat";
 import { useMeritAiPanel } from "./controllers/use-merit-ai-panel";
 import { conversationClient } from "./data/conversations";
 import { panelWidthStorage } from "./data/panel-width";
@@ -46,7 +46,7 @@ export const useMeritAiShell = () => useContext(MeritAiContext);
 const useFirstUse = (
   workspaceSlug: string,
   isDemo: boolean,
-  chat: ReturnType<typeof useMeritAiChat>,
+  { busy, send }: Pick<MeritAiChat, "busy" | "send">,
   attachedPage: string | undefined,
 ) => {
   const queries = useQueryClient();
@@ -75,11 +75,11 @@ const useFirstUse = (
   };
 
   const ask = async (message: string) => {
-    if (chat.busy) {
+    if (busy) {
       return;
     }
     const trigger = document.activeElement;
-    await chat.send(message, attachedPage, authorize);
+    await send(message, attachedPage, authorize);
     if (
       document.activeElement === trigger ||
       (document.activeElement === document.body && !trigger?.isConnected)
@@ -163,7 +163,7 @@ export const MeritAi = ({
   const { box, pending, cancel, checking, consentError, ask, accept } = useFirstUse(
     workspaceSlug,
     isDemo,
-    chat,
+    { busy: chat.busy, send: chat.send },
     panel.attachedPage,
   );
   const companion: Companion = {
@@ -174,7 +174,14 @@ export const MeritAi = ({
     resizeLabel: t("resize"),
     width: panel.width,
     onWidthChange: panel.saveWidth,
-    headerActions: <ChatNavigation chat={chat} checking={checking} recentChats={recentChats} />,
+    headerActions: (
+      <ChatNavigation
+        disabled={chat.busy || checking}
+        fresh={chat.fresh}
+        showHistory={chat.showHistory}
+        recentChats={recentChats}
+      />
+    ),
     children: (
       <MeritAiConversation
         chat={chat}
@@ -186,8 +193,12 @@ export const MeritAi = ({
     ),
     footer: (
       <MeritAiComposer
-        chat={chat}
-        checking={checking}
+        historyOpen={chat.history !== null}
+        draft={chat.draft}
+        setDraft={chat.setDraft}
+        status={chat.snapshot?.status}
+        busy={chat.busy || checking}
+        onStop={() => void chat.change({ action: "stop" })}
         boxRef={box}
         onSend={(question) => void ask(question)}
         chip={panel.chipTitle ? { title: panel.chipTitle, onRemove: panel.detach } : undefined}
