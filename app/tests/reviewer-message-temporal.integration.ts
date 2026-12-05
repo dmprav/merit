@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, assert, beforeAll, expect } from "vite-plus/test";
+import { afterAll, assert, beforeAll, expect, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { changeWorkspaceContact } from "@merit/contacts/server";
@@ -169,6 +169,11 @@ const it = roundTest
         deferDelivery,
       });
 
+    const deferredService = () => {
+      const start = vi.fn(background.startReviewerMessage);
+      return { service: serviceWith(start, true), start };
+    };
+
     const service = serviceWith();
     const invitation = { ...address, requestId, commandId: randomUUID(), dueDate: "2027-01-01" };
 
@@ -274,6 +279,7 @@ const it = roundTest
       backdateMessages,
       background,
       database,
+      deferredService,
       failedNotice,
       history,
       invitation,
@@ -648,7 +654,7 @@ it("delivers the assistant's committed submission notice once", async ({ scenari
   const { draft } = await read();
   assert(draft);
   s.mail.length = 0;
-  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
+  const { service: assistant, start } = s.deferredService();
   const commandId = randomUUID();
   const submitted = await assistant.submit(sam, {
     assignmentId,
@@ -660,9 +666,10 @@ it("delivers the assistant's committed submission notice once", async ({ scenari
   const ticket = submitted.reviewerDelivery;
   expect(ticket).toEqual({ assignmentId, kind: "submission", messageId: commandId });
   assert(ticket);
+  expect(start).not.toHaveBeenCalled();
   expect(s.mail).toHaveLength(0);
 
-  await settle(s, ticket, s.background.startReviewerMessage, sam.userId);
+  await settle(s, ticket, start, sam.userId);
   expect(await closed(ticket.messageId)).toBe("sent");
   expect(s.mail).toMatchObject([{ id: commandId, kind: "submission" }]);
 });
@@ -674,7 +681,7 @@ it("delivers the assistant's committed invitation resend once", async ({ scenari
   const assignmentId = invited.value.id;
   await s.backdateMessages(assignmentId);
   s.mail.length = 0;
-  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
+  const { service: assistant, start } = s.deferredService();
   const commandId = randomUUID();
   const resent = await s.manage(assignmentId, "resend", assistant, commandId);
 
@@ -682,9 +689,10 @@ it("delivers the assistant's committed invitation resend once", async ({ scenari
   const ticket = resent.reviewerDelivery;
   expect(ticket).toEqual({ assignmentId, kind: "invitation", messageId: commandId });
   assert(ticket);
+  expect(start).not.toHaveBeenCalled();
   expect(s.mail).toHaveLength(0);
 
-  await settle(s, ticket, s.background.startReviewerMessage);
+  await settle(s, ticket, start);
   expect(await closed(ticket.messageId)).toBe("sent");
   expect(s.mail).toMatchObject([{ id: commandId, kind: "invitation" }]);
 });
@@ -694,16 +702,17 @@ it("delivers the assistant's committed submission notice retry once", async ({ s
   expect(await closed(noticeId)).toBe("failed");
   s.behavior.fail = false;
   s.mail.length = 0;
-  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
+  const { service: assistant, start } = s.deferredService();
   const retried = await s.manage(assignmentId, "retry_notification", assistant);
 
   assert(retried.status === "ok");
   const ticket = retried.reviewerDelivery;
   expect(ticket).toEqual({ assignmentId, kind: "submission", messageId: noticeId });
   assert(ticket);
+  expect(start).not.toHaveBeenCalled();
   expect(s.mail).toHaveLength(0);
 
-  await settle(s, ticket, s.background.startReviewerMessage);
+  await settle(s, ticket, start);
   expect(await closed(ticket.messageId)).toBe("sent");
   expect(s.mail).toMatchObject([{ id: noticeId, kind: "submission" }]);
 }, 30_000);
@@ -711,7 +720,7 @@ it("delivers the assistant's committed submission notice retry once", async ({ s
 it("returns no delivery ticket when the assistant cancels an assignment", async ({
   scenario: s,
 }) => {
-  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
+  const { service: assistant, start } = s.deferredService();
   const invited = await assistant.invite(actor, s.invitation);
   assert(invited.status === "ok");
 
@@ -719,6 +728,7 @@ it("returns no delivery ticket when the assistant cancels an assignment", async 
 
   assert(cancelled.status === "ok");
   expect(cancelled.reviewerDelivery).toBeUndefined();
+  expect(start).not.toHaveBeenCalled();
   expect(s.mail).toHaveLength(0);
 });
 
