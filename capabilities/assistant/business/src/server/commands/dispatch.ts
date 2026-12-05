@@ -251,11 +251,7 @@ export const disposition = (
   state: ConversationState,
   group: ConversationState["groups"][number],
 ) => {
-  if (
-    [...group.actions, ...(group.settled ?? [])].some(
-      (item) => item.status === "failed" || item.status === "stale",
-    )
-  ) {
+  if ([...group.actions, ...(group.settled ?? [])].some((item) => item.status === "failed")) {
     state.partialFailure = true;
   }
   return change(state, progress(state));
@@ -283,12 +279,14 @@ const replaceStaleAction = async (
   const { name, input } = action.preview;
   const fresh = await catalog.preview(name, retry?.input ?? input, "refresh");
   recordReceipt(state, name, input, fresh);
-  if (fresh.preview) {
-    const replacement = newAction(fresh.preview);
-    state.groups.push({ id: crypto.randomUUID(), actions: [replacement] });
-    for (const pending of state.deferred) {
-      pending.after = pending.after.map((id) => (id === action.id ? replacement.id : id));
-    }
+  if (!fresh.preview) {
+    state.partialFailure = true;
+    return;
+  }
+  const replacement = newAction(fresh.preview);
+  state.groups.push({ id: crypto.randomUUID(), actions: [replacement] });
+  for (const pending of state.deferred) {
+    pending.after = pending.after.map((id) => (id === action.id ? replacement.id : id));
   }
 };
 
