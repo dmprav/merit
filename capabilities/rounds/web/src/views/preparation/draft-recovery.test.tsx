@@ -35,8 +35,9 @@ const dataFixture = (): PreparationData => ({
   refreshCurrent: vi.fn().mockResolvedValue(undefined),
 });
 
-const show = () => {
+const show = (managers: PreparationData["state"]["managers"] = []) => {
   const data = dataFixture();
+  data.state.managers = managers;
   const client = createQueryClient();
   const setEdit =
     vi.fn<(key: string, value: SetStateAction<PreparationDraft | undefined>) => void>();
@@ -83,7 +84,8 @@ const show = () => {
   return {
     data,
     setEdit,
-    recover: (draft: PreparationDraft = recovered) => publish({ "round/purpose": draft }),
+    recover: (draft: PreparationDraft = recovered) =>
+      publish({ [`round/${draft.section}`]: draft }),
     clear: () => publish({}),
     endRound: () => {
       current = { ...current, endedAt: "2027-02-01T10:00:00.000Z" };
@@ -116,6 +118,56 @@ it("keeps an open draft visible and discardable when another manager ends the ro
   expect(screen.getByText("Saved round")).toHaveFocus();
   endRound();
   expect(screen.queryByRole("region", { name: "Unsaved round changes" })).not.toBeInTheDocument();
+});
+
+it.each<{ draft: PreparationDraft; text: string }>([
+  {
+    draft: {
+      ...preparationDraft("criteria", round, 1),
+      value: {
+        criteria: [
+          {
+            key: "criterion-participation",
+            id: "00000000-0000-4000-8000-000000000001",
+            title: "Local participation",
+            description: "Include residents in planning",
+          },
+          {
+            key: "criterion-delivery",
+            id: "00000000-0000-4000-8000-000000000002",
+            title: "Feasible delivery",
+            description: "",
+          },
+        ],
+      },
+    },
+    text: "Local participation\nInclude residents in planning\n\nFeasible delivery",
+  },
+  {
+    draft: {
+      ...preparationDraft("budget", round, 1),
+      value: { amount: "3500", reason: "Allow for travel costs" },
+    },
+    text: "3500\n\nAllow for travel costs",
+  },
+  {
+    draft: { ...preparationDraft("meetingDate", round, 1), value: { meetingDate: "2027-03-02" } },
+    text: "2027-03-02",
+  },
+  {
+    draft: { ...preparationDraft("manager", round, 1), value: { userId: "dana" } },
+    text: "dana@example.test",
+  },
+])("copies the retained $draft.section draft after the round ends", async ({ draft, text }) => {
+  const user = userEvent.setup();
+  const { endRound, recover } = show([{ userId: "dana", name: null, email: "dana@example.test" }]);
+  const copy = vi.spyOn(navigator.clipboard, "writeText");
+  recover(draft);
+  endRound();
+
+  const retained = within(screen.getByRole("region", { name: "Unsaved round changes" }));
+  await user.click(retained.getByRole("button", { name: "Copy draft" }));
+  expect(copy).toHaveBeenCalledWith(text);
 });
 
 it("shows the ended-round refusal beside the retained writing before the page refreshes", async () => {
