@@ -108,11 +108,15 @@ ran is a hypothesis, and the builder pays for testing it.
   invariant.
 - **Impact gates filing.** Every proposal carries `impact` (`who`, `frequency`,
   `consequence`, single lines) and an `impactClass`: `core-workflow` (a path people
-  use to do grant work), `data-integrity`, `security`, `code-reduction` (removes more code than it adds,
-  production or tests; a tests-only cleanup counts; never net-positive in production lines), or `minor`. State who hits the
-  problem and how often; a rare edge case with no named affected user is `minor`.
-  Docs, verification-record, and enforcement-ladder findings are filed only as
-  `code-reduction` or `security`; otherwise record them as skipped. A tooling or
+  use to do grant work), `data-integrity`, `security`, `code-reduction` (removes
+  more code than it adds, including tests, and never adds production lines),
+  `guardrail` (adds or tightens an architecture, type, lint, CI, or test check
+  that prevents a recurring defect class and may include the minimal cleanup
+  required for the new check to pass), or `minor`. State who hits the problem and
+  how often. A rare edge case with no named affected user is `minor`.
+  Use `guardrail` for enforcement-ladder upgrades. File docs and verification-record
+  findings as `code-reduction` or `security`, or as `guardrail` when the fix automates
+  a recurring rule. Record other findings of those kinds as skipped. A tooling or
   maintenance-loop bug is `core-workflow` only when it stops CI or the loop from
   working; other tooling quirks are `minor`. `proposal.ts` refuses `minor`. Record
   each evidenced `minor` finding with `advance --skipped` instead, and skip a finding
@@ -127,10 +131,14 @@ ran is a hypothesis, and the builder pays for testing it.
   read `reason` to honor maintainer taste. `proposal.ts` also refuses a duplicate.
 - **`kind`:** `"pr"` (default) for a change one pull request can carry, with a
   self-contained `brief` (`behavior`, `outOfScope`, `precedents`, `plan`,
-  `verification`) a work session can build without asking anyone. `"design"` for
-  a systemic finding that needs a maintainer decision or several pull requests,
-  with bounded `design` fields (`options` 2-3, `recommendation`, `prSequence` 2-4
-  where PR 1 ships alone, `openQuestions` 1-4).
+  `verification`). In `precedents`, cite at least one existing implementation and
+  say what to reuse or extend and which behavior to preserve. When the change
+  touches a seam, use `brief.contracts` to state settled ownership and type
+  contracts. Use explicit `paths` so the renderer includes matched mechanisms
+  and their invariants. File `"design"` when no precedent fits, a new cross-capability
+  boundary or contract needs design, or the work needs a maintainer decision or
+  several pull requests. Fill the bounded `design` fields (`options` 2-3,
+  `recommendation`, `prSequence` 2-4 where PR 1 ships alone, `openQuestions` 1-4).
 - **Source:** `"run": "<run id>"` on every finding.
 - **Fields:** `title`, `why`, `impact`, `impactClass`, `evidence` (`type`, `command`,
   `output`, `citations`, plus `branch` and `commit` for a failing test; or an array of
@@ -185,7 +193,8 @@ and [rule enforcement](../../docs/guides/verification-tooling.md#rule-enforcemen
   wiring.
 - Recurring prose or review rules that belong higher on the enforcement ladder
   (lint, types, fallow, mechanisms, architecture tests), and growing `oxlint`
-  disables or fallow overrides. File these only as `code-reduction` or `security`.
+  disables or fallow overrides. File enforcement upgrades as `guardrail` and
+  specify how to prove the check catches the past mistake.
 - For a `mechanism` run, check every adapter against the mechanism's `invariants`
   and `docs`.
 - **Guardrail:** honor
@@ -310,8 +319,8 @@ Read the [verification guide](../../docs/guides/verification.md) and
      dismissal is actionable once.
 
   A cause recurs when it appears in **two or more records** inside the 4-week
-  window. Leave harmless one-offs alone. File a fix only when it is `code-reduction`
-  or `security`; otherwise record it as skipped.
+  window. Leave harmless one-offs alone. File fixes only as `code-reduction`,
+  `security`, or `guardrail`. Record other findings as skipped.
 
 - **Fix routing:**
   - Environment blocks a check: update `.agents/install-environment.sh` or

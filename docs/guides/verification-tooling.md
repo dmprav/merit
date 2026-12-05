@@ -190,6 +190,7 @@ them. Read the job summary for the full packet if the comment is truncated.
 explain what `vp run test:architecture` covers and when to run it after changing
 the [configuration](../../tooling/verification/architecture/config.ts),
 [import rules](../../tooling/verification/architecture/imports.ts), resolver,
+[business server role check](../../tooling/verification/architecture/business-server-role.ts),
 [capability dependency check](../../tooling/verification/architecture/capabilities.ts), or
 [mechanisms checker](../../tooling/verification/architecture/mechanisms.ts).
 
@@ -303,8 +304,10 @@ next candidates for tooling.
 | Rule                                                                            | Enforcer                                                                                                                                 |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Capability, role, and browser/server seams                                      | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
+| In `app/src`, server environment reads belong at production entry points        | `vp run architecture` ([import and property rules](../../tooling/verification/architecture/imports.ts))                                  |
 | Dead code, unused exports, package cycles                                       | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
 | Function length, parameter count, complexity, unsafe `any`                      | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
+| Production server modules disallow top-level `let`                              | `vp run check:code` ([server state rule](../../tooling/verification/lint-server-state.ts))                                               |
 | Production code duplication                                                     | `vp run check:duplication` ([Fallow config](../../.fallowrc.jsonc))                                                                      |
 | At most 15 direct files per source directory                                    | `vp run check:code` ([directory check](../../tooling/verification/source-directories.ts))                                                |
 | No `!`, unsafe `as`, or unreasoned suppressions                                 | `vp run check:code` ([lint rules](../../tooling/verification/lint.ts))                                                                   |

@@ -2,6 +2,7 @@ import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
 import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
+import { noServerModuleLet } from "./lint-server-state.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
 import { preferSharedFakeTimerWait } from "./lint-vitest-timers.ts";
 
@@ -90,6 +91,7 @@ export default definePlugin({
     "no-always-skipped-test": noAlwaysSkippedTest,
     "no-coverage-ignore": noCoverageIgnore,
     "no-fixture-test-modifiers": noFixtureTestModifiers,
+    "no-server-module-let": noServerModuleLet,
     "prefer-shared-fake-timer-wait": preferSharedFakeTimerWait,
   },
 });

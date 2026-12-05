@@ -29,14 +29,22 @@ uncommitted but in place.
 
 ## Build
 
+Follow the [coding conventions](../../../docs/guides/coding-conventions.md) and
+[engineering principles](../../../docs/foundations/principles.md). Simplify the
+logic or extract a coherent responsibility. Do not silence complexity or length
+limits with single-caller pass-throughs or option-bag dumps.
+
 1. Read every precedent in the brief in full before writing code: the files, their
-   stories, their tests, and any local README or MDX.
-2. Copy the precedent's structure, then change only what the feature requires.
-   Place each change in its owning layer, as described in
+   stories, their tests, and any local README or MDX. Apply the brief's **Mechanisms
+   & invariants** to the layers they govern.
+2. Match the precedent's layer ownership, as described in
    [web features](../../../docs/guides/web-features.md#choose-the-owning-layer) and
    the [architecture](../../../docs/foundations/architecture.md#model-grant-work-explicitly).
+   Extract a helper or contract at the shared owner before duplicating more than
+   eight lines of boilerplate or creating a third copy of a pattern.
 3. Search for an existing component, pattern, hook, helper, or fixture before
-   writing one; for UI, list and read the
+   writing one. Check the [shared primitives index](../../../docs/guides/shared-primitives.md)
+   for foundation packages, tooling helpers, and cross-capability contracts. For UI, list and read the
    [Storybook documentation](../../../docs/guides/ui.md#compose-and-style-a-feature).
    If one nearly fits, extend it rather than making a local copy.
    For schema changes, follow the

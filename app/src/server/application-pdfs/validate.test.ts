@@ -9,6 +9,8 @@ import { intakeLimits } from "@merit/applications/domain";
 
 import { inspectSubmittedPdf } from "./validate.server";
 
+const inspector = { inspectorPath: process.env.PATH };
+
 it.each([
   ["two-pages.pdf", "valid"],
   ["link.pdf", "valid"],
@@ -19,7 +21,7 @@ it.each([
   ["javascript.pdf", "invalid"],
 ])("classifies %s as %s", async (name, expected) => {
   const bytes = await readFile(new URL("./fixtures/" + name, import.meta.url));
-  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe(expected);
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal, inspector)).toBe(expected);
 });
 
 // A one-page tagged PDF whose structure tree holds `elements` paragraph elements and no
@@ -51,7 +53,7 @@ const taggedPdf = (elements: number) => {
 it("accepts a static tagged PDF whose structure report exceeds 8 MiB", async () => {
   const bytes = taggedPdf(40_000);
   expect(bytes.length).toBeLessThanOrEqual(intakeLimits.pdfBytes);
-  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("valid");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal, inspector)).toBe("valid");
 }, 60_000);
 
 // Each blank page fixture has one inspected name in an inert catalog field.
@@ -77,7 +79,7 @@ it.each(activeNameFixtures)("rejects %s carrying only %s", async (fixture, marke
   const bytes = await readFile(new URL("./fixtures/active-names/" + fixture, import.meta.url));
   const names = bytes.toString("latin1").match(/\/[^\s/()[\]{}<>%]+/gu) ?? [];
   expect(names.filter((name) => rejectionNames.has(name))).toEqual([marker]);
-  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal, inspector)).toBe("invalid");
 });
 
 it("rejects JavaScript hidden inside an object stream", async () => {
@@ -85,7 +87,7 @@ it("rejects JavaScript hidden inside an object stream", async () => {
   const text = bytes.toString("latin1");
   expect(text).not.toContain("/JavaScript");
   expect(text).not.toContain("/OpenAction");
-  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal, inspector)).toBe("invalid");
 });
 
 it("rejects a file attachment outside the EmbeddedFiles name tree", async () => {
@@ -93,19 +95,25 @@ it("rejects a file attachment outside the EmbeddedFiles name tree", async () => 
   const text = bytes.toString("latin1");
   expect(text).toContain("/EF");
   expect(text).not.toContain("/EmbeddedFiles");
-  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal, inspector)).toBe("invalid");
 });
 
 it("treats a cancelled inspection as unavailable", async () => {
   const bytes = await readFile(new URL("./fixtures/link.pdf", import.meta.url));
-  expect(await inspectSubmittedPdf(bytes, AbortSignal.abort())).toBe("unavailable");
+  expect(await inspectSubmittedPdf(bytes, AbortSignal.abort(), inspector)).toBe("unavailable");
 });
 
 it("rejects a structure report qpdf did not finish cleanly", async () => {
   const bytes = await readFile(new URL("./fixtures/link.pdf", import.meta.url));
-  await withStubInspector("qpdf", "printf '%s\\n' '{\"qpdf\":[]}'\nexit 3", async () => {
-    expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
-  });
+  await withStubInspector(
+    "qpdf",
+    "printf '%s\\n' '{\"qpdf\":[]}'\nexit 3",
+    async (inspectorPath) => {
+      expect(
+        await inspectSubmittedPdf(bytes, new AbortController().signal, { inspectorPath }),
+      ).toBe("invalid");
+    },
+  );
 });
 
 it("rejects a complete structure report one byte over 12 MiB", async () => {
@@ -115,8 +123,10 @@ it("rejects a complete structure report one byte over 12 MiB", async () => {
   await withStubInspector(
     "qpdf",
     `printf '%s' '${report}'\n/usr/bin/head -c ${padding} /dev/zero | /usr/bin/tr '\\000' ' '`,
-    async () => {
-      expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+    async (inspectorPath) => {
+      expect(
+        await inspectSubmittedPdf(bytes, new AbortController().signal, { inspectorPath }),
+      ).toBe("invalid");
     },
   );
 });
@@ -126,7 +136,7 @@ it("allows a font resource named /JS", async () => {
   const text = bytes.toString("latin1");
   expect(text).toContain("/Font << /JS 5 0 R >>");
   expect(text).toContain("/JS 12 Tf");
-  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("valid");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal, inspector)).toBe("valid");
 });
 
 it("rejects a 3D instantiation script", async () => {
@@ -137,22 +147,19 @@ it("rejects a 3D instantiation script", async () => {
   expect(text).not.toContain("/JS");
   expect(text).not.toContain("/AA");
   expect(text).not.toContain("/OpenAction");
-  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal, inspector)).toBe("invalid");
 });
 
 const withStubInspector = async (
-  inspector: "pdfinfo" | "qpdf",
+  binary: "pdfinfo" | "qpdf",
   script: string,
-  run: () => Promise<void>,
+  run: (inspectorPath: string) => Promise<void>,
 ) => {
   const dir = await mkdtemp(join(tmpdir(), "merit-pdf-stub-"));
-  const previous = process.env.PATH;
-  await writeFile(join(dir, inspector), "#!/bin/sh\n" + script + "\n", { mode: 0o700 });
-  process.env.PATH = dir + ":" + (previous ?? "");
   try {
-    await run();
+    await writeFile(join(dir, binary), "#!/bin/sh\n" + script + "\n", { mode: 0o700 });
+    await run(dir + ":" + (inspector.inspectorPath ?? ""));
   } finally {
-    process.env.PATH = previous;
     await rm(dir, { recursive: true, force: true });
   }
 };
@@ -164,8 +171,10 @@ it.runIf(process.platform === "linux")(
     await withStubInspector(
       "pdfinfo",
       '[ "$(ulimit -v)" = 262144 ] && [ "$(ulimit -t)" = 10 ] || exit 70\nPATH=${PATH#*:}\nexec pdfinfo "$@"',
-      async () => {
-        expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("valid");
+      async (inspectorPath) => {
+        expect(
+          await inspectSubmittedPdf(bytes, new AbortController().signal, { inspectorPath }),
+        ).toBe("valid");
       },
     );
   },
@@ -173,9 +182,14 @@ it.runIf(process.platform === "linux")(
 
 it("kills an inspector that outlives the deadline", async () => {
   const bytes = await readFile(new URL("./fixtures/link.pdf", import.meta.url));
-  await withStubInspector("pdfinfo", "exec sleep 30", async () => {
+  await withStubInspector("pdfinfo", "exec sleep 30", async (inspectorPath) => {
     const started = performance.now();
-    expect(await inspectSubmittedPdf(bytes, new AbortController().signal, 100)).toBe("unavailable");
+    expect(
+      await inspectSubmittedPdf(bytes, new AbortController().signal, {
+        inspectorPath,
+        deadlineMs: 100,
+      }),
+    ).toBe("unavailable");
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 });

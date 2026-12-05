@@ -76,12 +76,17 @@ const evidenceListSchema = z.preprocess(
   z.tuple([evidenceSchema], evidenceSchema),
 );
 
-/** `code-reduction` removes more code than it adds (tests count) and never adds production lines. */
+/**
+ * `code-reduction` removes more code than it adds (tests count) and never adds production lines.
+ * `guardrail` adds or tightens an architecture, type, lint, CI, or test check that prevents a
+ * recurring defect class and may include the minimal cleanup required for the new check to pass.
+ */
 export const IMPACT_CLASSES = [
   "core-workflow",
   "data-integrity",
   "security",
   "code-reduction",
+  "guardrail",
   "minor",
 ] as const;
 
@@ -130,7 +135,8 @@ const prProposalSchema = z.object({
   brief: z.object({
     behavior: z.array(singleLine(200)).min(1),
     outOfScope: z.array(singleLine(200)).default([]),
-    precedents: z.array(singleLine(200)).default([]),
+    precedents: z.array(singleLine(200)).min(1),
+    contracts: z.array(singleLine(200)).default([]),
     plan: z.array(singleLine(200)).min(1),
     verification: z.array(singleLine(200)).min(1),
   }),

@@ -13,6 +13,18 @@ const testFiles = [
   "interfaces/emails/src/features/*/previews/**",
 ];
 
+const businessRoleFiles = [
+  ...Object.entries(businessRoles).map(([role, [path]]) => ({
+    category: `business-${role}`,
+    pattern: `capabilities/*/business/src/${path}`,
+  })),
+  {
+    category: "business-support",
+    pattern:
+      "capabilities/organizations/business/src/server/{dependencies,execution,result,invitation-token}.ts",
+  },
+];
+
 // Package exports own public APIs; these policies protect dependency direction and runtime roles.
 export default defineConfig({
   lint: {
@@ -21,6 +33,10 @@ export default defineConfig({
       {
         name: "boundaries",
         specifier: fileURLToPath(import.meta.resolve("eslint-plugin-boundaries")),
+      },
+      {
+        name: "merit-architecture",
+        specifier: fileURLToPath(new URL("./business-server-role.ts", import.meta.url)),
       },
     ],
     ignorePatterns: ["**/routeTree.gen.ts", "**/dist/**", "**/coverage/**"],
@@ -57,7 +73,9 @@ export default defineConfig({
             "foundation/analytics/src/posthog-host.ts",
             "capabilities/**/src/{domain,contracts}/**",
             "capabilities/*/business/src/{api,examples}/**",
-            "**/src/**/contracts{.ts,/**}",
+            // Storage stays server-only even when a file uses the shared contract naming convention.
+            "!(foundation)/**/src/**/contracts{.ts,/**}",
+            "foundation/!(storage)/**/src/**/contracts{.ts,/**}",
             "foundation/http/src/**",
             "foundation/{money,dates,identity,public-id}/src/**",
             "foundation/crypto/src/**",
@@ -74,6 +92,7 @@ export default defineConfig({
             "capabilities/access/src/**",
             "foundation/db/src/**",
             "foundation/auth/src/**",
+            "foundation/storage/src/**",
             "foundation/telemetry/src/**",
             "foundation/workflows/src/**",
             "app/src/worker/**",
@@ -100,16 +119,10 @@ export default defineConfig({
             "interfaces/*/src/**/data/server/**",
             "interfaces/*/src/**/*.{functions,server}.ts",
           ],
+          "business-domain": ["capabilities/access/src/domain/**"],
+          "access-persistence": ["capabilities/access/src/persistence/**"],
         }).map(([category, pattern]) => ({ category, pattern })),
-        ...Object.entries(businessRoles).map(([role, [path]]) => ({
-          category: `business-${role}`,
-          pattern: `capabilities/*/business/src/${path}`,
-        })),
-        {
-          category: "business-support",
-          pattern:
-            "capabilities/organizations/business/src/server/{dependencies,execution,result,invitation-token}.ts",
-        },
+        ...businessRoleFiles,
       ],
       "import/resolver": {
         [fileURLToPath(import.meta.resolve("./resolver.mjs"))]: {},
@@ -118,9 +131,20 @@ export default defineConfig({
     overrides: [
       ...imports.overrides,
       {
+        files: ["**/capabilities/*/business/src/server/**"],
+        excludeFiles: [...testFiles, ...businessRoleFiles.map(({ pattern }) => `**/${pattern}`)],
+        rules: { "merit-architecture/business-server-role": "error" },
+      },
+      {
         files: [
           "**/interfaces/*/src/**/{views,controllers}/**",
+          "**/interfaces/*/src/{routes,features}/**",
           "**/capabilities/*/web/src/{views,controllers}/**",
+        ],
+        excludeFiles: [
+          ...testFiles,
+          "**/interfaces/*/src/**/{data,transport}/**",
+          "**/interfaces/*/src/**/*.{functions,server}.ts",
         ],
         rules: {
           "no-restricted-globals": [
@@ -131,10 +155,6 @@ export default defineConfig({
             },
           ],
         },
-      },
-      {
-        files: testFiles,
-        rules: { "no-restricted-globals": "off" },
       },
     ],
     rules: {

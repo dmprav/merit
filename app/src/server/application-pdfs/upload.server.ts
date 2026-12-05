@@ -25,7 +25,12 @@ export const stageUploadedPdf = async (
   {
     repo,
     storage,
-  }: { repo: Pick<PdfUploadRepository, "register" | "discard">; storage: PdfUploadStorage },
+    inspectorPath,
+  }: {
+    repo: Pick<PdfUploadRepository, "register" | "discard">;
+    storage: PdfUploadStorage;
+    inspectorPath: string | undefined;
+  },
   {
     actor,
     target,
@@ -40,7 +45,7 @@ export const stageUploadedPdf = async (
     signal: AbortSignal;
   },
 ): Promise<StagingResult> => {
-  const verdict = await inspectSubmittedPdf(bytes, signal);
+  const verdict = await inspectSubmittedPdf(bytes, signal, { inspectorPath });
   if (signal.aborted) {
     return { status: "aborted" };
   }

@@ -18,7 +18,10 @@ const pdf = { id, filename: "Budget.pdf", byteLength: 25 };
 const reference = { objectKey: "files/" + id, byteLength: 25, sha256: "0".repeat(64) };
 const actor = { userId: "manager" };
 
-const transport = (kind: "standard" | "demo" | null = "standard") => {
+const transport = (
+  kind: "standard" | "demo" | null = "standard",
+  inspectorPath = process.env.PATH,
+) => {
   const repo = {
     uploadAccess: vi.fn(async () => kind),
     register: vi.fn(
@@ -43,7 +46,7 @@ const transport = (kind: "standard" | "demo" | null = "standard") => {
     readFile: vi.fn(async () => new Uint8Array(25)),
   };
 
-  const handle = createApplicationPdfHttp(storage);
+  const handle = createApplicationPdfHttp(storage, inspectorPath);
 
   const send = (params: string, init?: RequestInit) =>
     handle(
@@ -233,26 +236,25 @@ it.each([
   ["terminated", "kill -KILL $$", 503],
   ["over its output limit", "exec /bin/dd if=/dev/zero bs=1048576 count=3", 415],
 ] as const)("recovers from an inspector %s", async (_reason, command, status) => {
-  const { send, storage } = transport();
   const dir = await mkdtemp(join(tmpdir(), "merit-pdf-test-"));
+  const stub = join(dir, "pdfinfo");
+  const { send, storage } = transport("standard", dir + ":" + (process.env.PATH ?? ""));
   try {
-    await writeFile(join(dir, "pdfinfo"), "#!/bin/sh\n" + command + "\n", { mode: 0o700 });
-    vi.stubEnv("PATH", dir);
+    await writeFile(stub, "#!/bin/sh\n" + command + "\n", { mode: 0o700 });
     expect((await send(roundUpload, upload)).status).toBe(status);
     expect(storage.putFile).not.toHaveBeenCalled();
+    await rm(stub);
+    expect((await send(roundUpload, upload)).status).toBe(201);
   } finally {
-    vi.unstubAllEnvs();
     await rm(dir, { recursive: true, force: true });
   }
-  expect((await send(roundUpload, upload)).status).toBe(201);
 });
 
 it("kills the inspector and answers 408 when the client disconnects during inspection", async () => {
-  const { send, storage } = transport();
   const dir = await mkdtemp(join(tmpdir(), "merit-pdf-test-"));
+  const { send, storage } = transport("standard", dir);
   try {
     await writeFile(join(dir, "pdfinfo"), "#!/bin/sh\nexec /bin/sleep 30\n", { mode: 0o700 });
-    vi.stubEnv("PATH", dir);
     const abort = new AbortController();
     const started = performance.now();
     const pending = send(roundUpload, { ...upload, signal: abort.signal });
@@ -261,7 +263,6 @@ it("kills the inspector and answers 408 when the client disconnects during inspe
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(storage.putFile).not.toHaveBeenCalled();
   } finally {
-    vi.unstubAllEnvs();
     await rm(dir, { recursive: true, force: true });
   }
 });

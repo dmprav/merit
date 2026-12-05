@@ -52,7 +52,7 @@ const uploadResponse = (result: Awaited<ReturnType<typeof stageUploadedPdf>>) =>
   }
 };
 
-const createUploadHandler = (storage: PdfUploadStorage) => {
+const createUploadHandler = (storage: PdfUploadStorage, inspectorPath: string | undefined) => {
   let activeUploads = 0;
 
   return async (
@@ -89,7 +89,7 @@ const createUploadHandler = (storage: PdfUploadStorage) => {
       }
       return uploadResponse(
         await stageUploadedPdf(
-          { repo, storage },
+          { repo, storage, inspectorPath },
           { actor, target, filename: name.data, bytes: read.body, signal: request.signal },
         ),
       );
@@ -201,8 +201,8 @@ const openPdf = async (
   });
 };
 
-export const createApplicationPdfHttp = (storage: Storage) => {
-  const upload = createUploadHandler(storage);
+export const createApplicationPdfHttp = (storage: Storage, inspectorPath: string | undefined) => {
+  const upload = createUploadHandler(storage, inspectorPath);
 
   return async (
     request: Request,

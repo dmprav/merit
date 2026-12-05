@@ -85,6 +85,21 @@ export const lint = defineConfig({
     },
     overrides: [
       {
+        files: [
+          "**/app/src/server/**/*.ts",
+          "**/capabilities/*/business/src/server/**/*.ts",
+          "**/foundation/{ai,auth,db,storage,workflows}/src/**/*.ts",
+          "**/*.server.ts",
+        ],
+        excludeFiles: [
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.ts",
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.server.ts",
+          "**/{fixture,fixtures,mock,mocks,testing}.{ts,server.ts}",
+          "**/{tests,testing,fixtures,__fixtures__,mocks,__mocks__}/**",
+        ],
+        rules: { "merit/no-server-module-let": "error" },
+      },
+      {
         files: ["**/*.spec.ts"],
         rules: {
           "merit/no-always-skipped-test": "error",
