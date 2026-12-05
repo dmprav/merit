@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vite-plus/test";
 
+import { computeDueRuns } from "./due.ts";
 import {
   assertCheckoutAt,
   buildChurnQueryArgs,
@@ -14,6 +15,7 @@ import {
   parseCommitLog,
   parseHiddenPaths,
   parseStatusPaths,
+  SCAN_REF,
 } from "./git.ts";
 
 describe("scout commit query", () => {
@@ -100,12 +102,17 @@ describe("scout commit query", () => {
   });
 });
 
+type ScratchGit = (args: readonly string[], env?: Record<string, string>) => void;
+
 /** Runs `body` against a fresh repository with one commit tracking `README.md` and a Café guide. */
-const withScratchRepo = (body: (repo: string, git: (args: readonly string[]) => void) => void) => {
+const withScratchRepo = (body: (repo: string, git: ScratchGit) => void) => {
   const repo = mkdtempSync(join(tmpdir(), "merit-scout-git-"));
   try {
-    const git = (args: readonly string[]) => {
-      execFileSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd: repo });
+    const git: ScratchGit = (args, env) => {
+      execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
+        cwd: repo,
+        env: { ...process.env, ...env },
+      });
     };
 
     git(["init", "-q"]);
@@ -113,7 +120,10 @@ const withScratchRepo = (body: (repo: string, git: (args: readonly string[]) => 
     writeFileSync(join(repo, "docs/guides/café.md"), "# Café\n");
     writeFileSync(join(repo, "README.md"), "# Readme\n");
     git(["add", "."]);
-    git(["-c", "user.name=Scout", "-c", "user.email=scout@example.com", "commit", "-qm", "docs"]);
+    git(["-c", "user.name=Scout", "-c", "user.email=scout@example.com", "commit", "-qm", "docs"], {
+      GIT_AUTHOR_DATE: "2026-11-01T00:00:00Z",
+      GIT_COMMITTER_DATE: "2026-11-01T00:00:00Z",
+    });
     body(repo, git);
   } finally {
     rmSync(repo, { recursive: true, force: true });
@@ -262,6 +272,61 @@ describe("scout git paths", () => {
 });
 
 describe("scout scan ref fetch", () => {
+  test("restores history before measuring churn in a shallow clone", () => {
+    withScratchRepo((repo, git) => {
+      git(["branch", "-M", "main"]);
+
+      const commitAt = (message: string, date: string) => {
+        git(["add", "."]);
+        git(
+          ["-c", "user.name=Scout", "-c", "user.email=scout@example.com", "commit", "-qm", message],
+          {
+            GIT_AUTHOR_DATE: date,
+            GIT_COMMITTER_DATE: date,
+          },
+        );
+      };
+
+      // This area predates the first-scan lookback.
+      mkdirSync(join(repo, "foundation/big"), { recursive: true });
+      writeFileSync(join(repo, "foundation/big/data.ts"), "export {};\n".repeat(5000));
+      commitAt("big", "2026-11-05T12:00:00Z");
+      mkdirSync(join(repo, "tooling/small"), { recursive: true });
+      for (const day of [2, 3, 4]) {
+        writeFileSync(join(repo, "tooling/small/x.ts"), `export const x = ${day};\n`);
+        commitAt(`small ${day}`, `2026-12-0${day}T12:00:00Z`);
+      }
+
+      const clones = mkdtempSync(join(tmpdir(), "scout-clones-"));
+      try {
+        const origin = `file://${repo}`;
+        const full = join(clones, "full");
+        const shallow = join(clones, "shallow");
+        execFileSync("git", ["clone", "-q", origin, full]);
+        execFileSync("git", ["clone", "-q", "--depth", "2", origin, shallow]);
+
+        const due = (port: ReturnType<typeof createGitPort>) => {
+          port.fetchScanRef();
+          return computeDueRuns({
+            git: port,
+            state: {},
+            scanTipSha: port.revParse(SCAN_REF),
+            now: new Date("2026-12-05T12:00:00Z"),
+            mechanisms: [],
+          }).map((run) => `${run.id}=${run.metric}`);
+        };
+
+        expect(due(createGitPort(full))).toEqual([]);
+        const shallowPort = createGitPort(shallow);
+        expect(shallowPort.isShallow()).toBe(true);
+        expect(due(shallowPort)).toEqual([]);
+        expect(shallowPort.isShallow()).toBe(false);
+      } finally {
+        rmSync(clones, { recursive: true, force: true });
+      }
+    });
+  });
+
   test("moves origin/main to the remote tip, and fails clearly when it cannot fetch", () => {
     withScratchRepo((repo, git) => {
       const remote = mkdtempSync(join(tmpdir(), "scout-remote-"));
