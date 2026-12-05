@@ -77,7 +77,6 @@
  * color, with a leading icon, so they read as actions rather than further options.
  */
 .actionGroup {
-  /* stylelint-disable-next-line property-no-unknown -- CSS Modules shares the popover divider rule. */
   composes: divided from "./popover.module.css";
   display: flex;
   flex-direction: column;

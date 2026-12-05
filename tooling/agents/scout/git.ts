@@ -42,7 +42,7 @@ export type CheckoutState = {
 
 /** The repository history and tree a scout run reads. */
 export type GitPort = {
-  /** Fetches the scan branch so `SCAN_REF` is the remote tip, failing rather than leaving a stale ref. */
+  /** Fetches the scan branch and restores history in shallow clones, failing if the fetch fails. */
   fetchScanRef: () => void;
   /** Resolves a ref to its commit SHA. */
   revParse: (ref: string) => string;
@@ -241,10 +241,19 @@ export const createGitPort = (repoRoot: string): GitPort => {
     ref: tipSha,
   });
 
+  const isShallow = (): boolean => {
+    try {
+      return git(["rev-parse", "--is-shallow-repository"]).trim() === "true";
+    } catch {
+      return false;
+    }
+  };
+
   return {
     fetchScanRef: () => {
       try {
-        git(["fetch", SCAN_REMOTE, SCAN_BRANCH]);
+        const depthOptions = isShallow() ? ["--unshallow"] : [];
+        git(["fetch", ...depthOptions, SCAN_REMOTE, SCAN_BRANCH]);
       } catch (error) {
         throw new Error(
           `Could not fetch ${SCAN_REMOTE} ${SCAN_BRANCH}, so ${SCAN_REF} may be stale and a run would audit old commits: ${
@@ -274,13 +283,7 @@ export const createGitPort = (repoRoot: string): GitPort => {
         ]),
       ),
     trackedFiles: (sha) => splitPaths(git(["ls-tree", "-r", "-z", "--name-only", sha])),
-    isShallow: () => {
-      try {
-        return git(["rev-parse", "--is-shallow-repository"]).trim() === "true";
-      } catch {
-        return false;
-      }
-    },
+    isShallow,
     checkoutState: () => ({
       headSha: git(["rev-parse", "HEAD"]).trim(),
       changedPaths: parseStatusPaths(

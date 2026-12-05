@@ -3,6 +3,7 @@ import { redirect } from "@tanstack/react-router";
 
 import { workspaceSlugSchema } from "@merit/organizations/api";
 
+import { redirectWithoutGrantAccess } from "../../shared/workspace-location";
 import { workspaceOptions } from "../workspace/data/queries";
 import { publicIdFromRef, resourceRef } from "./contracts/resource-url";
 import {
@@ -42,13 +43,7 @@ export const loadWorkspaceGrantList = async (
   loadList: () => Promise<unknown>,
 ) => {
   const workspace = await queryClient.fetchQuery(workspaceOptions(workspaceSlug));
-  if (workspace.status === "ok" && !workspace.workspace.canWorkOnGrants) {
-    throw redirect({
-      to: "/app/$workspaceSlug/settings/members",
-      params: { workspaceSlug },
-      replace: true,
-    });
-  }
+  redirectWithoutGrantAccess(workspace.status === "ok" ? workspace.workspace : undefined);
   await Promise.all([loadList(), queryClient.fetchQuery(roundsOptions(workspaceSlug))]);
 };
 

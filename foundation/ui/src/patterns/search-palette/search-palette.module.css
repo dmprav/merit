@@ -68,7 +68,6 @@
 }
 
 .field {
-  /* stylelint-disable-next-line property-no-unknown -- CSS Modules shares the popover focus bar. */
   composes: focusBar from "../../foundations/popover.module.css";
   display: flex;
   flex-shrink: 0;
@@ -164,7 +163,6 @@
 
 /* The shared list row, taller for a title with a detail line and a destination link. */
 .option {
-  /* stylelint-disable-next-line property-no-unknown -- CSS Modules builds the option on the shared row, emitted before this rule. */
   composes: row from "../../foundations/list-row.module.css";
   min-height: var(--target-touch);
   gap: var(--space-3);
