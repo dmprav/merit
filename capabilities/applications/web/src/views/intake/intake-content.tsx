@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ApplicationPdf, IntakeApplication } from "@merit/applications/domain";
@@ -11,7 +11,6 @@ import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
 
 import type { IntakeActivity, IntakeData } from "../../contracts/intake";
-import type { IntakeSection } from "../../controllers/intake/intake-state";
 import {
   useApplicationIntake,
   type ApplicationIntakeController,
@@ -29,6 +28,7 @@ import { ApplicationContact } from "./details/application-contact";
 import { ApplicationDetails } from "./details/application-details";
 import { IntakeForm } from "./forms/intake-form";
 import styles from "./intake-content.module.css";
+import { useIntakeFocusRestore } from "./intake-focus";
 import { SubmissionAnswers } from "./submission-answers";
 import { ManagerPdfAddress, SnapshotPdfList } from "./submitted-pdf/submitted-pdf-reference";
 
@@ -105,45 +105,12 @@ const IntakePresentation = ({
   intakeEditing,
 }: Props & { intakeEditing?: ApplicationIntakeController }) => {
   const { t } = useTranslation("applicationIntake");
-  const intakeTitle = useRef<HTMLSpanElement>(null);
-  const intakeTriggers = useRef<Partial<Record<IntakeSection, HTMLButtonElement | null>>>({});
-
-  // Return focus to the closed section's trigger once React has committed it. An editor that saved
-  // closes only after its save and refresh finish, when the section may already be closed, so the
-  // request is state (it always commits a render) and names the last section that was open. Focus
-  // moves only if it fell to the page when the editor closed, not if the person moved it meanwhile.
-  const restoreSection = useRef<IntakeSection | null>(null);
-  const lastSection = useRef<IntakeSection | null>(null);
-  const [, setRestoreRequests] = useState(0);
   const editingSection = intakeEditing?.section;
-  useEffect(() => {
-    if (editingSection) {
-      lastSection.current = editingSection;
-    }
-  }, [editingSection]);
-  useEffect(() => {
-    if (!restoreSection.current || editingSection) {
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      const previous = restoreSection.current;
-      restoreSection.current = null;
-      if (document.activeElement !== document.body) {
-        return;
-      }
-      if (previous === "title") {
-        intakeTitle.current?.focus();
-      } else if (previous) {
-        // A discarded retained draft removes its trigger; the title is the stable place to land.
-        (intakeTriggers.current[previous] ?? intakeTitle.current)?.focus();
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  });
+  const { intakeTitle, submissionHeading, setTrigger, requestFocusRestore } =
+    useIntakeFocusRestore(editingSection);
 
   const closeIntake = () => {
-    restoreSection.current = intakeEditing?.section ?? lastSection.current;
-    setRestoreRequests((count) => count + 1);
+    requestFocusRestore();
     intakeEditing?.close();
   };
 
@@ -153,17 +120,13 @@ const IntakePresentation = ({
         application={application}
         intakeEditing={intakeEditing}
         onClose={closeIntake}
-        triggerRef={(element) => {
-          intakeTriggers.current.metadata = element;
-        }}
+        triggerRef={(element) => setTrigger("metadata", element)}
       />
       <StaffSummary
         application={application}
         intakeEditing={intakeEditing}
         onClose={closeIntake}
-        triggerRef={(element) => {
-          intakeTriggers.current.details = element;
-        }}
+        triggerRef={(element) => setTrigger("details", element)}
       />
     </>
   );
@@ -173,9 +136,8 @@ const IntakePresentation = ({
       intakeEditing={intakeEditing}
       onClose={closeIntake}
       onReveal={revealIntake}
-      triggerRef={(element) => {
-        intakeTriggers.current.content = element;
-      }}
+      headingRef={submissionHeading}
+      triggerRef={(element) => setTrigger("content", element)}
     />
   );
 
@@ -333,7 +295,8 @@ const ApplicantSubmission = ({
   onClose,
   onReveal,
   triggerRef,
-}: SectionProps & { onReveal: () => void }) => {
+  headingRef,
+}: SectionProps & { onReveal: () => void; headingRef: Ref<HTMLHeadingElement> }) => {
   const { t } = useTranslation("applicationIntake");
   const submission = application.submission;
 
@@ -355,7 +318,7 @@ const ApplicantSubmission = ({
   return (
     <div className={styles.document}>
       {intakeEditing ? (
-        <IntakeControls intake={intakeEditing} headingActions={actions} />
+        <IntakeControls intake={intakeEditing} headingActions={actions} headingRef={headingRef} />
       ) : (
         <>
           <SectionHeader title={t("workspace.submission")} aside={actions} />

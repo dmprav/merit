@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { intakeContent } from "@merit/applications/domain";
@@ -38,15 +38,20 @@ type IntakeControlsProps = {
     | "error"
   >;
   headingActions?: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
 };
 
-export const IntakeControls = ({ intake, headingActions }: IntakeControlsProps) => {
+export const IntakeControls = ({ intake, headingActions, headingRef }: IntakeControlsProps) => {
   const { t } = useTranslation("applicationIntake");
   const { application, preparing, section, unsavedContent } = intake;
   if (intake.withdrawn) {
     return (
       <div>
-        <SectionHeader title={t("workspace.submission")} aside={headingActions} />
+        <SectionHeader
+          title={t("workspace.submission")}
+          aside={headingActions}
+          headingRef={headingRef}
+        />
         <Stack gap={3}>
           <ReinstateStatus intake={intake} />
           <IntakeTaskFeedback intake={intake} />
@@ -68,6 +73,7 @@ export const IntakeControls = ({ intake, headingActions }: IntakeControlsProps) 
     <section aria-label={t("intake.preparation")}>
       <SectionHeader
         title={t("workspace.submission")}
+        headingRef={headingRef}
         aside={
           <div className={styles.heading}>
             <IntakeStatus
