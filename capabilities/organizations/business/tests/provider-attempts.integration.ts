@@ -302,9 +302,10 @@ it("admits a demo request when other workspaces have spent more than its demo al
 }) => {
   await prepare(runtime, identity);
   await makeDemo(db, identity.organizationId);
-  await db.execute(
-    sql`INSERT INTO ai_provider_spend VALUES (gen_random_uuid(), NULL, clock_timestamp(), 3000000)`,
-  );
+  await makeDemo(db, "alder");
+  await db.execute(sql`INSERT INTO ai_provider_spend VALUES
+    (gen_random_uuid(), NULL, clock_timestamp(), 2100000),
+    (gen_random_uuid(), 'alder', clock_timestamp(), 2200000)`);
 
   expect(await runtime((conn) => reserveSpend(conn, identity, 1000000))).toEqual({
     allowed: true,
