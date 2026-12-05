@@ -1,9 +1,7 @@
 # Architecture design gate
 
-Use this step inside [build-feature](SKILL.md) whenever a request has weak or no
-precedent. Settling ownership, interfaces, access paths, and seams before writing
-code costs minutes; fixing misplaced ownership after implementation costs follow-up
-refactors.
+Use this gate inside [build-feature](SKILL.md) to settle ownership, interfaces,
+access paths, and seams before writing code.
 
 Read [architecture](../../../docs/foundations/architecture.md) and
 [engineering principles](../../../docs/foundations/principles.md) first.
@@ -13,7 +11,7 @@ Read [architecture](../../../docs/foundations/architecture.md) and
 During [grounding](SKILL.md#1-ground-the-request), classify precedent fit as
 **Strong** or **Weak / None**.
 
-Trigger this gate (**Weak / None**) when any of the following applies:
+Use **Weak / None** and run steps 2–4 when any of the following applies:
 
 - the change introduces a new capability or moves ownership across capabilities,
   interfaces, or `app/`;
@@ -25,7 +23,23 @@ Trigger this gate (**Weak / None**) when any of the following applies:
 - the change introduces a shared registry, tool catalog, or cross-capability
   contract.
 
-When precedent fit is **Strong**, skip this file and follow the precedents directly.
+### Check for incremental erosion
+
+For **Strong** precedent, answer these questions about the proposed change.
+
+- Does it add a boolean control flag, a method to an existing `*Service` or
+  `*Operations` interface, or a prop to a shared UI component?
+- Does it add a database query or cross-layer wire schema, or add or change a
+  lock scope?
+- Would it create a third copy of a helper or handler prologue?
+
+If any trigger applies, fill in both **Ownership & contracts** and **Access paths
+& concurrency** with specifics in place of `Precedent-defined`. Sketch the
+concrete contract or seam, including the shared primitive to extract for a third
+copy. State any effects on queries, locks, and retries, or record that they are
+unchanged. If the plan adds or changes a shared contract or lock, run
+`architecture-reviewer` on the brief using the
+[pre-code architect review](#4-pre-code-architect-review).
 
 ## 2. Design it twice
 

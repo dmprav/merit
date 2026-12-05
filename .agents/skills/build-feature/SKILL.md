@@ -1,6 +1,6 @@
 ---
 name: build-feature
-description: Plan, build, and review a Merit product feature end to end. Grills the requester on behavior (and runs Design-It-Twice plus a pre-code architecture review when no strong precedent fits), slices large features when needed, delegates to a tiered builder subagent, and runs parallel independent architecture and feature reviewers before opening a pull request. Use when asked to implement a user story, product feature, or new screen or workflow in Merit.
+description: Plan, build, and review a Merit product feature end to end. Grills the requester on behavior, applies a precedent-based architecture gate, slices large features when needed, delegates to a tiered builder subagent, and runs parallel independent architecture and feature reviewers before opening a pull request. Use when asked to implement a user story, product feature, or new screen or workflow in Merit.
 ---
 
 # Build a feature
@@ -81,6 +81,12 @@ approve the brief. For a feature, the interview also covers:
 - Show the chosen UI precedent and the runner-up, and ask which the new screen
   should match. This question prevents most UI that looks worse than its neighbors.
 
+### 2a. Strong-precedent changes
+
+For **Strong** precedent, apply the [incremental erosion check](design.md#check-for-incremental-erosion)
+before marking brief fields `Precedent-defined`. Reapply the check when the plan
+changes during the build, before approving the departure.
+
 ### 2b. Architecture gate (when precedent fit is weak or none)
 
 Whenever Step 1.6 classified precedent fit as **Weak / None**, follow
@@ -134,8 +140,8 @@ checkable bullets>
 and active invariants from the Step 1.5 `mechanisms.ts --paths` output; "None" if none apply>
 
 **Ownership & contracts:** <owning capability/layer, public interfaces, and
-concrete TypeScript type/registry sketches for new seams; "Precedent-defined" when
-precedent fit is Strong>
+concrete TypeScript type/registry sketches for new or changed seams;
+"Precedent-defined" only for Strong precedent with no Step 2a trigger>
 
 **Data model:** <tables/columns added or altered, PK/FK strategy, SQL `CHECK`
 invariants, covering FK/query indexes, and cascade/retention behavior; "None" when
@@ -143,7 +149,8 @@ persistence is unchanged>
 
 **Access paths & concurrency:** <bounded/indexed read and recovery queries, lock
 scope, external I/O boundaries, and retry/failure convergence; "Precedent-defined"
-or "None" when unchanged>
+only when unchanged under Strong precedent with no Step 2a trigger, or "None"
+when there are no access paths or concurrency concerns>
 
 **Test seams:** <fewest, highest seams at which each invariant is verified;
 "Precedent-defined" when precedent fit is Strong>

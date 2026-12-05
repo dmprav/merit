@@ -69,22 +69,33 @@ Before finishing, search for the same flawed pattern in neighboring code. Fix
 instances that share the root cause in this change; note others to file as
 follow-up issues at hand-off.
 
+For a new fallback or defensive guard, record the first wrong step and the
+legitimate state the code handles in the fix brief. See
+[fix root causes](../../../docs/foundations/principles.md#fix-root-causes).
+
 ## 3. Review
 
-For a fix beyond a few lines, or one in authorization, tenant scope, money, audit
-history, or persistence, start a fresh `feature-reviewer` subagent following
-[review.md](../build-feature/review.md). Pass the fix brief as the brief, the base
-branch, the reproduction command, and a screenshot directory, and nothing about
-how you found the cause. Tell it to compare UI with the brief's **Precedents**
-and report any change beyond restoring the intended behavior as an unapproved
-departure. Confirm `git status --porcelain` is unchanged after review, and triage
-its findings as
+Require both independent reviewers at any patch size when the fix changes a
+public contract or interface, adds a fallback or defensive guard, or touches
+authorization, locks, or persistence boundaries.
+
+Start a fresh read-only `architecture-reviewer` for those fixes, following the
+[post-code architecture rubric](../build-feature/architecture-review.md#post-code-architecture-review).
+Pass only the fix brief and base branch.
+
+Start a fresh read-only `feature-reviewer` for those fixes, any fix beyond a few
+lines, and fixes in tenant scope, money, audit history, or persistence. Follow
+[review.md](../build-feature/review.md) and pass only the fix brief, base branch,
+reproduction command, and screenshot directory. Tell it to compare UI with the
+brief's **Precedents** and report any change beyond restoring the intended
+behavior as an unapproved departure. Confirm `git status --porcelain` is
+unchanged after review and triage findings as
 [build-feature describes](../build-feature/SKILL.md#4-review-independently).
 
-For a smaller fix, reread the full diff from disk against the review rubric's
-**Behavior and scope**, **Reuse and simplification**, **Architecture and
-invariants**, and **Tests** sections, and say in the pull request that the review
-was not independent.
+For a smaller fix that meets none of these triggers, reread the full diff from
+disk against the review rubric's **Behavior and scope**, **Reuse and
+simplification**, **Architecture and invariants**, and **Tests** sections, and say
+in the pull request that the review was not independent.
 
 ## 4. Hand off
 
