@@ -72,9 +72,9 @@ it("lists only the signed-in reviewer's assignments without workspace or MCP ser
 
   const assignments = (userId: string) => {
     const tools = createReviewerTools({ userId }, reviewer);
-    const tool = tools.find(({ name }) => name === "list_my_reviews");
+    const tool = tools.find((entry) => entry.name === "list_my_reviews");
     assert(tool);
-    return tool.execute({});
+    return tool.executeParsed(tool.inputSchema.parse({}));
   };
 
   const results = await Promise.all([assignments("sam"), assignments("jules")]);
@@ -108,8 +108,10 @@ it("exposes a submission's delivery ticket only to Assistant execution", async (
   );
   const tool = tools.find((entry) => entry.name === "submit_reviewer_assessment");
   assert(tool && "forAssistant" in tool);
-  expect(await tool.execute(input)).toEqual({ status: "ok", draftRevision: 2 });
-  expect(await tool.forAssistant().execute(input)).toEqual({
+  const parsed = tool.inputSchema.parse(input);
+  expect(await tool.executeParsed(parsed)).toEqual({ status: "ok", draftRevision: 2 });
+  const assistantTool = tool.forAssistant();
+  expect(await assistantTool.executeParsed(assistantTool.inputSchema.parse(input))).toEqual({
     status: "ok",
     draftRevision: 2,
     reviewerDelivery,

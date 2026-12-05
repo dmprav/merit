@@ -26,5 +26,6 @@ it("returns a round creation receipt to the signed-in caller", async () => {
   const tools = createRoundTools(actor, { createRound, editRound: vi.fn(), deleteRound: vi.fn() });
   const create = tools.find((tool) => tool.name === "create_funding_round");
   assert(create);
-  expect(await create.execute(input)).toEqual({ status: "ok", roundId });
+  const parsed = create.inputSchema.parse(input);
+  expect(await create.executeParsed(parsed)).toEqual({ status: "ok", roundId });
 });
