@@ -4,6 +4,12 @@ import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { assert, expect, vi } from "vite-plus/test";
 
+import {
+  administrationLevels,
+  membershipRoles,
+  permits,
+  type OrganizationSubject,
+} from "@merit/access";
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
 import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
@@ -12,6 +18,7 @@ import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { ProviderSpendLimitError } from "@merit/organizations/domain/provider-attempt";
 import { setWorkspaceAiConsent } from "@merit/organizations/server/ai-consent";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
+import { readWorkspace } from "@merit/organizations/transactions";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
 import {
   createReviewService,
@@ -606,9 +613,10 @@ it("claims a repeated submission once, discovers it across clients, and returns 
   expect(await recordedEvents(database.client, "action = 'ai_review.recorded'")).toHaveLength(1);
 });
 
-it("keeps AI reviews away from reviewer members in every read and run", async ({
+it("matches grant-work permissions for AI review visibility under row security", async ({
   db,
   aiReviewSetup,
+  database,
 }) => {
   const { address, run, runtime } = await aiReviewSetup();
   const saved = await run(stub().reviewer);
@@ -620,8 +628,6 @@ it("keeps AI reviews away from reviewer members in every read and run", async ({
   expect(calls).toHaveLength(0);
   expect(await readApplicationAiReviews(db, rita, address)).toEqual({ status: "not_found" });
 
-  // Even a runtime connection scoped to her own workspace membership reads no AI review rows,
-  // from the review or from any table that holds its content.
   const tables = [
     "ai_review_runs",
     "ai_reviews",
@@ -630,28 +636,51 @@ it("keeps AI reviews away from reviewer members in every read and run", async ({
     "ai_review_citations",
     "ai_review_questions",
   ];
+  const resource = { organizationId: "alder" };
 
-  const countRows = (userId: string) =>
-    runtime((rdb) =>
-      import("@merit/organizations/transactions").then(({ readWorkspace }) =>
-        readWorkspace(rdb, userId, workspaceSlug, async (tx) => {
-          const totals: Record<string, number> = {};
-          for (const table of tables) {
-            const { rows } = await tx.execute<{ total: string }>(
-              sql`SELECT count(*)::text AS total FROM ${sql.identifier(table)}`,
-            );
-            totals[table] = Number(rows[0]?.total);
-          }
-          return totals;
-        }),
-      ),
+  // The same person can manage Birch. Selecting it must still hide Alder's review.
+  await database.client.query(
+    "INSERT INTO memberships (organization_id, user_id, email, role) VALUES ('birch', $1, 'dana@example.test', 'program_manager')",
+    [actor.userId],
+  );
+
+  await runtime(async (rdb) => {
+    const verifyVisibility = (subject: OrganizationSubject, slug: string) =>
+      readWorkspace(rdb, subject.userId, slug, async (tx) => {
+        for (const table of tables) {
+          const { rows } = await tx.execute<{ visible: boolean }>(
+            sql`SELECT EXISTS (SELECT 1 FROM ${sql.identifier(table)}) AS visible`,
+          );
+          expect(rows[0]?.visible, JSON.stringify({ table, subject, resource })).toBe(
+            permits(subject, "work_on_grants", resource),
+          );
+        }
+      });
+
+    for (const role of membershipRoles) {
+      for (const administration of administrationLevels) {
+        await database.client.query(
+          "UPDATE memberships SET role = $1, administration = $2 WHERE organization_id = $3 AND user_id = $4",
+          [role, administration, resource.organizationId, rita.userId],
+        );
+        await verifyVisibility(
+          { ...rita, role, administration, organizationId: resource.organizationId, active: true },
+          workspaceSlug,
+        );
+      }
+    }
+
+    await verifyVisibility(
+      {
+        ...actor,
+        role: "program_manager",
+        administration: "none",
+        organizationId: "birch",
+        active: true,
+      },
+      "birch",
     );
-
-  expect(await countRows("rita")).toEqual(Object.fromEntries(tables.map((table) => [table, 0])));
-  // The same connection as a manager does read them, so the zeros above are the policy's doing.
-  const manager = await countRows("dana");
-  expect(Object.keys(manager)).toEqual(tables);
-  expect(Object.values(manager).every((total) => total > 0)).toBe(true);
+  });
 });
 
 it("keeps a saved run immutable, removing it only with its application", async ({
