@@ -407,10 +407,10 @@ const makeRepoWithPg = (prefix: string, pgSource: string) => {
 };
 
 it("recreates a database on the same connection after dropping it", async () => {
-  const log = join(makeTempDir("merit-pg-log-"), "queries.log");
   const repoRoot = makeRepoWithPg(
     "merit-pg-repo-",
-    `const append = (line) => require("node:fs").appendFileSync(${JSON.stringify(log)}, line + "\\n");
+    `const log = require("node:path").join(__dirname, "queries.log");
+     const append = (line) => require("node:fs").appendFileSync(log, line + "\\n");
      module.exports = { Client: class {
        async connect() { append("connect"); }
        async query(sql) { append(sql); }
@@ -422,6 +422,7 @@ it("recreates a database on the same connection after dropping it", async () => 
   await dropLocalDatabase("merit_alpha", undefined, repoRoot);
   await recreateLocalDatabase("merit_beta", undefined, repoRoot);
 
+  const log = join(repoRoot, "foundation/db/node_modules/pg/queries.log");
   expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
     "connect",
     'DROP DATABASE IF EXISTS "merit_alpha" WITH (FORCE)',
