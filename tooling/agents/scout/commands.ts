@@ -216,7 +216,7 @@ export const advanceRun = (
 export type StartedRun = { id: string; claim: string };
 
 /** `start` refused because the runs would exceed `check.maxRunsInFlight`; nothing was written. */
-export class RunLimitError extends Error {
+class RunLimitError extends Error {
   override name = "RunLimitError";
 }
 
