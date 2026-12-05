@@ -1,4 +1,5 @@
 import { normalizeRepoPath } from "../../cli.ts";
+import type { MatchedMechanism } from "../../verification/architecture/mechanisms.ts";
 import type { ProposalInput, ProposalTierClassification, ProposalEvidence } from "./input.ts";
 
 /** A zero-width space splits a quoted comment opener, so only the real marker starts a parse match. */
@@ -34,19 +35,33 @@ const renderDesignDetails = (
     "",
   ]);
 
-const renderBriefDetails = (brief: Extract<ProposalInput, { kind: "pr" }>["brief"]): string[] =>
-  renderDetails(
+const renderBriefDetails = (
+  brief: Extract<ProposalInput, { kind: "pr" }>["brief"],
+  matchedMechanisms: readonly MatchedMechanism[],
+): string[] => {
+  const mechanisms = matchedMechanisms.map(({ mechanism }) =>
+    [
+      `\`${mechanism.id}\``,
+      `  - Docs: ${mechanism.docs.map((doc) => `\`${doc}\``).join(", ")}`,
+      ...(mechanism.invariants ?? []).map((invariant) => `  - ${invariant}`),
+    ].join("\n"),
+  );
+
+  return renderDetails(
     "Implementer brief (for builder & reviewer)",
     (
       [
         ["Behavior", brief.behavior],
         ["Out of scope", brief.outOfScope],
         ["Precedents", brief.precedents],
+        ...(mechanisms.length > 0 ? [["Mechanisms & invariants", mechanisms] as const] : []),
+        ...(brief.contracts.length > 0 ? [["Contracts", brief.contracts] as const] : []),
         ["Plan", brief.plan],
         ["Verification", brief.verification],
       ] as const
     ).flatMap(([heading, items]) => [`**${heading}:**`, renderBullets(items), ""]),
   );
+};
 
 /** Names where the proposal came from: its scout run, or the issue or pull request it follows up. */
 const describeSource = (proposal: Pick<ProposalInput, "run" | "parent">): string =>
@@ -150,7 +165,7 @@ export const renderProposalMarkdown = (
     "",
     ...(proposal.kind === "design"
       ? renderDesignDetails(proposal.design)
-      : renderBriefDetails(proposal.brief)),
+      : renderBriefDetails(proposal.brief, classification.mechanisms.matched)),
     "",
   ].join("\n");
 

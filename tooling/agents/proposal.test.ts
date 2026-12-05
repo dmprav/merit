@@ -187,6 +187,26 @@ describe("proposal input", () => {
     expect(() => sampleProposal({ impact: undefined })).toThrow();
   });
 
+  test("rejects PR briefs with omitted or empty precedents", () => {
+    const { brief } = sampleProposal();
+
+    expect(() => sampleProposal({ brief: { ...brief, precedents: undefined } })).toThrow(
+      /precedents/,
+    );
+    expect(() => sampleProposal({ brief: { ...brief, precedents: [] } })).toThrow(/precedents/);
+  });
+
+  test("defaults omitted contracts to an empty list and validates supplied contracts", () => {
+    const { brief } = sampleProposal();
+    expect(brief.contracts).toEqual([]);
+    expect(() => sampleProposal({ brief: { ...brief, contracts: ["two\nlines"] } })).toThrow(
+      /must be a single line/,
+    );
+    expect(() => sampleProposal({ brief: { ...brief, contracts: ["x".repeat(201)] } })).toThrow(
+      /contracts/,
+    );
+  });
+
   test.each(["--upload-pack=x", "a..b", "has space", ""])(
     "rejects the evidence branch %j",
     (branch) => {
@@ -287,8 +307,38 @@ describe("rendered proposal", () => {
     expect(markdown).toContain("run:area:capabilities/reviews · depth:0");
     expect(markdown).not.toContain("git cherry-pick");
     expect(markdown).toContain("<summary>Implementer brief (for builder & reviewer)</summary>");
+    expect(markdown).not.toContain("**Contracts:**");
+    expect(markdown).not.toContain("**Mechanisms & invariants:**");
     expect(markdown).toContain(
       '<!-- merit-proposal: {"kind":"pr","run":"area:capabilities/reviews","depth":0,"tier":1,"paths":["capabilities/reviews/business/tests/reviewer.integration.ts"],"evidence":{"type":"command"}} -->',
+    );
+  });
+
+  test("renders guardrail impact and includes matched mechanisms and contracts in the implementer brief", () => {
+    const { brief } = sampleProposal();
+    const proposal = sampleProposal({
+      impactClass: "guardrail",
+      paths: [
+        "foundation/money/src/money.test.ts",
+        "capabilities/audit/business/src/domain/event.ts",
+      ],
+      brief: { ...brief, contracts: ["The owning command commits the audit event."] },
+    });
+    const markdown = renderProposalMarkdown(proposal, classify(proposal), 0);
+    const renderedBrief = markdown.match(
+      /<summary>Implementer brief \(for builder & reviewer\)<\/summary>([\s\S]*?)<\/details>/,
+    )?.[1];
+
+    expect(markdown).toContain("**Impact:** guardrail");
+    expect(renderedBrief).toContain("**Mechanisms & invariants:**");
+    expect(renderedBrief).toContain(
+      "- `exact-money`\n  - Docs: `foundation/money/README.md`\n  - Store committed money in integer EUR minor units (bigint) and reject excess precision on input and paste.",
+    );
+    expect(renderedBrief).toContain(
+      "- `audit-trail`\n  - Docs: `capabilities/audit/business/README.md`\n  - Commit append-only audit events inside the owning command transaction with authenticated authorship.",
+    );
+    expect(renderedBrief).toContain(
+      "**Contracts:**\n- The owning command commits the audit event.",
     );
   });
 

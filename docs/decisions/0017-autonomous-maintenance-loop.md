@@ -149,13 +149,15 @@ that:
 Agent pull requests so far added about five test lines per production line, mostly
 for rare edge cases no one reported. With auto-merge planned, the loop itself must
 judge value. Every proposal states its impact (who, how often, what it costs) and an
-impact class: `core-workflow`, `data-integrity`, `security`, `code-reduction`, or
-`minor`. A `minor` finding is never filed, not even as `agent:proposed`; the scout
-records it as a skipped finding in its state comment so later runs do not
-rediscover it. Docs, verification-record, and enforcement-ladder findings are filed
-only as `code-reduction` or `security`, and a tooling or loop bug is `core-workflow`
-only when it stops CI or the loop from working. Every finding is proven first; only findings in one area with the same
-concern, kind, impact class, and ambiguity share an issue and a pull request.
+impact class: `core-workflow`, `data-integrity`, `security`, `code-reduction`,
+`guardrail`, or `minor`. A `minor` finding is recorded as skipped in the scout's
+state comment so later runs do not rediscover it. Enforcement-ladder upgrades
+are filed as `guardrail`, including upgrades prompted by docs or verification
+records. Other docs and verification-record findings are filed only as
+`code-reduction` or `security`. A tooling or loop bug is `core-workflow` only when
+it stops CI or the loop from working. Every finding is proven first. Only findings
+in one area with the same concern, kind, impact class, and ambiguity share an issue
+and a pull request.
 Tests must earn their place: one regression test per root cause, checked by
 reverting the fix, and a reviewer who flags tests that pass without it. Dead code and
 redundant tests are findings of their own, filed as `code-reduction`, which removes more

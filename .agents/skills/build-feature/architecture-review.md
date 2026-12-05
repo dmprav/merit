@@ -55,6 +55,10 @@ the brief and the base branch — nothing about how the change was built.
      and indexed (no full-transcript or unbounded scans), locks are scoped to the
      minimal owner, no lock is held across network/provider I/O, and partial
      failures converge on retry.
+   - **Guardrail escalation:** For a `refactor` PR fixing a recurring structural
+     defect, flag missing [enforcement](../../../docs/guides/verification-tooling.md#rule-enforcement)
+     (architecture rule, type, lint, CI, test, or primitive index entry) unless
+     the PR explains why automation is infeasible.
    - **Design smells (judgment calls):** flag only high-signal instances not
      enforced by linters and not endorsed by Merit guides — **Feature Envy**,
      **Primitive Obsession**, **Data Clumps**, **Repeated Switches**, **Shotgun

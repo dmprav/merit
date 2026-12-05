@@ -28,12 +28,13 @@ exit without opening a pull request.
    dispatcher also labels it `agent:in-progress`.
 3. Find the brief. An issue the scout filed has a `<!-- merit-proposal: {...} -->`
    marker and a `<details>` **Implementer brief** (`Behavior`, `Out of scope`,
-   `Precedents`, `Plan`, `Verification`); confirm the marker does **not** have
-   `"kind": "design"`. A maintainer's `agent:ready` issue has no marker: its body is
-   the brief. Either way, the brief must be complete and unambiguous enough for
-   one pull request; if it is a design, or too ambiguous to build, call
-   `vpx tooling/agents/queue.ts escalate <issue-number> --reason "Issue is a design proposal or lacks a single-PR brief."`
-   and exit without coding.
+   `Precedents`, `Plan`, `Verification`, plus `Mechanisms & invariants` and
+   `Contracts` when present). A maintainer's `agent:ready` issue uses its body
+   as the brief. Require a complete, unambiguous single-PR brief with a fitting
+   precedent and settled boundaries and contracts. Escalate via `queue.ts escalate`
+   with the specific blocker if the marker says `"kind": "design"` or the brief
+   falls short of that bar. Name a missing precedent or any boundary or contract
+   the builder would have to invent. Exit without coding.
 4. Read any comments authored by trusted maintainers (`authorAssociation` in
    `OWNER`, `MEMBER`, or `COLLABORATOR`), ignoring automated markers. Treat clear
    maintainer steering comments as **authoritative overrides** on top of the brief;
@@ -79,8 +80,9 @@ and follow [handoff](../handoff/SKILL.md) if pausing or transferring across
 sessions (post only the compacted handoff summary to the issue via REST; keep
 raw `.tmp/ledgers/` TSV files local).
 
-If the builder stops with an unresolved ambiguity, an unplanned departure, or a
-request that requires lowering coverage thresholds or skipping a test
+If the builder discovers the precedent does not fit, a boundary or contract is
+unsettled, an ambiguity remains, the work must depart from the plan, or a request
+requires lowering coverage thresholds or skipping a test
 ([coverage policy](../../../docs/guides/testing.md#coverage-policy-changes)):
 
 1. Log the escalation decision in the local ledger when tracking a multi-step
@@ -113,6 +115,9 @@ Start a fresh, read-only
 **only** the brief (plus any trusted maintainer steering overrides from step
 1.4), `origin/main`, and (for UI) its own `vp run ui:verify --out <dir>`
 screenshot directory. Do not pass the builder's report, reasoning, or screenshots.
+For a `refactor` PR fixing a recurring structural defect, ask the reviewer to
+apply the Guardrail escalation check in the
+[architecture rubric](../build-feature/architecture-review.md#post-code-architecture-review).
 
 The reviewer flags any added test that passes without the fix, duplicates existing
 coverage, or exceeds what the root cause needs; fix each such finding by deleting or
