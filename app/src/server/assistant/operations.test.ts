@@ -128,6 +128,14 @@ it("wakes the conversation after a decline leaves work running", async () => {
   expect(wake).toHaveBeenCalledExactlyOnceWith(work);
 });
 
+it("does not wake after a decline when the provider is unconfigured", async () => {
+  const { operations, decline, wake } = setup(false);
+  decline.mockResolvedValueOnce(snapshot);
+
+  await operations.decline(actor, workspace, { action: "decline", id, previewId: "preview" });
+  expect(wake).not.toHaveBeenCalled();
+});
+
 it("notifies the workflow when a conversation is deleted", async () => {
   const { operations, remove, notifyStopped } = setup();
   remove.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
