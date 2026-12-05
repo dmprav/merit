@@ -134,10 +134,10 @@ export const policies = [
   ),
   forbid(
     {
-      element: { path: "capabilities/audit/business" },
+      element: { path: ["capabilities/access", "capabilities/audit/business"] },
       file: { categories: { noneOf: ["composition-test"] } },
     },
-    { element: { type: "business", path: "!capabilities/audit/business" } },
+    { element: { type: "business", path: "!{{ from.element.path }}" } },
     "Capability server imports require an approved consumer and public entry.",
   ),
   ...directionRules,

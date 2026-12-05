@@ -40,6 +40,7 @@ export const businessRoles: Record<string, [pattern: string, allowed: string]> =
     "{domain,query-persistence,shared-persistence}",
   ],
   "shared-persistence": ["server/persistence/*.ts", "{domain,shared-persistence}"],
+  workflow: ["server/*.workflow.ts", "{domain,api,commands,workflow}"],
   assembly: ["server/{index,service}.ts", "{api,commands,queries,assembly,support,grant-work}"],
   integrations: [
     "server/integrations.ts",
