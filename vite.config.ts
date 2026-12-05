@@ -221,7 +221,7 @@ export default defineConfig({
         cache: { output: [] },
       },
       "check:duplication": {
-        command: "fallow dupes --production --min-lines 12 --fail-on-issues --no-cache",
+        command: "fallow dupes --production --min-lines 10 --fail-on-issues --no-cache",
         cache: { output: [] },
       },
       "test:fallow": { command: "vp test tooling/verification/fallow.test.ts", cache: false },

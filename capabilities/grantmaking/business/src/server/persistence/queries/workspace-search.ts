@@ -1,7 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
 import {
+  applicationFundingRoundJoin,
   applicationSearchApplicant,
   applicationSearchMatch,
   applicationSearchRank,
@@ -58,13 +59,7 @@ export const readWorkspaceSearch = async (
       total,
     })
     .from(applicationCases)
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
     .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
     .where(applicationSearchMatch(terms))
     .orderBy(

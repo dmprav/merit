@@ -54,9 +54,14 @@ export type LedgerLockOptions = Pick<
   "timeoutMs" | "staleMs" | "initialDelayMs" | "maxDelayMs"
 >;
 
-export type LedgerLogInput = {
+type LedgerLocation = {
   slug?: string;
   file?: string;
+  repoRoot?: string;
+  cwd?: string;
+};
+
+export type LedgerLogInput = LedgerLocation & {
   runId: string;
   phase: string;
   decision: string;
@@ -64,8 +69,6 @@ export type LedgerLogInput = {
   evidence?: string;
   result?: string;
   ts?: string;
-  repoRoot?: string;
-  cwd?: string;
   now?: () => Date;
   lockOptions?: LedgerLockOptions;
 };
@@ -156,12 +159,7 @@ export const resolveLedgerFilePath = ({
   file,
   repoRoot = REPO_ROOT,
   cwd = process.cwd(),
-}: {
-  slug?: string;
-  file?: string;
-  repoRoot?: string;
-  cwd?: string;
-}): string => {
+}: LedgerLocation): string => {
   const validatedSlug = slug !== undefined ? validateLedgerSlug(slug) : undefined;
   if (file !== undefined) {
     const trimmed = file.trim();
@@ -326,22 +324,13 @@ export const readLedgerEntries = (
 };
 
 export const tailLedger = ({
-  slug,
-  file,
   limit = DEFAULT_TAIL_LIMIT,
-  repoRoot = REPO_ROOT,
-  cwd = process.cwd(),
-}: {
-  slug?: string;
-  file?: string;
-  limit?: number;
-  repoRoot?: string;
-  cwd?: string;
-}): LedgerTailResult => {
+  ...location
+}: LedgerLocation & { limit?: number }): LedgerTailResult => {
   if (!Number.isInteger(limit) || limit <= 0) {
     throw new Error(`Invalid --limit "${String(limit)}". Expected a positive integer.`);
   }
-  const filePath = resolveLedgerFilePath({ slug, file, repoRoot, cwd });
+  const filePath = resolveLedgerFilePath(location);
   const { exists, entries } = readLedgerEntries(filePath);
   return ledgerTailResultSchema.parse({
     file: filePath,
@@ -352,18 +341,8 @@ export const tailLedger = ({
   });
 };
 
-export const summarizeLedger = ({
-  slug,
-  file,
-  repoRoot = REPO_ROOT,
-  cwd = process.cwd(),
-}: {
-  slug?: string;
-  file?: string;
-  repoRoot?: string;
-  cwd?: string;
-}): LedgerSummary => {
-  const filePath = resolveLedgerFilePath({ slug, file, repoRoot, cwd });
+export const summarizeLedger = (location: LedgerLocation): LedgerSummary => {
+  const filePath = resolveLedgerFilePath(location);
   const { exists, entries } = readLedgerEntries(filePath);
   return ledgerSummarySchema.parse({
     file: filePath,

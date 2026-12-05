@@ -12,6 +12,16 @@ export const assessmentPositions = ["Fund", "Fund with a condition", "Defer", "D
 export const zeroAmountAssessmentPositions = ["Decline", "Defer"] as const;
 export const assessmentPositionSchema = z.enum(assessmentPositions);
 
+export const assessmentObservationsSchema = z
+  .array(
+    z.object({
+      criterionId: z.uuid().nullable(),
+      criterion: z.string().max(200),
+      text: z.string().max(5000),
+    }),
+  )
+  .max(100);
+
 const assessmentFields = z.strictObject({
   applicationVersion: materialVersionSchema.nullable(),
   criteriaVersion: criteriaVersionSchema.nullable(),
@@ -19,15 +29,7 @@ const assessmentFields = z.strictObject({
   position: assessmentPositionSchema.nullable(),
   amount: moneyDataSchema.refine((value) => !value.minorUnits.startsWith("-")).nullable(),
   reasoning: z.string().trim().min(1).max(20000),
-  observations: z
-    .array(
-      z.object({
-        criterionId: z.uuid().nullable(),
-        criterion: z.string().max(200),
-        text: z.string().max(5000),
-      }),
-    )
-    .max(100),
+  observations: assessmentObservationsSchema,
 });
 
 const matchesFundingPosition = ({ position, amount }: z.infer<typeof assessmentFields>) =>
