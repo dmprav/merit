@@ -58,7 +58,7 @@ it("lists contact-related applications using the signed-in actor's grantmaking q
   const tools = createGrantmakingTools(actor, queries);
   const related = tools.find((tool) => tool.name === "list_contact_applications");
   assert(related);
-  expect(await related.execute(input)).toEqual({
+  expect(await related.executeParsed(related.inputSchema.parse(input))).toEqual({
     status: "ok",
     applications: [application],
     nextPage: null,

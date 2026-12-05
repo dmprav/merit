@@ -14,8 +14,8 @@ it("preserves recovery details and plain unavailable results from the demo opera
     .mockResolvedValueOnce({ status: "unavailable" });
   const [demo] = createDemoTools({ userId: "manager" }, { start }, vi.fn());
   assert(demo);
-  expect(await demo.execute({})).toEqual(failure);
-  expect(await demo.execute({})).toEqual({ status: "unavailable" });
+  expect(await demo.executeParsed(demo.inputSchema.parse({}))).toEqual(failure);
+  expect(await demo.executeParsed(demo.inputSchema.parse({}))).toEqual({ status: "unavailable" });
 });
 
 it("returns the workspace home link even when no sample round is available", async () => {
@@ -33,7 +33,8 @@ it("returns the workspace home link even when no sample round is available", asy
     workspaceHomeUrl,
   );
   assert(start);
-  expect(await start.execute({})).toEqual({ status: "ok", demo: { ...ready, url } });
+  const input = start.inputSchema.parse({});
+  expect(await start.executeParsed(input)).toEqual({ status: "ok", demo: { ...ready, url } });
   expect(workspaceHomeUrl).toHaveBeenCalledWith({
     slug: ready.workspaceSlug,
     canWorkOnGrants: true,

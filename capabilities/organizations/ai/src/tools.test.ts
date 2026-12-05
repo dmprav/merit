@@ -40,7 +40,7 @@ it("uses the supplied home URL for each workspace visible to the actor", async (
     { workspacesPage, membersPage: vi.fn(), workspaceHomeUrl },
   ).find((entry) => entry.name === "list_workspaces");
   assert(tool);
-  const result = await tool.execute({});
+  const result = await tool.executeParsed(tool.inputSchema.parse({}));
   expect(result).not.toHaveProperty("grantedScopes");
   expect(result).toMatchObject({
     status: "ok",

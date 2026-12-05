@@ -13,5 +13,5 @@ export type ToolSuccess<Name extends WorkspaceToolName> = z.output<
 >;
 
 export type ToolResult<Name extends WorkspaceToolName> = Awaited<
-  ReturnType<Definitions[Name]["execute"]>
+  ReturnType<Definitions[Name]["executeParsed"]>
 >;

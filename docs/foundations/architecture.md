@@ -274,11 +274,12 @@ workspace tools. Each capability’s AI package binds its tools to the actor and
 operations they use. For example, [Reviews](../../capabilities/reviews/ai/src/tools.ts)
 exposes reviewer participation separately from manager actions. The
 [MCP catalog](../../interfaces/mcp/src/app/tools.ts) assembles capability tools
-and supplies OAuth scopes, client hints, and protocol responses. The
-[AI foundation](../../foundation/ai/src/tool.ts) validates raw inputs for direct callers,
-projects operation results through the tool schema, and records safe diagnostics.
-MCP passes the SDK-validated arguments to the executor. Assistant validates its
-workspace-bound arguments before preview or execution.
+and supplies OAuth scopes, client hints, and protocol responses. MCP validates
+tool arguments through its SDK, and Assistant validates workspace-bound
+arguments before preview or execution. Both call `executeParsed` in the
+[AI foundation](../../foundation/ai/src/tool.ts) with validated inputs. It
+projects operation results through the tool schema and returns safe diagnostics
+for unexpected operation failures and invalid results.
 
 Browser interfaces own routes, page assembly, typed navigation, and concrete
 transport. Routes declare any document theme, account-provider activation, and

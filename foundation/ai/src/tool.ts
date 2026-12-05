@@ -9,13 +9,14 @@ import {
 } from "@merit/telemetry";
 import { reportError } from "@merit/telemetry/errors";
 
-const boundaryErrorSchema = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("invalid_input"), message: z.string() }),
-  z.object({ status: z.literal("unavailable"), message: z.string(), diagnosticId: z.uuid() }),
-]);
+const unavailableErrorSchema = z.object({
+  status: z.literal("unavailable"),
+  message: z.string(),
+  diagnosticId: z.uuid(),
+});
 
 const unavailableError = (diagnosticId: string) =>
-  boundaryErrorSchema.parse({
+  unavailableErrorSchema.parse({
     status: "unavailable",
     message: "The operation could not complete. Read the current state before retrying a write.",
     diagnosticId,
@@ -87,32 +88,22 @@ export const defineActorTool = <
   operation: (input: I) => Promise<NoInfer<z.output<O> | z.output<E>>>,
 ) => {
   const { description, inputSchema, errorSchema, outputSchema: successSchema } = contract;
-  const outputSchema: z.ZodType<z.output<O> | z.output<E> | z.output<typeof boundaryErrorSchema>> =
-    z.union([successSchema, boundaryErrorSchema, errorSchema]);
-
-  const run = (span: Span, input: I) =>
-    runRegisteredTool(span, name, input, outputSchema, operation);
-
-  const traced = <Result>(
-    invoke: (span: Span) => Result | Promise<Result>,
-    attributes?: TelemetryAttributes,
-  ) => withSpan(`tool.${name}`, invoke, { attributes: { ...attributes, "merit.tool.name": name } });
+  const outputSchema: z.ZodType<
+    z.output<O> | z.output<E> | z.output<typeof unavailableErrorSchema>
+  > = z.union([successSchema, unavailableErrorSchema, errorSchema]);
 
   return {
     name,
     description,
     inputSchema,
     successSchema,
-    execute: (input: unknown) =>
-      traced(async (span) => {
-        const parsed = inputSchema.safeParse(input);
-        if (!parsed.success) {
-          span.setAttribute("merit.outcome", "invalid_input");
-          return boundaryErrorSchema.parse({ status: "invalid_input", message: "Invalid input." });
-        }
-        return run(span, parsed.data);
-      }),
     executeParsed: (input: I, attributes?: TelemetryAttributes) =>
-      traced((span) => run(span, input), attributes),
+      withSpan(
+        `tool.${name}`,
+        (span) => runRegisteredTool(span, name, input, outputSchema, operation),
+        {
+          attributes: { ...attributes, "merit.tool.name": name },
+        },
+      ),
   };
 };

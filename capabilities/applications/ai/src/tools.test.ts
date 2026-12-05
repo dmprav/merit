@@ -17,12 +17,19 @@ it("returns the application ID and new intake revision in the publish receipt", 
   const publish = tools.find((tool) => tool.name === "publish_application_revision");
   assert(publish);
   const applicationId = "k7m2p9x4n6rt";
-  expect(
-    await publish.execute({ workspaceSlug: "alder", applicationId, expectedIntakeRevision: 4 }),
-  ).toEqual({ status: "ok", applicationId, intakeRevision: 5 });
+  const input = publish.inputSchema.parse({
+    workspaceSlug: "alder",
+    applicationId,
+    expectedIntakeRevision: 4,
+  });
+  expect(await publish.executeParsed(input)).toEqual({
+    status: "ok",
+    applicationId,
+    intakeRevision: 5,
+  });
 });
 
-it("keeps PDF selection out of MCP creation and draft editing", async () => {
+it("keeps PDF selection out of MCP creation and draft editing", () => {
   const service = { createApplication: vi.fn(), editApplication: vi.fn(), selectContact: vi.fn() };
   const tools = createApplicationTools({ userId: "manager" }, service);
   const workspaceSlug = "alder";
@@ -51,8 +58,6 @@ it("keeps PDF selection out of MCP creation and draft editing", async () => {
   for (const [name, input] of cases) {
     const tool = tools.find((entry) => entry.name === name);
     assert(tool);
-    expect(await tool.execute(input)).toMatchObject({ status: "invalid_input" });
+    expect(tool.inputSchema.safeParse(input).success).toBe(false);
   }
-  expect(service.createApplication).not.toHaveBeenCalled();
-  expect(service.editApplication).not.toHaveBeenCalled();
 });

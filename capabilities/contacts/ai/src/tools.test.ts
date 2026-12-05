@@ -22,7 +22,7 @@ it("identifies the applications that prevent archiving a shared contact", async 
     contactId: crypto.randomUUID(),
     expectedContactRevision: 2,
   };
-  expect(await archive.execute(input)).toEqual({
+  expect(await archive.executeParsed(archive.inputSchema.parse(input))).toEqual({
     status: "invalid",
     error: "outstanding_requests",
     outstanding: [{ applicationId: "k7m2p9x4n6rt", title: "Meals" }],
