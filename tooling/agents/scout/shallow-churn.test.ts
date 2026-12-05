@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import { computeDueRuns } from "./due.ts";
-import { createGitPort } from "./git.ts";
+import { createGitPort, SCAN_REF } from "./git.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-12-05T12:00:00Z");
@@ -51,10 +51,11 @@ test("a shallow clone measures the same area churn as the full history for a nev
 
     const dueIn = (clone: string) => {
       const port = createGitPort(clone);
+      port.fetchScanRef();
       return computeDueRuns({
         git: port,
         state: {},
-        scanTipSha: port.revParse("origin/main"),
+        scanTipSha: port.revParse(SCAN_REF),
         now: NOW,
         mechanisms: [],
       }).map((run) => `${run.id}=${run.metric}`);
@@ -63,11 +64,13 @@ test("a shallow clone measures the same area churn as the full history for a nev
     const full = join(root, "full");
     const shallow = join(root, "shallow");
     execFileSync("git", ["clone", "-q", `file://${origin}`, full]);
-    // Cloud sessions check Merit out shallow, as this session's checkout is.
+    // Match the truncated history in a cloud scout checkout.
     execFileSync("git", ["clone", "-q", "--depth", "2", `file://${origin}`, shallow]);
 
     expect(dueIn(full)).toEqual([]);
-    expect(dueIn(shallow)).toEqual(dueIn(full));
+    expect(createGitPort(shallow).isShallow()).toBe(true);
+    expect(dueIn(shallow)).toEqual([]);
+    expect(createGitPort(shallow).isShallow()).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
