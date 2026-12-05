@@ -1,16 +1,7 @@
 import { sql } from "drizzle-orm";
-import {
-  check,
-  date,
-  foreignKey,
-  index,
-  integer,
-  pgTable,
-  primaryKey,
-  text,
-} from "drizzle-orm/pg-core";
+import { check, date, index, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 
-import { applicationCases, materialVersions } from "@merit/applications/schema";
+import { applicationCases, applicationMaterialForeignKey } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
 import {
   enumCheck,
@@ -45,10 +36,7 @@ export const recommendationVersions = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.caseId, t.revision] }),
-    foreignKey({
-      columns: [t.caseId, t.applicationVersion],
-      foreignColumns: [materialVersions.caseId, materialVersions.version],
-    }),
+    applicationMaterialForeignKey(t.caseId, t.applicationVersion),
     index("recommendation_versions_material_idx").on(t.caseId, t.applicationVersion),
     index("recommendation_versions_actor_user_idx").on(t.actorUserId),
     positiveCheck("recommendation_version_positive", t.revision),

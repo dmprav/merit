@@ -1,4 +1,4 @@
-import { allocatePublicId, type Database, type Transaction } from "@merit/db";
+import { allocatePublicId, type Database } from "@merit/db";
 import { type Actor } from "@merit/identity";
 import { encodeMoney } from "@merit/money";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
@@ -29,20 +29,27 @@ import {
   recordPreparationDeletion,
 } from "../persistence/commands/preparation";
 
-const lockOpenPreparationRound = async (
-  tx: Transaction,
+type LockedPreparationRound = NonNullable<Awaited<ReturnType<typeof lockPreparationRoundAccess>>>;
+
+const writeOpenPreparationRound = <T>(
+  db: Database,
   userId: string,
-  request: { workspaceSlug: string; publicId: string },
-) => {
-  const row = await lockPreparationRoundAccess(tx, userId, request);
-  if (!row) {
-    return { status: "not_found" } as const;
-  }
-  if (row.roundEnded) {
-    return { status: "invalid", error: "round_ended" } as const;
-  }
-  return { status: "ok", row } as const;
-};
+  request: { workspaceSlug: string; publicId: string; expectedRevision: number | undefined },
+  write: (row: LockedPreparationRound) => Promise<T>,
+) =>
+  writeWorkspace(db, userId, request.workspaceSlug, async (tx) => {
+    const row = await lockPreparationRoundAccess(tx, userId, request);
+    if (!row) {
+      return { status: "not_found" } as const;
+    }
+    if (row.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
+    if (request.expectedRevision !== undefined && row.revision !== request.expectedRevision) {
+      return { status: "conflict" } as const;
+    }
+    return write(row);
+  });
 
 export const createFundingRound = async (
   db: Database,
@@ -108,16 +115,11 @@ export const editFundingRound = async (
   }
 
   const request = parsed.data;
-  return writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
-    const locked = await lockOpenPreparationRound(tx, actor.userId, request);
-    if (locked.status !== "ok") {
-      return locked;
-    }
-    const { row } = locked;
-    if (roundEditRequiresRevision(request) && row.revision !== request.expectedRevision) {
-      return { status: "conflict" } as const;
-    }
-
+  const target = {
+    ...request,
+    expectedRevision: roundEditRequiresRevision(request) ? request.expectedRevision : undefined,
+  };
+  return writeOpenPreparationRound(db, actor.userId, target, async (row) => {
     const budgetPreviouslySet =
       request.change.section === "budget" && row.round.budget === null && row.budgetEstablished;
     const result = prepareRoundChange(row.round, request.change, budgetPreviouslySet);
@@ -163,16 +165,7 @@ export const deleteFundingRound = async (
   }
 
   const request = parsed.data;
-  return writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
-    const locked = await lockOpenPreparationRound(tx, actor.userId, request);
-    if (locked.status !== "ok") {
-      return locked;
-    }
-    const { row } = locked;
-    if (row.revision !== request.expectedRevision) {
-      return { status: "conflict" } as const;
-    }
-
+  return writeOpenPreparationRound(db, actor.userId, request, async (row) => {
     if (await roundHasApplications(row)) {
       return { status: "invalid", error: "round_not_empty" } as const;
     }

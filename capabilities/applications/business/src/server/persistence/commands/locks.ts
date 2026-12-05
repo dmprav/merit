@@ -67,3 +67,22 @@ export const lockApplicationCase = async (
   const access = locked && (await lockGrantActor(locked, userId));
   return access ? { ...access, organizationKind: access.organization.kind } : null;
 };
+
+/** Lock the case for funding changes, which also serialize against changes to the round. */
+export const lockApplicationForFunding = async (
+  tx: Transaction,
+  userId: string,
+  input: { workspaceSlug: string; publicId: string },
+) => {
+  const identity = await lockApplicationCase(tx, userId, input, "update");
+  if (!identity) {
+    return { status: "not_found" } as const;
+  }
+  if (identity.roundEnded) {
+    return { status: "invalid", error: "round_ended" } as const;
+  }
+  if (identity.withdrawn) {
+    return { status: "invalid", error: "application_withdrawn" } as const;
+  }
+  return { status: "ok", identity } as const;
+};

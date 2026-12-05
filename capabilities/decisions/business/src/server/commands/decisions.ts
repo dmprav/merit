@@ -1,4 +1,4 @@
-import { lockApplicationCase } from "@merit/applications/locks";
+import { lockApplicationForFunding, type lockApplicationCase } from "@merit/applications/locks";
 import type { Database, Transaction } from "@merit/db";
 import { actorProvenance, type Actor } from "@merit/identity";
 import { decodeMoney, type Money } from "@merit/money";
@@ -42,16 +42,11 @@ export const recordCommitteeDecision = async (
 
   return writeObservedWorkspace(db, actor, request, onCommitted, async (tx, changed) => {
     // The round row lock serializes this save against budget changes and other commitments.
-    const identity = await lockApplicationCase(tx, actor.userId, request, "update");
-    if (!identity) {
-      return { status: "not_found" } as const;
+    const locked = await lockApplicationForFunding(tx, actor.userId, request);
+    if (locked.status !== "ok") {
+      return locked;
     }
-    if (identity.roundEnded) {
-      return { status: "invalid", error: "round_ended" } as const;
-    }
-    if (identity.withdrawn) {
-      return { status: "invalid", error: "application_withdrawn" } as const;
-    }
+    const { identity } = locked;
 
     const row = await readDecisionState(tx, identity.organizationId, request.publicId);
     if (!row) {

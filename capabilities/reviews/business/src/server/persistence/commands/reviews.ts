@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { materialVersionSchema } from "@merit/applications/domain";
 import type { LockedApplicationCase } from "@merit/applications/locks";
 import { applicationCases, materialVersions } from "@merit/applications/schema";
+import { currentApplicationMaterialJoin } from "@merit/applications/scope";
 import { encodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Transaction } from "@merit/db";
 import { fundingRoundSchema } from "@merit/rounds/domain";
@@ -71,13 +72,7 @@ export const readReviewState = async (
       applicationVersion: applicationCases.materialVersion,
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
     .where(
       and(eq(applicationCases.organizationId, organizationId), eq(applicationCases.id, publicId)),
     );

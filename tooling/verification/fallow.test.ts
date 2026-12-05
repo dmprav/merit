@@ -18,7 +18,7 @@ type FallowReport = {
   health: HealthOutput;
 };
 
-const duplicationArgs = ["--production", "--min-lines", "15", "--fail-on-issues"];
+const duplicationArgs = ["--production", "--min-lines", "12", "--fail-on-issues"];
 
 const checkFallow = <Command extends keyof FallowReport = "architecture">(
   files: Record<string, string>,
@@ -553,10 +553,10 @@ ${Array.from({ length: entries }, (_, index) => `  inventory.set(${index}, "item
 };`;
 
 test.each([
-  ["app/src/first.ts", "app/src/second.ts"],
-  [".agents/hooks/guard-git.mjs", ".agents/hooks/other.mjs"],
-])("fails on a substantial clone in %s and %s", (first, second) => {
-  const source = duplicatedSource(20);
+  ["app/src/first.ts", "app/src/second.ts", 8],
+  [".agents/hooks/guard-git.mjs", ".agents/hooks/other.mjs", 20],
+])("fails on a production clone in %s and %s with %i entries", (first, second, entries) => {
+  const source = duplicatedSource(entries);
   const { exitCode, report } = checkFallow({ [first]: source, [second]: source }, "dupes");
 
   expect(exitCode).toBe(1);
@@ -567,7 +567,7 @@ test.each([
 });
 
 test.each([
-  { path: "app/src/second.ts", entries: 8 },
+  { path: "app/src/second.ts", entries: 7 },
   { path: "app/src/second.gen.ts", entries: 20 },
   { path: "app/src/second.test.ts", entries: 20 },
 ])("ignores short, generated, and test copies ($path, $entries entries)", ({ path, entries }) => {

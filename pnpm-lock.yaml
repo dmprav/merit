@@ -1348,6 +1348,9 @@ importers:
       '@merit/money':
         specifier: workspace:*
         version: link:../../../foundation/money
+      '@merit/query':
+        specifier: workspace:*
+        version: link:../../../foundation/query
       '@merit/recommendations':
         specifier: workspace:*
         version: link:../../recommendations/business
@@ -1939,6 +1942,9 @@ importers:
       '@merit/money':
         specifier: workspace:*
         version: link:../../../foundation/money
+      '@merit/query':
+        specifier: workspace:*
+        version: link:../../../foundation/query
       '@merit/recommendations':
         specifier: workspace:*
         version: link:../business

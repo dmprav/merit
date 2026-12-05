@@ -7,6 +7,7 @@ import {
   materialVersions,
 } from "@merit/applications/schema";
 import {
+  applicationFundingRoundJoin,
   assembleApplicationDetails,
   assembleCurrentSubmission,
   readContactsProfileMap,
@@ -35,6 +36,7 @@ import {
   readCriteriaVersionsMap,
 } from "@merit/rounds/scope";
 
+import { authorizedApplicationCaseScope } from "./application-case";
 import { withRequestedDisplay, withAssessmentAmounts } from "./requested-money";
 
 // Slicing serialized sections by Unicode code points bounds payloads at the server boundary,
@@ -345,19 +347,17 @@ export const readAuthorizedApplicationCase = async (
   actor: string,
   input: { workspaceSlug: string; applicationId: string },
 ) => {
-  const workspace = authorizedWorkspaces(db, actor, "work_on_grants", input.workspaceSlug);
+  const { workspace, workspaceJoin, applicationMatch } = authorizedApplicationCaseScope(
+    db,
+    actor,
+    input,
+  );
   const [authorized] = await db
     .select({ caseRow: applicationCases })
     .from(applicationCases)
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
-    .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
-    .where(eq(applicationCases.id, input.applicationId));
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
+    .innerJoin(workspace, workspaceJoin)
+    .where(applicationMatch);
   return authorized?.caseRow;
 };
 
