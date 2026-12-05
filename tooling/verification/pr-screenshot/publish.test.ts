@@ -7,6 +7,7 @@ import { PNG } from "pngjs";
 import { assert, expect, onTestFinished, test } from "vite-plus/test";
 
 import { REPO_ROOT } from "../../paths.ts";
+import { isolatedGitEnv } from "../scratch-repo.ts";
 import { prScreenshotManifestSchema, type StoryCaptureReport } from "./contracts.ts";
 import { prScreenshotCapturePaths } from "./paths.ts";
 
@@ -30,7 +31,12 @@ const setupPublish = () => {
   const paths = prScreenshotCapturePaths(dir);
   mkdirSync(dirname(paths.capture));
   const remote = join(dir, "remote.git");
-  execFileSync("git", ["init", "--bare", "--quiet", remote]);
+  const env = { ...isolatedGitEnv(), GIT_ALLOW_PROTOCOL: "file" };
+
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: dir, encoding: "utf8", env }).trim();
+
+  git("init", "--bare", "--quiet", remote);
 
   const writePng = (name: string, shade: number) => {
     const path = join(dir, `${name}.png`);
@@ -73,7 +79,7 @@ const setupPublish = () => {
       ],
       {
         env: {
-          ...process.env,
+          ...env,
           GITHUB_REPOSITORY: repo,
           GH_TOKEN: undefined,
           GITHUB_TOKEN: undefined,
@@ -81,7 +87,6 @@ const setupPublish = () => {
           GIT_CONFIG_COUNT: "1",
           GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`,
           GIT_CONFIG_VALUE_0: `https://github.com/${repo}.git`,
-          GIT_ALLOW_PROTOCOL: "file",
         },
       },
     );
@@ -89,11 +94,8 @@ const setupPublish = () => {
   };
 
   const published = () => {
-    const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: remote, encoding: "utf8" }).trim();
-
-    const commit = git("rev-parse", "refs/heads/ci/pr-screenshots");
-    const files = git("ls-tree", "-r", "--name-only", `${commit}:pr-${prNumber}`);
+    const commit = git("-C", remote, "rev-parse", "refs/heads/ci/pr-screenshots");
+    const files = git("-C", remote, "ls-tree", "-r", "--name-only", `${commit}:pr-${prNumber}`);
     return {
       files: files.split("\n"),
       url: (filename: string) =>
