@@ -9,6 +9,7 @@ import {
   resetFailedReviewerMessage,
 } from "../persistence/commands/reviewer";
 import {
+  canReceiveSubmissionNotice,
   latestReviewerMessage,
   listPendingReviewerMessages,
   readDeliveryRecord,
@@ -79,14 +80,21 @@ const readMemberDelivery = (
   userId: string,
   assignmentId: string,
   kind: ReviewerMessage["kind"],
-  workspaceSlug?: string,
+  {
+    workspaceSlug,
+    checkSubmissionRecipient = false,
+  }: { workspaceSlug?: string; checkSubmissionRecipient?: boolean } = {},
 ) =>
   readScoped(db, assignmentScope(userId, assignmentId, workspaceSlug), async (tx) => {
     const message = await latestReviewerMessage(tx, assignmentId, kind);
     const record =
       message &&
       (await readDeliveryRecord(tx, assignmentId, userId, message.deliveryManagerUserId));
-    return { record, message };
+    const recipientAllowed =
+      checkSubmissionRecipient && record && message?.status === "pending"
+        ? await canReceiveSubmissionNotice(tx, record.assignment)
+        : true;
+    return { record, message, recipientAllowed };
   });
 
 const readDelivery = (
@@ -95,19 +103,20 @@ const readDelivery = (
   assignmentId: string,
   kind: ReviewerMessage["kind"],
   workspaceSlug?: string,
-) => database((db) => readMemberDelivery(db, userId, assignmentId, kind, workspaceSlug));
+) => database((db) => readMemberDelivery(db, userId, assignmentId, kind, { workspaceSlug }));
 
 // A manual retry can change the acting manager while the same Temporal run is still open.
 // Discovery and every activity obtain the current actor from the committed message.
 const readWorkerDelivery = (
   database: ReviewerDeliveryDependencies["database"],
   work: ReviewerMessageWork,
+  checkSubmissionRecipient = false,
 ) =>
   database(async (db) => {
     const userId = await reviewerMessageActor(db, work.messageId);
     return userId
-      ? readMemberDelivery(db, userId, work.assignmentId, work.kind)
-      : { record: undefined, message: undefined };
+      ? readMemberDelivery(db, userId, work.assignmentId, work.kind, { checkSubmissionRecipient })
+      : { record: undefined, message: undefined, recipientAllowed: false };
   });
 
 type Delivery = Awaited<ReturnType<typeof readDelivery>>;
@@ -220,7 +229,7 @@ const sendReviewerMessage = async (
   dependencies: ReviewerMessageActivityDependencies,
   work: ReviewerMessageWork,
 ): Promise<"sent" | "stopped"> => {
-  const current = await readWorkerDelivery(dependencies.database, work);
+  const current = await readWorkerDelivery(dependencies.database, work, work.kind === "submission");
   const found = deliverable(current, work.kind);
   if (!found || found.message.id !== work.messageId) {
     return "stopped";
@@ -230,6 +239,12 @@ const sendReviewerMessage = async (
     // A failed message is retried by resetting it to pending first, so a run that finds it failed
     // or sent has nothing to send; a late or restarted run can never resend it behind a retry.
     return message.status === "sent" ? "sent" : "stopped";
+  }
+  if (!current.recipientAllowed) {
+    await dependencies.database((db) =>
+      finishReviewerMessage(db, message.id, message.deliveryToken, "failed"),
+    );
+    return "stopped";
   }
   await dependencies.send({
     id: message.id,

@@ -4,7 +4,7 @@ import { applicationCases } from "@merit/applications/schema";
 import type { Database, Transaction } from "@merit/db";
 import { fundingRounds } from "@merit/rounds/schema";
 
-import { latestReviewerMessage } from "../reviewer-records";
+import { canReceiveSubmissionNotice, latestReviewerMessage } from "../reviewer-records";
 import { reviewAssignments, reviewerMessages } from "../reviewer-schema";
 
 const lockReviewerEmailQuota = (
@@ -65,14 +65,17 @@ export const queueReviewerInvitation = async (
 
 export const queueSubmissionMessage = async (
   tx: Transaction,
-  assignment: { id: string; organizationId: string; managerEmail: string },
+  assignment: Pick<
+    typeof reviewAssignments.$inferSelect,
+    "id" | "organizationId" | "managerUserId" | "managerEmail"
+  >,
   commandId: string,
 ) => {
   await lockReviewerEmailQuota(tx, assignment.organizationId, "submission");
   const result = await tx.execute<{ limited: boolean }>(
     sql`SELECT merit_reviewer_submission_limited(${assignment.id}) AS limited`,
   );
-  if (result.rows[0]?.limited) {
+  if (result.rows[0]?.limited || !(await canReceiveSubmissionNotice(tx, assignment))) {
     return;
   }
   await tx.insert(reviewerMessages).values({
