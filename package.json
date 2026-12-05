@@ -30,6 +30,8 @@
     "oxc-transform-react": "catalog:",
     "pixelmatch": "catalog:",
     "pngjs": "catalog:",
+    "postcss-selector-parser": "catalog:",
+    "postcss-value-parser": "catalog:",
     "remark": "catalog:",
     "remark-cli": "catalog:",
     "remark-gfm": "catalog:",

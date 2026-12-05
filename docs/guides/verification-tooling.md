@@ -98,15 +98,31 @@ an unchanged build and stays current when Playwright runs without `vp run`.
 [Verification](verification.md#verification) explains which checks reuse results,
 what invalidates them, and how to request a fresh run or inspect cache behavior.
 
-## Find recurring browser failures
+## Find recurring CI flakes
 
-Run `vp run ci:browser-history` with an authenticated GitHub CLI to inspect the
-latest 100 Verify runs. Pass a run count to change the sample, for example
-`vp run ci:browser-history 30`. Each row counts runs where a named Playwright
-test failed on the first attempt, and how many then passed, either on its CI
-retry or in the same shard on a rerun of that workflow run and commit. The report uses
-completed successful or failed runs with retained job logs. Cancellations,
-setup failures without a test result, and non-browser jobs are excluded.
+Run `vp run ci:flake-history 50` with an authenticated GitHub CLI to inspect
+all jobs in the last 50 completed Verify runs. The default sample is 100 runs.
+`vp run ci:browser-history` remains an alias.
+
+Each row groups a job and test signature, counts each workflow run once per row,
+and lists the affected Playwright projects. Rows rank by the combined PR flake
+and `main` failure counts. Numbered shards and the integration workflow shard
+share a row when they report the same test.
+
+- **PR flakes** count Playwright tests that passed on retry and jobs that passed
+  on a later attempt of the same workflow run, commit, and shard. For a job
+  rerun, failed attempts identify the tests and GitHub's conclusion
+  confirms the job recovered.
+- **`main` failures** count failed jobs and test failures on `main`, including
+  failures that recovered on a retry. The workflow event identifies PR runs even
+  when the source branch is named `main`.
+
+The command reads [`ci:summary`](../../tooling/verification/ci-summary.ts)
+findings and Playwright list output from job logs. Failed jobs without a named
+failed test appear as `(job failure)` when the job conclusion provides evidence.
+The command retries transient download errors. When logs
+remain unavailable or GitHub has removed them, it warns and uses the available
+job conclusions.
 
 ## Check documentation validation
 
@@ -209,6 +225,17 @@ including the Checkly demo monitor. It allows platform-specific skips and reject
 duplicate titles, unconditional skips and fixmes, and fixed waits.
 Stylelint requires a reason on every disable and reports disables that suppress no violation.
 
+Use distinct keyframe names in `[data-entering]` and `[data-exiting]` rules so
+React Aria can finish closing the overlay during a rapid dismiss. The CSS check
+reads explicit names from both `animation` and `animation-name` declarations.
+
+In component tests, use
+[`waitForWithTimers`](../../tooling/testing/ui/timers.ts) to wait while fake
+timers are active. It advances the simulated clock inside React's `act` with
+the component-test timeout as its simulated-time budget. The lint rule catches
+`vi.waitFor` after fake-timer setup or when its callback advances fake timers.
+Real-timer polling can use `vi.waitFor`.
+
 ## Check commit-message validation
 
 Run `vp run test:commits` when changing the [commitlint configuration](../../commitlint.config.mjs),
@@ -269,12 +296,14 @@ next candidates for tooling.
 | Production code duplication                                                     | `vp run check:duplication` ([Fallow config](../../.fallowrc.jsonc))                                                                      |
 | At most 15 direct files per source directory                                    | `vp run check:code` ([directory check](../../tooling/verification/source-directories.ts))                                                |
 | No `!`, unsafe `as`, or unreasoned suppressions                                 | `vp run check:code` ([lint rules](../../tooling/verification/lint.ts))                                                                   |
+| Component polling with fake timers uses `waitForWithTimers`                     | `vp run check:code` ([lint rule](../../tooling/verification/lint-vitest-timers.ts))                                                      |
 | Business core branch coverage                                                   | `vp run <package>#test` ([probe tests](../../tooling/verification/checks.test.ts))                                                       |
 | Shared components expose no escape hatches                                      | `vp run @merit/ui#test`, `@merit/forms#test`, `@merit/tables#test` ([public contract](../../foundation/ui/src/public-contract.test.tsx)) |
 | Notice controls sit in its `actions`                                            | `vp run test:stories` ([Storybook preview](../../tooling/storybook/.storybook/preview.tsx))                                              |
 | One labelled action per page header                                             | `vp run test:stories` ([Storybook preview](../../tooling/storybook/.storybook/preview.tsx))                                              |
 | Feature CSS leaves type and color to the UI                                     | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
 | Shared UI CSS takes spacing, corners, motion, layers and icon sizes from tokens | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
+| Overlay enter and exit animations use distinct keyframes                        | `vp run check:css` ([Stylelint rule](../../tooling/stylelint/overlay-animation-names.mjs))                                               |
 | Documentation links, headings, agent budgets, review-config alignment           | `vp run check:docs`, `vp run test:docs`, `vp run test:ci` ([verification record](../../tooling/verification/verification-record.ts))     |
 | Shell commands receive Actions expressions through environment variables        | `vp run test:ci` ([workflow contracts](../../tooling/verification/ci.test.ts))                                                           |
 | Secret scanning and dependency advisories                                       | `vp run check:security` ([secrets config](../../tooling/verification/secrets.config.ts))                                                 |
