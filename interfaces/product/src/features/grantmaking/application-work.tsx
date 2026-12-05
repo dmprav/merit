@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, type LinkOptions } from "@tanstack/react-router";
+import { Link, useNavigate, type LinkOptions } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -8,6 +8,8 @@ import { ApplicationView } from "@merit/grantmaking-web/applications";
 import type { ApplicationData } from "@merit/grantmaking-web/contracts/pages";
 import { ApplicationRecommendation } from "@merit/recommendations-web/recommendations";
 
+import { AppPage } from "../../app/app-shell";
+import { PinButton } from "../navigation/pin-button";
 import { setMeritAiConsent } from "../workspace/data/merit-ai-settings";
 import { MeritAiConsentDialog } from "../workspace/merit-ai-consent";
 
@@ -18,6 +20,48 @@ type ApplicationWorkProps = {
   returnLocation?: LinkOptions;
   tab?: "reviews";
   onTabChange: (tab: "evidence" | "reviews") => void | Promise<void>;
+};
+
+export const ApplicationScreen = ({
+  roundsLocation,
+  applicationsLocation,
+  ...props
+}: Omit<ApplicationWorkProps, "returnLocation"> & {
+  roundsLocation: LinkOptions;
+  applicationsLocation?: LinkOptions;
+}) => {
+  const { t } = useTranslation("web");
+
+  return (
+    <AppPage
+      contained
+      breadcrumbAction={
+        <PinButton
+          target={{ kind: "application", id: props.data.application.id }}
+          title={props.data.application.title}
+        />
+      }
+      breadcrumb={[
+        ...(applicationsLocation
+          ? [
+              <Link key="applications" {...applicationsLocation} activeOptions={{ exact: true }}>
+                {t("navigation.applications")}
+              </Link>,
+            ]
+          : [
+              <Link key="rounds" {...roundsLocation} activeOptions={{ exact: true }}>
+                {t("navigation.rounds")}
+              </Link>,
+              <Link key="round" {...props.roundLocation} activeOptions={{ exact: true }}>
+                {props.data.round.title}
+              </Link>,
+            ]),
+        props.data.application.title,
+      ]}
+    >
+      <ApplicationWork {...props} returnLocation={applicationsLocation} />
+    </AppPage>
+  );
 };
 
 const useDemoReviewConsent = (

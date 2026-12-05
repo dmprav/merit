@@ -5,8 +5,8 @@ import { webTranslator } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import { resourceRef } from "../../../../features/grantmaking/contracts/resource-url";
 import { roundsOptions } from "../../../../features/grantmaking/data/queries";
-import { useWorkspaceRoundsData } from "../../../../features/grantmaking/data/workspace-data";
-import { FundingRoundsScreen } from "../../../../features/grantmaking/funding-round-screens";
+import { useWorkspaceRoundsData } from "../../../../features/grantmaking/data/rounds-data";
+import { FundingRoundsWork } from "../../../../features/grantmaking/funding-rounds-work";
 import { workspaceOptions } from "../../../../features/workspace/data/queries";
 import { RoutedLink } from "../../../../shared/routed-link";
 import { redirectWithoutGrantAccess } from "../../../../shared/workspace-location";
@@ -31,7 +31,7 @@ const WorkspaceRounds = ({
   }
 
   return (
-    <FundingRoundsScreen
+    <FundingRoundsWork
       data={result.data}
       renderRoundLink={(round) => (
         <Link
