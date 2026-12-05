@@ -327,6 +327,26 @@ it("focuses main when widening removes the focused drawer close button", async (
   await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
 });
 
+it("focuses main when widening removes a drawer-owned workspace switcher", async () => {
+  const user = userEvent.setup();
+  render(shellAt("/a"));
+  await user.click(screen.getByRole("button", { name: "Open navigation" }));
+  const drawer = screen.getByRole("dialog", { name: "Main navigation" });
+  await user.click(
+    within(drawer).getByRole("button", { name: "Alder Foundation: Switch workspace" }),
+  );
+  const switcher = screen.getByRole("dialog", { name: "Switch workspace" });
+  const workspace = within(switcher).getByRole("link", { name: "Birch Foundation" });
+  await user.tab();
+  expect(workspace).toHaveFocus();
+
+  changeViewport({ compact: false });
+
+  expect(drawer).not.toBeInTheDocument();
+  expect(switcher).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+});
+
 it.each([false, true])(
   "focuses main without opening the drawer when narrowing removes a sidebar link (blur before removal: %s)",
   async (blurBeforeRemoval) => {

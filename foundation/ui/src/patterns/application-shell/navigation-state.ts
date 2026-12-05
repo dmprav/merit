@@ -65,6 +65,13 @@ const onSidebarBlur = ({ target, relatedTarget }: FocusEvent<HTMLElement>) => {
 /** Read focus before removing either navigation surface and restore it after the swap. */
 export const useBreakpointNavigationFocus = () => {
   const sidebar = useRef<HTMLElement | null>(null);
+  const drawerFocus = useRef<Element | null>(null);
+
+  const onDrawerFocusCapture = ({ target }: FocusEvent<HTMLDivElement>) => {
+    // React focus events reach the drawer from its portalled popups.
+    drawerFocus.current = target;
+  };
+
   const trackSidebar = useCallback((element: HTMLElement | null) => {
     sidebar.current = element;
     if (!element) {
@@ -85,15 +92,18 @@ export const useBreakpointNavigationFocus = () => {
     }
     return () => {
       const active = document.activeElement;
-      if (!matchesMedia(compactQuery) && dialog.contains(active)) {
-        const link = navigationLink(active);
+      const inDialog = dialog.contains(active);
+      const inDrawerContent = active != null && drawerFocus.current === active;
+      drawerFocus.current = null;
+      if (!matchesMedia(compactQuery) && (inDialog || inDrawerContent)) {
+        const link = inDialog ? navigationLink(active) : null;
         // Wait for the drawer's focus scope to finish restoring its own target.
         requestAnimationFrame(() => restoreLostFocus(sidebarCounterpart(sidebar.current, link)));
       }
     };
   }, []);
 
-  return { trackSidebar, trackDrawer, onSidebarBlur };
+  return { trackSidebar, trackDrawer, onSidebarBlur, onDrawerFocusCapture };
 };
 
 /** Closes an open popup when the location changes, such as on browser Back or Forward. */
