@@ -12,8 +12,10 @@ several features still reads as one list of facts.
 
 <Canvas of={PanelSection.SidePanel} />
 
-- **Space between sections** is equal and owned by `PanelSections`; features do not
-  add their own margins, padding, or dividers between sections.
+- **The boundary between sections** is a rule with equal space above and below,
+  owned by `PanelSections`. It keeps sections distinct from the entries inside them,
+  such as two reviews, whose headings and emphasis share the panel's compact type.
+  Features do not add their own margins, padding, or dividers between sections.
 - **The header row** holds the label, an optional count, and the section's quiet
   actions at the end, such as an edit button, an **Add** menu, or a link to the full
   list. The row stays one control tall with or without actions.

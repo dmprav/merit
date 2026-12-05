@@ -5,7 +5,7 @@ import styles from "./panel-section.module.css";
 
 /**
  * The sections of a supporting side panel, such as the summaries beside a record's main work.
- * PanelSections owns the equal space between them; each PanelSection has a quiet header row with
+ * PanelSections owns the rule and equal space between them; each PanelSection has a quiet header row with
  * its label, an optional count, and quiet actions at the end, then an optional supporting line and
  * its content, flush with the label. Group sibling sections inside it so vertical rhythm stays
  * consistent across panels.

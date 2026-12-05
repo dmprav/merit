@@ -168,20 +168,26 @@ test("consecutive sections are separated by the section spacing", async ({ page 
       return height;
     });
 
+  // A side panel's sections sit closer together than a page's, so a centred rule marks each
+  // boundary and the whole separation still exceeds the section spacing.
   await open(page, "patterns-panel-section--side-panel");
   const regions = page.getByRole("region");
-  const gaps = await regions.evaluateAll((nodes) =>
-    nodes
-      .slice(1)
-      .map(
-        (node, index) =>
-          node.getBoundingClientRect().top - nodes[index]!.getBoundingClientRect().bottom,
-      ),
+  const separations = await regions.evaluateAll((nodes) =>
+    nodes.slice(1).map((node, index) => {
+      const style = getComputedStyle(node);
+      return {
+        above: node.getBoundingClientRect().top - nodes[index]!.getBoundingClientRect().bottom,
+        rule: Number.parseFloat(style.borderTopWidth),
+        below: Number.parseFloat(style.paddingTop),
+      };
+    }),
   );
   const space = await sectionSpace();
-  expect(gaps.length).toBeGreaterThan(1);
-  for (const gap of gaps) {
-    expect(gap).toBeCloseTo(space, 0);
+  expect(separations.length).toBeGreaterThan(1);
+  for (const { above, rule, below } of separations) {
+    expect(rule).toBeGreaterThan(0);
+    expect(above).toBeCloseTo(below, 0);
+    expect(above + rule + below).toBeGreaterThan(space);
   }
 
   // The page's sections follow the token: moving it moves them.
