@@ -15,6 +15,17 @@ const boundsOf = async (locator: Locator) => {
   return box;
 };
 
+const narrowOpenPanel = async (page: Page) => {
+  const opener = page.getByRole("button", { name: "Open assistant" });
+  await opener.click();
+  await expect(page.getByRole("complementary", { name: "Assistant" })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  const sheet = page.getByRole("dialog", { name: "Assistant", includeHidden: true });
+  await expect(sheet.getByRole("textbox", { name: "Message" })).toBeFocused();
+  return { opener, sheet };
+};
+
 test.describe("companion panel layout", () => {
   test.beforeEach(async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "Sets its own viewport widths.");
@@ -105,23 +116,12 @@ test.describe("companion panel layout", () => {
     expect(await sheet.evaluate((node) => node.scrollTop)).toBe(0);
   });
 
-  for (const [from, to, close] of [
-    [1440, 1280, "Escape"],
-    [1440, 1280, "Close"],
-  ] as const) {
+  for (const close of ["Escape", "Close"] as const) {
     test(`returns focus to the opener when the panel closes after narrowing (${close})`, async ({
       page,
     }) => {
-      await page.setViewportSize({ width: from, height: 800 });
       await open(page, "patterns-application-shell--assistant-panel-closed");
-
-      const opener = page.getByRole("button", { name: "Open assistant" });
-      await opener.click();
-      await expect(page.getByRole("complementary", { name: "Assistant" })).toBeVisible();
-      await page.setViewportSize({ width: to, height: 800 });
-      const sheet = page.getByRole("dialog", { name: "Assistant" });
-      await expect(sheet).toBeVisible();
-      await expect(sheet.getByRole("textbox", { name: "Message" })).toBeFocused();
+      const { opener, sheet } = await narrowOpenPanel(page);
 
       if (close === "Escape") {
         await page.keyboard.press("Escape");
@@ -134,3 +134,51 @@ test.describe("companion panel layout", () => {
     });
   }
 });
+
+for (const close of ["Escape", "Close"] as const) {
+  test(
+    `returns focus to the opener when the panel closes during its entrance after narrowing (${close})`,
+    { tag: "@cross-browser" },
+    async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.setViewportSize({ width: 1440, height: 800 });
+      await open(page, "patterns-application-shell--assistant-panel-closed");
+      // Keep the entrance running while Playwright sends the dismissal input.
+      await page.addStyleTag({
+        content: "[data-entering]:not([data-exiting]) { animation-duration: 4s !important; }",
+      });
+
+      const { opener, sheet } = await narrowOpenPanel(page);
+      const modal = sheet.locator("..");
+      // Touch emulation can delay the entrance until after the message field receives focus.
+      await expect(modal).toHaveAttribute("data-entering", "true");
+      await modal.evaluate((modal) => {
+        const entrance = modal
+          .getAnimations()
+          .find((animation) => animation.playState === "running");
+        if (!modal.hasAttribute("data-entering") || !entrance) {
+          throw new Error("Expected the sheet's entrance to be running before dismissal");
+        }
+
+        // Make a late cancellation of the interrupted entrance deterministic across browsers.
+        const observer = new MutationObserver(() => {
+          if (modal.hasAttribute("data-exiting")) {
+            observer.disconnect();
+            entrance.cancel();
+          }
+        });
+        observer.observe(modal, { attributeFilter: ["data-exiting"] });
+      });
+
+      if (close === "Escape") {
+        await page.keyboard.press("Escape");
+      } else {
+        // Keyboard activation reaches the moving button before pointer actionability would.
+        await sheet.getByRole("button", { name: "Close assistant" }).press("Enter");
+      }
+
+      await expect(sheet).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    },
+  );
+}
