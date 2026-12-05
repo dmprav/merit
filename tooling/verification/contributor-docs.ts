@@ -184,7 +184,12 @@ export const contributorDocs: Plugin<[], Document> = () => async (tree, file) =>
   if (/^docs\/decisions\/\d+-[^/]+\.md$/.test(path)) {
     checkDecision(tree, file);
   }
-  if (path === "README.md" || /^docs\/guides\/[^/]+\.md$/.test(path)) {
+  if (
+    path === "README.md" ||
+    path === "AGENTS.md" ||
+    /^docs\/guides\/[^/]+\.md$/.test(path) ||
+    /^\.agents\/(?:skills|tasks)\/.+\.md$/.test(path)
+  ) {
     await checkGuideCommands(tree, file);
   }
 };

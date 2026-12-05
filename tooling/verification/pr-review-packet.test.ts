@@ -106,6 +106,25 @@ None.
     expect(markdown).toContain(`**CI / coverage / health config:** ${summarizePaths(configPaths)}`);
   });
 
+  test("reports added Stylelint suppressions in stylesheets", () => {
+    const path = "foundation/ui/src/patterns/toast/toast.module.css";
+    const markdown = renderReviewPacket({
+      changedFiles: [{ status: "modified", path }],
+      numstat: [],
+      addedLines: [
+        { path, line: 42, text: "/* stylelint-disable-next-line color-no-hex -- test override */" },
+        { path, line: 44, text: "/* stylelint-enable color-no-hex */" },
+        { path, line: 45, text: "/* Inherited colors behave as any other token. */" },
+      ],
+      baseMigrationSql: "",
+      headMigrationSql: "",
+    });
+
+    expect(markdown).toContain(`stylelint-disable at ${path}:42`);
+    expect(markdown).not.toContain(`${path}:44`);
+    expect(markdown).not.toContain(`${path}:45`);
+  });
+
   test("flags chained skipped and focused Vitest tests", () => {
     const spec = "capabilities/reviews/business/src/domain/policy.test.ts";
     const markdown = renderReviewPacket({

@@ -126,10 +126,36 @@ describe("suppression ledger", () => {
       byKind: {
         "oxlint-disable": 3,
         "eslint-disable": 1,
+        "stylelint-disable": 0,
         "fallow-ignore": 1,
         "ts-expect-error": 1,
       },
     });
+  });
+
+  test("counts Stylelint suppressions in production CSS across product roots", () => {
+    const productionStyles = [
+      "app/src/base.css",
+      "capabilities/rounds/web/src/round.module.css",
+      "foundation/ui/src/button.module.css",
+      "interfaces/site/src/landing.module.css",
+    ];
+    const ledger = collectSuppressionLedger(
+      () => `/* stylelint-disable color-no-hex */
+/* stylelint-enable color-no-hex */
+/* stylelint-disable-line property-no-unknown */`,
+      [
+        ...productionStyles,
+        "foundation/ui/src/button.stories.module.css",
+        "app/src/fixtures/fixture.css",
+        "tooling/storybook/.storybook/preview.css",
+      ],
+      true,
+    );
+
+    expect(ledger.total).toBe(8);
+    expect(ledger.byKind["stylelint-disable"]).toBe(8);
+    expect(ledger.topFiles).toEqual(productionStyles.map((path) => ({ path, count: 2 })));
   });
 
   test("names the files with the most suppressions when asked", () => {
@@ -172,6 +198,7 @@ describe("structural telemetry", () => {
       byKind: {
         "oxlint-disable": 2,
         "eslint-disable": 0,
+        "stylelint-disable": 0,
         "fallow-ignore": 0,
         "ts-expect-error": 1,
       },

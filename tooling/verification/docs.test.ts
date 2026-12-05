@@ -191,6 +191,21 @@ it("checks contributor docs against their area, decision, and workspace contract
   expect(invalid.output.match(/Start the first paragraph with a status and date/g)).toHaveLength(2);
 }, 30_000);
 
+it("rejects stale commands in contributor guidance for agents", () => {
+  const result = checkDocs({
+    ...contributorDocuments,
+    "AGENTS.md": "`vp run missing-agent-task`",
+    ".agents/skills/example/references/commands.md":
+      "```sh\nvpx tools/missing-agent-script.ts\n```",
+    ".agents/tasks/example/check.md": "`vp run missing-check-task`",
+  });
+
+  expect(result.status, result.output).toBe(1);
+  expect(result.output).toContain("Unknown vp run task: missing-agent-task");
+  expect(result.output).toContain("Local vpx script does not exist: tools/missing-agent-script.ts");
+  expect(result.output).toContain("Unknown vp run task: missing-check-task");
+});
+
 it("keeps AGENTS.md within its concise routing-map budget", () => {
   const contents = readFileSync(join(REPO_ROOT, "AGENTS.md"), "utf8");
   const lines = contents.trimEnd().split(/\r?\n/);

@@ -150,7 +150,7 @@ export const lint = defineConfig({
         },
       },
       {
-        files: ["**/*.test.tsx", "tooling/testing/ui/**/*.{ts,tsx}"],
+        files: ["**/*.test.{ts,tsx}", "tooling/testing/ui/**/*.{ts,tsx}"],
         rules: { "merit/prefer-shared-fake-timer-wait": "error" },
       },
       {

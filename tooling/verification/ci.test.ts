@@ -253,24 +253,35 @@ test("external Actions and job container images are pinned", async () => {
   }
 });
 
+const checkInlineStep = (step: Step, location: string) => {
+  const script = step.run ?? "";
+  const activeLines = script
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  expect(script, location).not.toContain("${{");
+  expect(activeLines.length, location).toBeLessThanOrEqual(12);
+  expect(step.uses?.split("@")[0]?.toLowerCase(), location).not.toBe("actions/github-script");
+};
+
 test.each(workflowFiles)(
-  "workflow %s passes Actions expressions to shell commands through env",
+  "workflow %s keeps inline steps small and passes Actions expressions through env",
   async (file) => {
     const { jobs } = await readWorkflow(file);
     for (const [id, job] of Object.entries(jobs)) {
-      for (const step of job.steps) {
-        expect(step.run ?? "", id).not.toContain("${{");
+      for (const [index, step] of job.steps.entries()) {
+        checkInlineStep(step, `${file}: jobs.${id}.steps[${index}]`);
       }
     }
   },
 );
 
 test.each(actionFiles)(
-  "%s passes Actions expressions to shell commands through env",
+  "%s keeps inline steps small and passes Actions expressions through env",
   async (file) => {
     const { runs } = await readAction(file);
-    for (const step of runs.steps) {
-      expect(step.run ?? "").not.toContain("${{");
+    for (const [index, step] of runs.steps.entries()) {
+      checkInlineStep(step, `${file}: runs.steps[${index}]`);
     }
   },
 );

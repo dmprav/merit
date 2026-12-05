@@ -99,6 +99,7 @@ export const buildCapabilitySymmetry = (
 const SUPPRESSION_PATTERNS: ReadonlyArray<{ kind: string; pattern: RegExp }> = [
   { kind: "oxlint-disable", pattern: /\boxlint-disable(?:-next-line|-line)?\b/g },
   { kind: "eslint-disable", pattern: /\beslint-disable(?:-next-line|-line)?\b/g },
+  { kind: "stylelint-disable", pattern: /\bstylelint-disable\b/g },
   { kind: "fallow-ignore", pattern: /\bfallow-ignore(?:-next-line)?\b/g },
   { kind: "ts-expect-error", pattern: /@ts-expect-error\b/g },
 ];
@@ -108,7 +109,7 @@ const SUPPRESSION_TOP_FILE_COUNT = 6;
 
 const scansForSuppressions = (filePath: string): boolean =>
   SUPPRESSION_SCAN_ROOT_PATTERN.test(filePath) &&
-  TYPESCRIPT_SOURCE_PATTERN.test(filePath) &&
+  (TYPESCRIPT_SOURCE_PATTERN.test(filePath) || filePath.endsWith(".css")) &&
   isProductionSourcePath(filePath);
 
 /** Counts each suppression kind in one file's source. */

@@ -983,9 +983,9 @@ it("requires distinct overlay keyframe names across shorthand and longhand decla
   ).toEqual([]);
 });
 
-it("requires the shared wait for component tests that poll with fake timers", () => {
+it.each(["ts", "tsx"])("requires the shared fake-timer wait in .test.%s", (extension) => {
   withSource(
-    "timer-poll.test.tsx",
+    `timer-poll.test.${extension}`,
     `import { beforeEach, describe, expect, it, vi as clock } from "vite-plus/test";
 import { waitForWithTimers } from "@merit/test-support/ui/timers";
 
