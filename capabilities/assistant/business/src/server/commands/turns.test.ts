@@ -1313,23 +1313,80 @@ it("keeps a delete out of the group that invites a reviewer", async () => {
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
-it("holds a record read the person did not name until they approve that action", async () => {
+it("reads records from the new question and its attached page without approval", async () => {
   const ctx = await fixture();
+  await ctx.run();
+  const named = "k7m2p9x4n6rt";
+  const onPage = "h7m2p9x4n6rt";
+  await ctx.turns.start(...address, {
+    message: `Compare this application with ${named}.`,
+    page: `/app/workspace/applications/workshop-saturdays-${onPage}`,
+  });
+  ctx.model.mockResolvedValueOnce({
+    kind: "calls",
+    calls: [
+      { name: "get_application", input: { applicationId: named } },
+      { name: "get_application", input: { applicationId: onPage } },
+    ],
+  });
+  await ctx.run();
+  expect(ctx.catalog.read.mock.calls).toEqual([
+    ["get_application", { applicationId: named }],
+    ["get_application", { applicationId: onPage }],
+  ]);
+  expect(await ctx.open()).toMatchObject({ status: "completed", groups: [] });
+});
+
+it("lets a new turn read after the previous turn exhausted its body-read allowance", async () => {
+  const ctx = await fixture();
+  await ctx.run();
+  const previous = await ctx.store.read(...address);
+  assert.isNotNull(previous);
   const applicationId = "abcdefgh1234";
+  // Start from a completed turn whose prior reads filled the allowance.
+  assert.isNotNull(
+    await ctx.store.save(...address, {
+      revision: previous.revision,
+      checkpoint: {
+        status: previous.status,
+        state: { ...previous.state, scope: [applicationId], bodyReads: 32 },
+      },
+    }),
+  );
+  await ctx.turns.start(...address, { message: "What changed in that application?" });
   ctx.model.mockResolvedValueOnce({
     kind: "calls",
     calls: [{ name: "get_application", input: { applicationId } }],
   });
   await ctx.run();
+  expect(ctx.catalog.read).toHaveBeenCalledExactlyOnceWith("get_application", { applicationId });
+  expect(await ctx.open()).toMatchObject({ status: "completed", groups: [] });
+});
+
+it("waits for approval the first time and then reads the same record without another approval", async () => {
+  const ctx = await fixture();
+  const applicationId = "abcdefgh1234";
+  const decision = {
+    kind: "calls",
+    calls: [{ name: "get_application", input: { applicationId } }],
+  } satisfies AssistantDecision;
+  ctx.model.mockResolvedValueOnce(decision).mockResolvedValueOnce(decision);
+  await ctx.run();
   expect(ctx.catalog.read).not.toHaveBeenCalled();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
   expect(group.actions[0]?.preview.effects[0]).toContain(applicationId);
-  ctx.model.mockResolvedValueOnce(answer("Done."));
   await approve(ctx, group.id);
   await ctx.run();
-  expect(ctx.catalog.read).toHaveBeenCalledWith("get_application", { applicationId });
-  expect((await ctx.open())?.status).toBe("completed");
+  expect(ctx.catalog.read.mock.calls).toEqual([
+    ["get_application", { applicationId }],
+    ["get_application", { applicationId }],
+  ]);
+  expect(await ctx.open()).toMatchObject({
+    status: "completed",
+    groups: [{ actions: [{ status: "succeeded" }] }],
+  });
+  expect((await ctx.store.read(...address))?.state.bodyReads).toBe(2);
 });
 
 it.each(["unavailable", "throws"])(
