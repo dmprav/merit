@@ -39,9 +39,22 @@ it("announces loading rather than zero matches while the round's application pag
     },
   };
 
-  render(<FundingRoundView round={round} section="applications" applicationList={pending} />, {
-    wrapper: GrantmakingMessagesProvider,
-  });
+  const { rerender } = render(
+    <FundingRoundView round={round} section="applications" applicationList={pending} />,
+    { wrapper: GrantmakingMessagesProvider },
+  );
 
   expect(screen.getByRole("status")).toHaveTextContent("Loading applications…");
+
+  rerender(
+    <FundingRoundView
+      round={round}
+      section="applications"
+      applicationList={{
+        ...pending,
+        pagination: { ...pending.pagination, total: 8 },
+      }}
+    />,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("0 of 2 applications");
 });
