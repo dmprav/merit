@@ -213,9 +213,29 @@ it("rejects an unknown preview without approving any action", async () => {
   expect(ctx.catalog.execute).not.toHaveBeenCalled();
 });
 
-it("requires a fresh approval after a revision changes", async () => {
+it("rejects an unknown action in a waiting preview without changing the conversation", async () => {
   const ctx = await fixture();
   ctx.model.mockResolvedValueOnce(calls("invite", "reviewer"));
+  await ctx.run();
+  const pending = await ctx.open();
+  const group = pending?.groups[0];
+  assert.isDefined(group);
+  await expect(
+    ctx.turns.approve(...address, { previewId: group.id, actionIds: ["missing"] }),
+  ).rejects.toThrow(AssistantTurnConflict);
+  expect(await ctx.open()).toEqual(pending);
+  expect(ctx.catalog.execute).not.toHaveBeenCalled();
+});
+
+it("requires a fresh approval after a revision changes", async () => {
+  const ctx = await fixture();
+  ctx.model.mockResolvedValueOnce({
+    kind: "calls",
+    calls: [
+      { name: "invite", input: { to: "reviewer" } },
+      { name: "invite", input: { to: "follow-on" }, dependsOn: [0] },
+    ],
+  });
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
@@ -229,14 +249,38 @@ it("requires a fresh approval after a revision changes", async () => {
   }));
   await approve(ctx, group.id);
   await ctx.run();
-  expect(await ctx.open()).toMatchObject({
+  const waiting = await ctx.open();
+  expect(waiting).toMatchObject({
     status: "awaiting_approval",
     groups: [
       { actions: [{ status: "stale" }] },
       { actions: [{ status: "waiting", preview: { targets: [{ version: "r2" }] } }] },
     ],
   });
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
   await expect(approve(ctx, group.id)).rejects.toThrow(AssistantTurnConflict);
+
+  const replacement = waiting?.groups[1];
+  assert.isDefined(replacement);
+  await approve(ctx, replacement.id);
+  await ctx.run();
+
+  const followOn = (await ctx.open())?.groups[2];
+  assert.isDefined(followOn);
+  expect(followOn.actions).toMatchObject([
+    { status: "waiting", preview: { input: { to: "follow-on" } } },
+  ]);
+  await approve(ctx, followOn.id);
+  await ctx.run();
+
+  const finished = await ctx.open();
+  expect(finished?.status).toBe("completed");
+  expect(finished?.progress).not.toContainEqual(expect.objectContaining({ status: "blocked" }));
+  expect(ctx.catalog.execute.mock.calls.map(([item]) => item.input.to)).toEqual([
+    "reviewer",
+    "reviewer",
+    "follow-on",
+  ]);
 });
 
 it("withholds the entire chat and pending approval after access to an uncited result is lost", async () => {
