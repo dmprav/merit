@@ -91,10 +91,10 @@ const ReviewEditor = ({
     saveDraft,
   } = work;
   useToastWhile(
-    conflict && !missingTarget && !work.awaitingCurrent
-      ? { tone: "warning", message: t("conflict") }
+    work.refusedSave > 0 || (conflict && !missingTarget && !work.awaitingCurrent)
+      ? { tone: "warning", message: t(work.refusedSave ? "assessmentNotSaved" : "conflict") }
       : null,
-    work.conflictIdentity,
+    `${work.conflictIdentity}:${work.refusedSave}`,
   );
   if (!work.ready || !draft) {
     return (
