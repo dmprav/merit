@@ -3,9 +3,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join, relative, resolve } from "node:path";
 
 import type { Browser } from "@playwright/test";
-import { z } from "zod";
 
 import { errorMessage } from "../cli.ts";
+import {
+  type StoryCaptureReport,
+  storybookIndexSchema,
+} from "../verification/pr-screenshot/contracts.ts";
 import {
   captureScreenshot,
   contextOptionsFor,
@@ -33,23 +36,6 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   ".ttf": "font/ttf",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
-};
-
-const storybookIndexIdsSchema = z.object({
-  entries: z.record(z.string(), z.object({ type: z.string().optional() })),
-});
-
-export type CapturedStoryEntry = {
-  storyId: string;
-  existsInBase: boolean;
-  headPath: string | null;
-  basePath: string | null;
-  error?: string;
-};
-
-export type StoryCaptureReport = {
-  baseAvailable: boolean;
-  captures: CapturedStoryEntry[];
 };
 
 type StaticLookup =
@@ -123,7 +109,7 @@ const readStoryIdsInIndex = (distDir: string): Set<string> => {
   if (!existsSync(indexPath)) {
     return new Set();
   }
-  const parsed = storybookIndexIdsSchema.parse(JSON.parse(readFileSync(indexPath, "utf8")));
+  const parsed = storybookIndexSchema.parse(JSON.parse(readFileSync(indexPath, "utf8")));
   return new Set(
     Object.entries(parsed.entries)
       .filter(([, entry]) => entry.type === "story")
@@ -171,7 +157,7 @@ const captureStoryPair = async ({
   baseUrl: string | undefined;
   existsInBase: boolean;
   outDir: string;
-}): Promise<CapturedStoryEntry> => {
+}): Promise<StoryCaptureReport["captures"][number]> => {
   const stem = sanitizeTargetName(storyId);
   const headFile = join(outDir, "head", `${stem}.png`);
   const baseFile = join(outDir, "base", `${stem}.png`);
