@@ -31,7 +31,6 @@
 }
 
 .reset {
-  /* stylelint-disable-next-line property-no-unknown -- CSS Modules shares the popover divider rule. */
   composes: divided from "../../foundations/popover.module.css";
   border-top: 1px solid var(--border-subtle);
   padding: var(--popover-inset, 0px) var(--divider-inline);
