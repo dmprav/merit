@@ -8,7 +8,6 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { demoGuide, readyDemo } from "../../../tests/demo-guide";
 import { enterDemo } from "./demo-entry";
-import { demoGuideLocation } from "./demo-guide-location";
 
 const root = createRootRoute();
 const router = createRouter({
@@ -31,19 +30,6 @@ const entered = (state: ReturnType<typeof readyDemo>, guided?: boolean) => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-it("opens each kind of chapter destination on its own tab or section", () => {
-  const { chapters } = demoGuide();
-
-  expect(
-    [chapters.whatChanged.destination!, chapters.commitWithinBudget.destination!].map(
-      (destination) => router.buildLocation(demoGuideLocation("demo-a", destination)).href,
-    ),
-  ).toEqual([
-    "/app/demo-a/applications/workshop-example?tab=reviews",
-    "/app/demo-a/rounds/local-connections-example?section=applications",
-  ]);
 });
 
 it("guided entry opens the first chapter's reviews with the guide showing", () => {

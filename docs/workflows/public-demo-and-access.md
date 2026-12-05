@@ -47,9 +47,10 @@ each a link and one sentence:
 The amounts in the sentences come from the same example data as the seed, and a
 test fails if the seed stops supporting a sentence. Chapters open directly, including
 from another application, without restarting the demo or reopening the guide.
-**Explore the example** opens the first chapter. The guide tracks no progress. If the
-visitor has removed an example record, its chapter keeps its sentence without a link,
-and the guide offers a route to explore their workspace.
+**Explore the example** opens Workshop Saturdays' reviews, the **What changed**
+chapter, with the guide open. The guide tracks no progress. If the visitor has
+removed an example record, its chapter keeps its label as text and its sentence, but
+no link, and the guide offers a route to explore their workspace.
 **Browse the workspace** provides an unguided starting point. The
 [guide stories](../../interfaces/product/src/features/demo/demo-tools.stories.tsx)
 show its chapters, workspace actions, and recovery states.

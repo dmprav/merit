@@ -160,9 +160,9 @@ const DemoGuideChapter = <K extends DemoGuideChapterId>({
         </RoutedLink>
       ) : (
         // A missing record keeps the chapter's label as text, so its sentence still has a title.
-        <Text as="p" variant="emphasis">
-          {copy.link}
-        </Text>
+        <p className={styles.unavailableChapter}>
+          <Text variant="missing">{copy.link}</Text>
+        </p>
       )}
       <p>{copy.sentence}</p>
     </li>
@@ -206,8 +206,8 @@ const DemoGuide = ({
           {loading ? (
             <p role="status">{t("demoWorkspace.loadingTasks")}</p>
           ) : guide ? (
-            <Stack gap={3}>
-              <Stack as="ul" gap={3}>
+            <Stack gap={2}>
+              <Stack as="ul" gap={2}>
                 {demoGuideChapterIds.map((id) => (
                   <DemoGuideChapter
                     key={id}

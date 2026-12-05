@@ -5,3 +5,19 @@
 .expiry {
   margin-bottom: var(--space-2);
 }
+
+/*
+ * A chapter whose record is missing keeps a standalone link's box, so spacing does not change.
+ * Its text inherits the dialog's body size, which the link's control size equals.
+ */
+.unavailableChapter {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height-small);
+}
+
+@media (pointer: coarse) {
+  .unavailableChapter {
+    min-height: var(--target-touch);
+  }
+}

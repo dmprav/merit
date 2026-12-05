@@ -46,6 +46,37 @@ const notFound = { status: "not_found" };
 
 const forbidden = { status: "forbidden" };
 
+const euros = (minorUnits: string) => ({ minorUnits, currency: "EUR" as const });
+
+// The guide's candidates name the readable records; its facts never depend on them.
+const guideCandidates = ({ roundId, applicationId }: Records): DemoGuideCandidates => ({
+  roundId,
+  chapters: {
+    whatChanged: {
+      candidate: { kind: "application", applicationRef: applicationId, tab: "reviews" },
+      facts: { before: euros("1800000"), after: euros("2200000") },
+    },
+    citedAiReading: {
+      candidate: { kind: "application", applicationRef: applicationId, tab: "reviews" },
+      facts: {},
+    },
+    commitWithinBudget: {
+      candidate: { kind: "round", roundRef: roundId, section: "applications" },
+      facts: { committed: euros("2400000") },
+    },
+  },
+});
+
+const unresolvedGuide = (candidates: DemoGuideCandidates) => ({
+  meetingDate: null,
+  chapters: Object.fromEntries(
+    demoGuideChapterIds.map((id) => [
+      id,
+      { destination: null, facts: candidates.chapters[id].facts },
+    ]),
+  ),
+});
+
 // Each read with the result it returns to a workspace member without grant access.
 const queries: [string, Query, unknown][] = [
   ["round list", (service) => service.grantmakingPages.listRounds(actor, workspaceSlug), forbidden],
@@ -126,6 +157,12 @@ const queries: [string, Query, unknown][] = [
     (_service, { roundId }, db) =>
       readRoundClosure(db, actor, { workspaceSlug, publicId: roundId }),
     notFound,
+  ],
+  [
+    "demo guide",
+    (_service, records, db) =>
+      readDemoGuide(db, actor, { workspaceSlug, candidates: guideCandidates(records) }),
+    unresolvedGuide(guideCandidates(placeholders)),
   ],
   [
     "application history",
@@ -262,35 +299,11 @@ const seedDemoGuide = async (db: Database) => {
   return demoGuideCandidates("alder");
 };
 
-const unresolvedGuide = (candidates: DemoGuideCandidates) => ({
-  meetingDate: null,
-  chapters: Object.fromEntries(
-    demoGuideChapterIds.map((id) => [
-      id,
-      { destination: null, facts: candidates.chapters[id].facts },
-    ]),
-  ),
-});
-
-it("leaves every demo guide chapter unresolved for a member without grant access", async ({
-  db,
-  database,
-}) => {
-  const candidates = await seedDemoGuide(db);
-  const resolved = await readDemoGuide(db, actor, { workspaceSlug, candidates });
-  expect(resolved).not.toEqual(unresolvedGuide(candidates));
-
-  await database.client.query(
-    "UPDATE memberships SET role = 'member' WHERE organization_id = 'alder' AND user_id = 'dana'",
-  );
-
-  expect(await readDemoGuide(db, actor, { workspaceSlug, candidates })).toEqual(
-    unresolvedGuide(candidates),
-  );
-});
-
 it("never confirms demo guide records through another workspace", async ({ db }) => {
   const candidates = await seedDemoGuide(db);
+  expect(await readDemoGuide(db, actor, { workspaceSlug, candidates })).not.toEqual(
+    unresolvedGuide(candidates),
+  );
 
   expect(
     await readDemoGuide(db, { userId: "birch-manager" }, { workspaceSlug, candidates }),
