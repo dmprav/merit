@@ -66,7 +66,9 @@ before checking a message. The resulting message must contain 1 to 16,000 charac
 - Closing a tab detaches its reader. Stop ends further assistant work, while an
   invitation already handed to delivery can still send. A stopped conversation
   can report the outcome or retry an eligible failed delivery without starting a
-  new model turn. Resending an expired or revoked invitation remains unavailable.
+  new model turn. A retry of an email Stop left unconfirmed still only resends the
+  email after a later turn completes. Resending an expired or revoked invitation
+  remains unavailable.
   The [email guide](emails.md#ownership-and-delivery) explains delivery states.
 - Withdrawing workspace consent stops running turns and cancels outstanding
   reviews. Restoring consent allows a committed delivery to settle and leaves

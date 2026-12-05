@@ -145,11 +145,10 @@ const commands = (deps: TurnDependencies, args: Address) => {
       }
       if (action.delivery) {
         await catalog.retryDelivery(action.delivery);
-        if (status === "stopped") {
-          // Stop ended assistant work: only resend the email. A fresh attempt lets the stopped
-          // conversation record this send's outcome without resuming the action.
+        if (status === "stopped" || action.resendOnly) {
+          // Record the send's outcome independently of any later turn.
           leaveUnconfirmed(action, { id: crypto.randomUUID() });
-          return change(state, "stopped");
+          return change(state, status);
         }
         action.status = "delivering";
         return change(state, "running");
