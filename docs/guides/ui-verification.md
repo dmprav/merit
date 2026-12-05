@@ -98,9 +98,8 @@ put navigation and complete tasks in [the application suite](../../app/tests/bro
 Each browser suite starts only its own server. Component tests run with Clerk
 disabled, so check live sign-in in the application when affected.
 
-Browser commands default to desktop Chromium. Use the [browser matrix](verification.md#browser-compatibility)
-to select other engines and viewports. [Install the Playwright engines](verification.md#browser-compatibility)
-before the first run and after a Playwright upgrade.
+See [browser compatibility](verification.md#browser-compatibility) for engine
+installation and how to select browsers and viewports.
 
 The Storybook browser suite uses four workers. Use `vp run test:browser:stories --workers 2`
 when other work needs the CPU. The suite serves the cached static build with React's

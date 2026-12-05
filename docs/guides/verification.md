@@ -24,22 +24,14 @@ the pull request's [verification record](#record-verification).
 
 Push once the targeted checks pass. Do not hold a push for `vp run ready`,
 `vp run -r test`, `vp run test:stories`, or full integration and browser suites:
-the [PR workflow](repository-maintenance.md#pull-request-verification) runs the affected
-`ready` checks on every push, so read its result instead. Run a broad suite
-locally only to reproduce a CI failure or for a check CI does not run. After a
-follow-up fix, rerun the checks covering the code it touched rather than the whole
+read the [PR workflow](repository-maintenance.md#pull-request-verification) result instead.
+Run a broad suite locally only to reproduce a CI failure or for a check CI does not run.
+After a follow-up fix, rerun the checks covering the code it touched rather than the whole
 earlier set; task caching replays the tasks whose inputs did not change.
 
-Full workspace verification with `vp run ready` must pass before merging or
-releasing completed changes. The
-[PR workflow](repository-maintenance.md#pull-request-verification) runs the `ready` checks
-affected by a pull request. Run `ready` locally only when explicitly requested or
-when a change has broad effects that neither targeted checks nor CI cover. Its `verify` check is required by the
-[branch rules](repository-maintenance.md#branch-protection); pending or failed verification
-blocks merging. A passing run on the current PR commit
-satisfies the required PR gate while its inputs remain unchanged.
-Targeted checks can defer discovery of unrelated regressions to that milestone.
-All existing suites and coverage thresholds remain part of full verification.
+Pull requests must pass the [required branch checks](repository-maintenance.md#branch-protection),
+including `verify`, which runs the `ready` checks selected for each change. Pushes to
+`main` run full verification, including all suites and coverage thresholds.
 
 For a full run, start the Compose services (PostgreSQL, Mailpit, file storage, and Temporal) with `vp run services:start`
 ([local setup](development.md#start-and-seed-postgresql) explains how it starts
@@ -91,8 +83,8 @@ that does not reach the test runner runs the whole suite.
 
 The ordinary browser commands use desktop Chromium for targeted checks.
 Use the additional browser projects when the changed behavior calls for
-[compatibility checks](#browser-compatibility). The `:all` variants and `ready`
-include the full matrix for the [full verification milestones](#verification).
+[compatibility checks](#browser-compatibility). See that section for the full matrix
+and the conditions that select it in CI.
 
 Choose checks for the part you changed:
 
@@ -305,12 +297,13 @@ suites. Tag representative tests with `@cross-browser` when extending this
 coverage. Use the project's `isMobile` setting for input-mode branches so a test
 works with each browser project's name. Visual comparisons stay in Chromium.
 
-At the [full verification milestones](#verification), `vp run ready` runs all five
-projects for Storybook, both application suites, and the shared browser fixtures.
-In CI, ordinary pull requests run Chromium (`desktop` and `mobile`) to keep agent
-loops fast, while pushes to `main`, manual dispatches, browser-infrastructure changes,
-and pull requests carrying the `ci:cross-browser` label run the full five-project
-matrix (see [pull-request verification](repository-maintenance.md#pull-request-verification)).
+In CI, ordinary pull requests run Chromium (`desktop` and `mobile`). Pushes to
+`main`, manual dispatches, browser-infrastructure changes, and pull requests
+carrying the `ci:cross-browser` label run the full five-project matrix
+(see [pull-request verification](repository-maintenance.md#pull-request-verification)).
+Full local verification with `vp run ready` also uses all five projects for
+Storybook, both application suites, and the shared browser fixtures.
+
 To run just the browser checks across the full matrix locally:
 
 ```sh
