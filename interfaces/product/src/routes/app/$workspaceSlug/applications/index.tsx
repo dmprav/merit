@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { ApplicationsOverview } from "@merit/grantmaking-web/rounds";
@@ -17,6 +17,7 @@ import { applicationsOptions, roundsOptions } from "../../../../features/grantma
 import { useWorkspaceApplications } from "../../../../features/grantmaking/data/workspace-applications";
 import { WorkspaceApplicationCreate } from "../../../../features/grantmaking/workspace-application-create";
 import { workspaceOptions } from "../../../../features/workspace/data/queries";
+import { redirectWithoutGrantAccess } from "../../../../shared/workspace-location";
 
 const WorkspaceApplications = () => {
   const { workspaceSlug } = Route.useParams();
@@ -120,9 +121,7 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/applications/
   }),
   loader: async ({ params, context, deps }) => {
     const workspace = await context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug));
-    if (workspace.status === "ok" && !workspace.workspace.canWorkOnGrants) {
-      throw redirect({ to: "/app/$workspaceSlug/settings/members", params, replace: true });
-    }
+    redirectWithoutGrantAccess(workspace.status === "ok" ? workspace.workspace : undefined);
     const sorting = applicationsListSorting(deps);
     await Promise.all([
       // Prefetch the list the page requests; a failure reaches the list's retry control.
