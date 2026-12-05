@@ -5,6 +5,13 @@ import { dirname, join } from "node:path";
 
 import { vi } from "vite-plus/test";
 
+// A git hook running these tests exports GIT_* variables that would point at the outer repository.
+export const isolatedGitEnv = () => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+});
+
 /**
  * Commits `files` in a scratch repository, on top of a first commit holding `base`, and returns
  * the repository and its diff range. A path in `remove` is deleted by the second commit, so a
@@ -15,12 +22,7 @@ export const scratchDiff = (
   { base = {}, remove = [] }: { base?: Record<string, string>; remove?: string[] } = {},
 ) => {
   const dir = mkdtempSync(join(tmpdir(), "merit-scratch-repo-"));
-  // A git hook running these tests exports GIT_* variables that would point at the outer repository.
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
-  };
+  const env = isolatedGitEnv();
   const config = [
     ["core.hooksPath", "/dev/null"],
     ["commit.gpgsign", "false"],
