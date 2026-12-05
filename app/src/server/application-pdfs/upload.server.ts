@@ -1,5 +1,6 @@
 import type { Actor } from "@merit/identity";
 import type { FileReference } from "@merit/storage";
+import { reportError } from "@merit/telemetry/errors";
 
 import type { createPdfRepository } from "../services.server";
 import { inspectSubmittedPdf } from "./validate.server";
@@ -64,12 +65,18 @@ export const stageUploadedPdf = async (
   try {
     await storage.putFile(reference, bytes);
     return saved;
-  } catch {
+  } catch (error) {
+    reportError(error, { surface: "server", operation: "application-pdf.store" });
     const discarded = await repo
       .discard(actor, { workspaceSlug: target.workspaceSlug, id: saved.pdf.id })
-      .catch(() => false);
+      .catch((discardError: unknown) => {
+        reportError(discardError, { surface: "server", operation: "application-pdf.discard" });
+        return false;
+      });
     if (discarded) {
-      await storage.deleteFile(reference.objectKey).catch(() => undefined);
+      await storage.deleteFile(reference.objectKey).catch((cleanupError: unknown) => {
+        reportError(cleanupError, { surface: "server", operation: "application-pdf.cleanup" });
+      });
     }
     return { status: "intake_unavailable" };
   }

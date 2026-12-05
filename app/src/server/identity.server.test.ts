@@ -5,6 +5,7 @@ import { resolveAccountUser, resolveGuestSession } from "@merit/auth/server";
 import { currentAccount } from "@merit/auth/session";
 import type { Database } from "@merit/db";
 import * as telemetry from "@merit/telemetry";
+import { setErrorReporter } from "@merit/telemetry/errors";
 
 import { createLocalWebIdentity } from "../development/local-workspace.server";
 import { createClerkWebIdentity } from "./identity.server";
@@ -42,7 +43,10 @@ beforeEach(() => {
     displayName: id,
   }));
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  setErrorReporter(null);
+  vi.resetAllMocks();
+});
 
 it("resolves lazily once per request and binds profile and operator access to that actor", async () => {
   const forRequest = createClerkWebIdentity(options);
@@ -93,7 +97,9 @@ it.each([
   expect(resolveGuestSession).not.toHaveBeenCalled();
 });
 
-it("keeps provider failures and disabled accounts unavailable even with a valid guest cookie", async () => {
+it("reports provider failures and keeps disabled accounts unavailable even with a valid guest cookie", async () => {
+  const report = vi.fn();
+  setErrorReporter(report);
   vi.mocked(currentAccount).mockRejectedValueOnce(new Error("provider failed"));
   expect(await createClerkWebIdentity(options)(request).currentIdentity()).toEqual({
     status: "unavailable",
@@ -105,9 +111,16 @@ it("keeps provider failures and disabled accounts unavailable even with a valid 
   expect(await disabled.organizationIdentity.isOperator(actor)).toBe(false);
   expect(await disabled.organizationIdentity.verifiedEmails(actor)).toEqual([]);
   expect(resolveGuestSession).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledExactlyOnceWith({
+    surface: "auth",
+    operation: "auth.resolve_web_session",
+    errorType: "Error",
+  });
 });
 
-it("reports identity unavailable without a guest fallback when the account lookup fails", async () => {
+it("reports an account lookup failure once without a guest fallback", async () => {
+  const report = vi.fn();
+  setErrorReporter(report);
   vi.mocked(resolveAccountUser).mockRejectedValueOnce(new Error("database unavailable"));
   const session = createClerkWebIdentity(options)(request);
 
@@ -115,6 +128,11 @@ it("reports identity unavailable without a guest fallback when the account looku
   expect(await session.isGuest()).toBe(false);
   expect(await session.organizationIdentity.isOperator(actor)).toBe(false);
   expect(resolveGuestSession).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledExactlyOnceWith({
+    surface: "auth",
+    operation: "auth.resolve_web_session",
+    errorType: "Error",
+  });
 });
 
 it("resolves guest sessions when signed out, including when Clerk is unconfigured", async () => {
