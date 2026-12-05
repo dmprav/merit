@@ -15,6 +15,7 @@
     "./ui": "./ui/setup.ts",
     "./ui/public-contract": "./ui/public-contract.ts",
     "./ui/timers": "./ui/timers.ts",
+    "./ui/viewport": "./ui/viewport.ts",
     "./ui/workspace": "./ui/setup-workspace.ts",
     "./ui/start-request-cookies": "./ui/start-request-cookies.ts"
   },
