@@ -4,7 +4,7 @@ import { type Actor } from "@merit/identity";
 
 import { invitationProblem, organizationAuditActions } from "../../domain/index";
 import type { Dependencies } from "../dependencies";
-import { recordOrganizationEvent } from "../persistence/commands/events";
+import { recordOrganizationEvent } from "../persistence/commands/audit-events";
 import { lockOrganization } from "../persistence/commands/invitations";
 import * as persistence from "../persistence/commands/provisioning";
 import { findInvitation } from "../persistence/invitations";

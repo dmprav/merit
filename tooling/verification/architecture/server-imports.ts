@@ -1,12 +1,18 @@
 import type { DependenciesPolicy } from "eslint-plugin-boundaries";
 
-import { permitServer, anyBusiness, business } from "./policy-selectors.ts";
+import { forbid, permitServer, anyBusiness, business } from "./policy-selectors.ts";
 
 // Match the consumer, public specifier, and resolved provider role. Later policies can still deny an import.
 export const serverImports: DependenciesPolicy[] = [
-  // Audit is a trusted storage integration; write-owning capabilities record events and authorize reads.
+  // Narrow the writer even for test and same-package imports.
+  forbid(
+    undefined,
+    { element: { path: "capabilities/audit/business" } },
+    "Import the shared audit writer only from a capability's command persistence audit-events.ts.",
+    { source: "@merit/audit/server/record" },
+  ),
   permitServer(
-    anyBusiness("{commands,command-persistence}", "grantmaking"),
+    { file: { path: "capabilities/*/business/src/server/persistence/commands/audit-events.ts" } },
     "@merit/audit/server/record",
     business("audit", "integrations"),
   ),

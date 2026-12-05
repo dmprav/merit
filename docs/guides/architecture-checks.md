@@ -155,7 +155,7 @@ assignment-access integration suite.
 | Approved persistence roles                | Shared schemas and scopes through `./schema` and `./scope`; shared policy bindings may use `@merit/access/scope`.   |
 | Applications and Reviews integrations     | The type-only `@merit/contacts/server/grant-work` interface, each implementing the part about its own records.      |
 | Grantmaking demo seeding                  | Grant-work and contact demo seeding through `@merit/*/server/demo`, excluding `organizations/server/demo`.          |
-| Audit recording and history               | Write-owning commands record through `@merit/audit/server/record`; queries read through `@merit/audit/server/read`. |
+| Audit recording and history               | Only local `audit-events.ts` imports `@merit/audit/server/record`. Queries read through `@merit/audit/server/read`. |
 | Assistant host                            | Conversation operations and storage through `@merit/assistant/server` and `@merit/assistant/server/store`.          |
 | Assistant persistence                     | Membership and consent under the workspace lock through `@merit/organizations/server/ai-consent`.                   |
 | Assistant and Reviews command persistence | Workspace provider admission through `@merit/organizations/provider-admission`.                                     |

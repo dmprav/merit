@@ -12,7 +12,7 @@ import {
   revokesReviewAccess,
 } from "../../domain/index";
 import type { Dependencies } from "../dependencies";
-import { recordOrganizationEvent } from "../persistence/commands/events";
+import { recordOrganizationEvent } from "../persistence/commands/audit-events";
 import type { Invitation } from "../persistence/commands/invitations";
 import * as persistence from "../persistence/commands/team";
 import { writeWorkspace } from "../persistence/tenant";

@@ -85,6 +85,14 @@ export const lint = defineConfig({
     },
     overrides: [
       {
+        files: ["**/capabilities/*/ai/src/**/*.ts"],
+        excludeFiles: [
+          "**/*.{test,spec,integration,eval}.ts",
+          "**/{tests,__tests__,testing,fixtures,__fixtures__,mocks,__mocks__}/**",
+        ],
+        rules: { "merit/no-raw-app-route-literals": "error" },
+      },
+      {
         files: [
           "**/app/src/server/**/*.ts",
           "**/capabilities/*/business/src/server/**/*.ts",

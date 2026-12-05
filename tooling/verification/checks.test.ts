@@ -358,6 +358,40 @@ export const unsafe = <>
   );
 }, 30_000);
 
+it("rejects raw product route literals in AI source", () => {
+  const source = [
+    "export const links = {",
+    '  literal: "/app/alder/rounds",',
+    "  template: `/app/alder/rounds`,",
+    "  route: (slug: string) => `/app/${slug}/rounds`,",
+    '  unrelated: "Use /app/alder/rounds in examples",',
+    "};",
+  ].join("\n");
+
+  withSource(
+    "routes.ts",
+    source,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+
+      expect(result.status, result.stderr).toBe(1);
+      expect(
+        lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code),
+      ).toEqual(Array<string>(3).fill("merit(no-raw-app-route-literals)"));
+    },
+    "capabilities/recommendations/ai/src",
+  );
+  withSource(
+    "routes.test.ts",
+    source,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+    },
+    "capabilities/recommendations/ai/src",
+  );
+}, 65_000);
+
 it("checks disabled and commented tests in integration and eval suites", () => {
   withSource(
     "fixture.integration.ts",

@@ -8,12 +8,14 @@ considered; receipts make retries safe; events explain what happened.
 
 ## Record an accepted action
 
-Call `recordAuditEvent` from `@merit/audit/server/record` with the command's existing
-transaction after authorization and validation. Keep the business locks until
-commit, and propagate recording errors so the state change, receipt, and event
-roll back together. The recording entry validates the envelope and snapshots the
-actor's name when the caller does not supply one. It does not authorize commands
-or start another transaction.
+Call the owning capability's typed recorder with the command's existing transaction
+after authorization and validation. Only
+`capabilities/*/business/src/server/persistence/commands/audit-events.ts` may import
+`@merit/audit/server/record`. Keep the business locks until commit and propagate
+recording errors so the state change, receipt, and event roll back together. The
+recording entry validates the envelope and snapshots the actor's name when the
+caller does not supply one. The owning command remains responsible for authorization
+and the transaction.
 
 The envelope contains the workspace, action, actor identity and recorded name,
 the originating interface (web, Merit AI, or a verified MCP client), target type and ID, target revision, recorded target
