@@ -48,26 +48,25 @@ const text = modelText(aiReviewLimits.itemLength);
 const list = z.array(text).max(aiReviewLimits.itemsPerList);
 
 /** The application fields sent to the model. Any other source is a submission question ID. */
-export const aiCitationSourceSchema = z.union([
-  z.enum(["title", "applicant", "requested", "projectPeriod", "submittedOn"]),
-  z.uuid(),
-]);
-
-const fieldSources = ["title", "applicant", "requested", "projectPeriod", "submittedOn"] as const;
+export const aiCitationFieldSources = [
+  "title",
+  "applicant",
+  "requested",
+  "projectPeriod",
+  "submittedOn",
+] as const;
+export const aiCitationAnswerParts = ["question", "response"] as const;
+export const aiCitationSourceSchema = z.union([z.enum(aiCitationFieldSources), z.uuid()]);
 
 export const citationObject = z.strictObject({
   source: aiCitationSourceSchema,
   /** Which side of a submitted answer the quote was copied from. Null for the other fields. */
-  part: z.enum(["question", "response"]).nullable(),
+  part: z.enum(aiCitationAnswerParts).nullable(),
   quote: modelText(aiReviewLimits.quoteLength),
 });
 
-const isFieldSource = (source: string): source is (typeof fieldSources)[number] =>
-  source === "title" ||
-  source === "applicant" ||
-  source === "requested" ||
-  source === "projectPeriod" ||
-  source === "submittedOn";
+const isFieldSource = (source: string): source is (typeof aiCitationFieldSources)[number] =>
+  aiCitationFieldSources.some((field) => field === source);
 
 const citationMatchesSource = (citation: z.infer<typeof citationObject>) =>
   isFieldSource(citation.source) ? citation.part === null : citation.part !== null;

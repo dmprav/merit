@@ -15,11 +15,14 @@ import {
 
 import { applicationCases } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, nonNegativeCheck, optimisticRevision } from "@merit/db/schema";
+import { enumCheck, nonNegativeCheck, optimisticRevision, sqlStringList } from "@merit/db/schema";
 
+import { assessmentPositions } from "../../domain/review-state";
 import {
   reviewerManagementActions,
   reviewerResponseActions,
+  reviewerStatuses,
+  reviewerStatusesRequiringIdentity,
   type ReviewerStatus,
 } from "../../domain/reviewer";
 import { reviewRequests, assessments } from "./schema";
@@ -63,18 +66,11 @@ export const reviewAssignments = pgTable(
       columns: [t.caseId, t.assessmentId],
       foreignColumns: [assessments.caseId, assessments.id],
     }),
-    enumCheck("review_assignment_status", t.status, [
-      "invited",
-      "accepted",
-      "submitted",
-      "conflict",
-      "cancelled",
-      "declined",
-    ]),
+    enumCheck("review_assignment_status", t.status, reviewerStatuses),
     nonNegativeCheck("review_assignment_revision", t.revision),
     check(
       "review_assignment_identity",
-      sql`${t.status} NOT IN ('accepted', 'submitted') OR (${t.reviewerUserId} IS NOT NULL AND ${t.acceptedAt} IS NOT NULL)`,
+      sql`${t.status} NOT IN (${sqlStringList(reviewerStatusesRequiringIdentity)}) OR (${t.reviewerUserId} IS NOT NULL AND ${t.acceptedAt} IS NOT NULL)`,
     ),
     check(
       "review_assignment_submission",
@@ -106,7 +102,7 @@ export const reviewerDrafts = pgTable(
     nonNegativeCheck("reviewer_draft_revision", t.revision),
     check(
       "reviewer_draft_position_check",
-      sql`${t.position} is null or ${t.position} in ('Fund', 'Fund with a condition', 'Defer', 'Decline')`,
+      sql`${t.position} is null or ${t.position} in (${sqlStringList(assessmentPositions)})`,
     ),
     check("reviewer_draft_amount_check", sql`${t.amount} is null or length(${t.amount}) <= 32`),
     check("reviewer_draft_reasoning_check", sql`length(${t.reasoning}) <= 20000`),

@@ -15,7 +15,9 @@ import {
 
 import { administrationLevels, membershipRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, nonNegativeCheck, uuidPk } from "@merit/db/schema";
+import { enumCheck, nonNegativeCheck, sqlStringList, uuidPk } from "@merit/db/schema";
+
+import { reservedWorkspaceSlugs } from "../../domain/workspace-slug";
 
 export const organizations = pgTable(
   "organizations",
@@ -36,7 +38,7 @@ export const organizations = pgTable(
     ),
     check(
       "organizations_slug_check",
-      sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(${table.slug}) <= 80 AND ${table.slug} NOT IN ('sign-in', 'organizations')`,
+      sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(${table.slug}) <= 80 AND ${table.slug} NOT IN (${sqlStringList(reservedWorkspaceSlugs)})`,
     ),
     // The operator directory lists standard organizations by name. Demo rows stay out of that scan.
     index("organizations_standard_name_idx")

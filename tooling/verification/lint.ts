@@ -151,6 +151,10 @@ export const lint = defineConfig({
         rules: { "merit/no-hardcoded-membership-role-check": "error" },
       },
       {
+        files: ["**/capabilities/*/business/src/server/persistence/**/*{schema,tables}.ts"],
+        rules: { "merit/no-literal-check-list": "error" },
+      },
+      {
         files: ["**/*.spec.ts"],
         rules: {
           "merit/no-always-skipped-test": "error",
