@@ -1,6 +1,7 @@
 import { aiReviewOutputSchema, type AiReviewOutput } from "@merit/reviews/domain";
 
 import { exampleRound } from "./example-data";
+import { exampleApplications } from "./example-labels";
 
 /** Prepared AI reviews of the fictional applications. The demo never calls a provider. Every quote
  * is verbatim from the matching example material, which the examples test verifies. */
@@ -30,7 +31,7 @@ const review = <T extends PreparedReview>(value: T): AiReviewOutput => {
 };
 
 export const exampleAiReviews: Record<string, AiReviewOutput> = {
-  A1: review({
+  [exampleApplications.neighbourTable]: review({
     criteria: [
       {
         criterionId: connection,
@@ -147,7 +148,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
     position: "Fund",
     amount: { minorUnits: "2400000", currency: "EUR" },
   }),
-  A2: review({
+  [exampleApplications.rideTogether]: review({
     criteria: [
       {
         criterionId: connection,
@@ -236,7 +237,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
     position: "Fund with a condition",
     amount: { minorUnits: "2800000", currency: "EUR" },
   }),
-  A3: review({
+  [exampleApplications.workshopSaturdays]: review({
     criteria: [
       {
         criterionId: connection,

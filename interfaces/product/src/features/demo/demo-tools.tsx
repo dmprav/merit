@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useHydrated, useLocation } from "@tanstack/react-router";
+import { useHydrated, useLocation, useRouter } from "@tanstack/react-router";
 import {
   createContext,
   useContext,
@@ -55,16 +55,17 @@ export const DemoTools = ({
   const { open, setOpen } = useContext(Guidance);
   const { draftScope } = useContext(WorkspaceNavigationContext);
   const hydrated = useHydrated();
-  const guide = useQuery({ ...demoOptions(workspace.slug), enabled: open });
-  const destinations =
-    guide.data?.status === "ready" && guide.data.workspaceSlug === workspace.slug
-      ? guide.data
+  const router = useRouter();
+  const demo = useQuery({ ...demoOptions(workspace.slug), enabled: open });
+  const guide =
+    demo.data?.status === "ready" && demo.data.workspaceSlug === workspace.slug
+      ? demo.data.guide
       : undefined;
   const reset = useDemoReset(workspace.id, startDemoData, async (ready) => {
     if (draftScope) {
       await clearDrafts(draftScope);
     }
-    enterDemo(ready);
+    enterDemo(router, ready);
   });
 
   return (
@@ -73,10 +74,10 @@ export const DemoTools = ({
       hydrated={hydrated}
       open={open}
       setOpen={setOpen}
-      destinations={destinations}
-      loading={guide.isPending}
+      guide={guide}
+      loading={demo.isPending}
       retry={() => {
-        void guide.refetch();
+        void demo.refetch();
       }}
       reset={reset}
     />

@@ -4,13 +4,21 @@ import { sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
 import { createFundingApplication, selectApplicationContact } from "@merit/applications/server";
+import { ensureInactiveUser } from "@merit/auth/server";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
+import { demoGuideChapterIds, type DemoGuideCandidates } from "@merit/grantmaking/api";
 import {
   createGrantmakingService,
   getFundingRoundOverview,
+  readDemoGuide,
   readRoundClosure,
 } from "@merit/grantmaking/server";
+import {
+  demoGuideCandidates,
+  fundingExampleAuthor,
+  seedFundingExample,
+} from "@merit/grantmaking/server/demo";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { createFundingRound } from "@merit/rounds/server";
 
@@ -241,3 +249,53 @@ for (const [name, query, denied] of queries) {
     expect(await query(service, records, db)).toEqual(denied);
   });
 }
+
+const seedDemoGuide = async (db: Database) => {
+  await db.transaction(async (tx) =>
+    seedFundingExample(
+      tx,
+      "alder",
+      actor.userId,
+      await ensureInactiveUser(tx, fundingExampleAuthor),
+    ),
+  );
+  return demoGuideCandidates("alder");
+};
+
+const unresolvedGuide = (candidates: DemoGuideCandidates) => ({
+  meetingDate: null,
+  chapters: Object.fromEntries(
+    demoGuideChapterIds.map((id) => [
+      id,
+      { destination: null, facts: candidates.chapters[id].facts },
+    ]),
+  ),
+});
+
+it("leaves every demo guide chapter unresolved for a member without grant access", async ({
+  db,
+  database,
+}) => {
+  const candidates = await seedDemoGuide(db);
+  const resolved = await readDemoGuide(db, actor, { workspaceSlug, candidates });
+  expect(resolved).not.toEqual(unresolvedGuide(candidates));
+
+  await database.client.query(
+    "UPDATE memberships SET role = 'member' WHERE organization_id = 'alder' AND user_id = 'dana'",
+  );
+
+  expect(await readDemoGuide(db, actor, { workspaceSlug, candidates })).toEqual(
+    unresolvedGuide(candidates),
+  );
+});
+
+it("never confirms demo guide records through another workspace", async ({ db }) => {
+  const candidates = await seedDemoGuide(db);
+
+  expect(
+    await readDemoGuide(db, { userId: "birch-manager" }, { workspaceSlug, candidates }),
+  ).toEqual(unresolvedGuide(candidates));
+  expect(
+    await readDemoGuide(db, { userId: "birch-manager" }, { workspaceSlug: "birch", candidates }),
+  ).toEqual(unresolvedGuide(candidates));
+});

@@ -3,6 +3,7 @@ import { fromMinorUnits, encodeMoney } from "@merit/money";
 
 import { fundingRoundOverviewSchema } from "../domain/model";
 import { criteria } from "./example-criteria";
+import { exampleApplications } from "./example-labels";
 import { exampleWorkshopSaturdays } from "./example-workshop-saturdays";
 
 /** The committee meeting the authored example leads up to. */
@@ -24,7 +25,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
   criteria: criteria,
   applications: [
     {
-      id: "A1",
+      id: exampleApplications.neighbourTable,
       title: "Neighbour Table",
       version: 1,
       requested: fromMinorUnits(2400000n),
@@ -163,7 +164,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
       },
     },
     {
-      id: "A2",
+      id: exampleApplications.rideTogether,
       title: "Ride Together",
       version: 1,
       requested: fromMinorUnits(2800000n),
@@ -318,21 +319,26 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
 export const exampleProjectsStart = "2027-03-01";
 
 /**
- * Decisions recorded before the committee meets, by application. The chair funded Neighbour Table
- * in full from ready material under delegated authority, which commits €24,000 of the €60,000
- * budget. A seeded copy moves the decision date with the rest of the example and records it that
- * afternoon, so the seeded decision is one the form accepts.
+ * The chair funded Neighbour Table in full from ready material under delegated authority, which
+ * commits €24,000 of the €60,000 budget.
+ */
+export const exampleNeighbourTableDecision: Omit<Decision, "recordedAt"> = {
+  outcome: "Fund",
+  amount: fromMinorUnits(2400000n),
+  conditions: "",
+  reason:
+    "The chair approved the full request before the meeting so Neighbour Table could keep its hall booking, and asked for simple reporting on repeat attendance.",
+  decidedBy: "Committee chair, under delegated authority",
+  decisionDate: "2027-01-16",
+  recorder: { name: "Dana Reed" },
+  applicationVersion: 1,
+};
+
+/**
+ * Decisions recorded before the committee meets, by application. A seeded copy moves the decision
+ * date with the rest of the example and records it that afternoon, so the seeded decision is one
+ * the form accepts.
  */
 export const exampleDecisions: Record<string, Omit<Decision, "recordedAt">> = {
-  A1: {
-    outcome: "Fund",
-    amount: fromMinorUnits(2400000n),
-    conditions: "",
-    reason:
-      "The chair approved the full request before the meeting so Neighbour Table could keep its hall booking, and asked for simple reporting on repeat attendance.",
-    decidedBy: "Committee chair, under delegated authority",
-    decisionDate: "2027-01-16",
-    recorder: { name: "Dana Reed" },
-    applicationVersion: 1,
-  },
+  [exampleApplications.neighbourTable]: exampleNeighbourTableDecision,
 };

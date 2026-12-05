@@ -29,15 +29,30 @@ and a meaningful outcome.
 Each journey has a stable link, a short introduction, and optional next steps.
 It opens the relevant work within the application and uses the product's components
 and business rules. The guide opens on entry to a guided scenario; ordinary demo
-exploration starts with it closed. It offers a relevant next action without forced
+exploration starts with it closed. It offers relevant next actions without forced
 steps or inferred completion. Dismissing it keeps it closed while navigating within
-that scenario, and visitors can reopen it when needed. Suggested tasks open the
-named example's reviews or its round budget directly, including from another
-application, without restarting the demo or reopening the guide. If the visitor
-has removed example records, retain a route to explore their workspace.
+that scenario, and visitors can reopen it when needed.
+
+The guide, **Before the committee meets**, explains that Dana Reed prepared the round
+and the visitor takes it to the committee on its meeting date. Three chapters follow,
+each a link and one sentence:
+
+- **What changed** opens Workshop Saturdays' reviews, where the request rose after
+  the free venue fell through and one review still assesses the first version.
+- **A cited AI reading** opens Ride Together's reviews, where the prepared AI review
+  quotes the application and two reviewers disagree.
+- **Commit within budget** opens the round's applications, where an earlier decision
+  already commits part of the budget.
+
+The amounts in the sentences come from the same example data as the seed, and a
+test fails if the seed stops supporting a sentence. Chapters open directly, including
+from another application, without restarting the demo or reopening the guide.
+**Explore the example** opens the first chapter. The guide tracks no progress. If the
+visitor has removed an example record, its chapter keeps its sentence without a link,
+and the guide offers a route to explore their workspace.
 **Browse the workspace** provides an unguided starting point. The
 [guide stories](../../interfaces/product/src/features/demo/demo-tools.stories.tsx)
-show its task suggestions, workspace actions, and recovery states.
+show its chapters, workspace actions, and recovery states.
 
 ## Try Merit AI beside a page
 

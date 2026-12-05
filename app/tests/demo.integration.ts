@@ -7,6 +7,7 @@ import { createGuestSession, ensureInactiveUser, expireGuestSession } from "@mer
 import { listWorkspaceContacts } from "@merit/contacts/server";
 import { withDatabase, type Database, type DatabaseRunner } from "@merit/db";
 import { recordCommitteeDecision } from "@merit/decisions/server";
+import { demoGuideChapterIds } from "@merit/grantmaking/api";
 import {
   getFundingRoundPage,
   getFundingApplicationPage,
@@ -306,9 +307,18 @@ test("web and MCP share the hourly demo allowance across starts and resets", asy
     status: "limited",
   });
   expect(await web.read()).toEqual(state);
+  for (const id of demoGuideChapterIds) {
+    expect(state.guide.chapters[id].destination, id).not.toBeNull();
+  }
+  // MCP keeps its own result shape, naming the "What changed" and "Commit within budget" records.
+  const { guide, ...ready } = state;
   expect(
     await createAccountDemoServices(database, "192.0.2.2").start(actor, { fresh: false }),
-  ).toEqual(state);
+  ).toEqual({
+    ...ready,
+    applicationRef: guide.chapters.whatChanged.destination?.applicationRef,
+    roundRef: guide.chapters.commitWithinBudget.destination?.roundRef,
+  });
 });
 
 test("a missing address denies both demo entry points before provisioning", async ({ db }) => {

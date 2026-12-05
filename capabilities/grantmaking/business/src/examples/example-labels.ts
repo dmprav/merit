@@ -1,0 +1,12 @@
+/**
+ * Labels of the fictional applications. A seeded copy hashes each label into the workspace's own
+ * record ID, so the seed and the demo guide name the same records.
+ */
+export const exampleApplications = {
+  neighbourTable: "A1",
+  rideTogether: "A2",
+  workshopSaturdays: "A3",
+} as const;
+
+export type ExampleApplicationLabel =
+  (typeof exampleApplications)[keyof typeof exampleApplications];
