@@ -8,6 +8,7 @@
     ".": "./src/storage.server.ts"
   },
   "dependencies": {
+    "@merit/crypto": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

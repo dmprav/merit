@@ -1,21 +1,16 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { sha256HexSync } from "@merit/crypto/node";
+
 import { runGit } from "../../git.ts";
 
-export const fingerprint = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export const fingerprint = (value: unknown) => sha256HexSync(JSON.stringify(value));
 
 export const sourceDigests = (root: string, paths: string[]) =>
   paths.map((path) => {
     try {
-      return [
-        path,
-        createHash("sha256")
-          .update(readFileSync(join(root, path)))
-          .digest("hex"),
-      ];
+      return [path, sha256HexSync(readFileSync(join(root, path)))];
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") {
         return [path, null];

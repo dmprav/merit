@@ -11,6 +11,7 @@
     "@bcoe/v8-coverage": "catalog:",
     "@commitlint/cli": "catalog:",
     "@commitlint/config-conventional": "catalog:",
+    "@merit/crypto": "workspace:*",
     "@secretlint/core": "catalog:",
     "@secretlint/formatter": "catalog:",
     "@secretlint/secretlint-rule-pattern": "catalog:",

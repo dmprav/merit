@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-
+import { sha256HexSync } from "@merit/crypto/node";
 import type { DatabaseRunner, Transaction } from "@merit/db";
 import {
   providerDisplayName,
@@ -92,7 +91,7 @@ export const observeProviderAttempt = (
       signalDispatch();
       started = performance.now();
       start = {
-        workspaceKey: createHash("sha256").update(identity.organizationId).digest("hex"),
+        workspaceKey: sha256HexSync(identity.organizationId),
         provider,
         feature,
         requestedModel,

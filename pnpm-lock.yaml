@@ -495,6 +495,9 @@ importers:
       '@commitlint/config-conventional':
         specifier: 'catalog:'
         version: 21.3.0
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:foundation/crypto
       '@secretlint/core':
         specifier: 'catalog:'
         version: 13.1.0(supports-color@10.2.2)
@@ -624,6 +627,9 @@ importers:
       '@merit/contacts':
         specifier: workspace:*
         version: link:../capabilities/contacts/business
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../foundation/crypto
       '@merit/db':
         specifier: workspace:*
         version: link:../foundation/db
@@ -2388,6 +2394,9 @@ importers:
 
   foundation/analytics:
     dependencies:
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../crypto
       '@merit/telemetry':
         specifier: workspace:*
         version: link:../telemetry
@@ -2462,6 +2471,9 @@ importers:
 
   foundation/crypto:
     devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.4
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2729,6 +2741,9 @@ importers:
 
   foundation/storage:
     dependencies:
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../crypto
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -3390,12 +3405,18 @@ importers:
 
   tooling/evals:
     dependencies:
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../../foundation/crypto
       zod:
         specifier: 'catalog:'
         version: 4.6.7
 
   tooling/storybook:
     devDependencies:
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../../foundation/crypto
       '@merit/forms':
         specifier: workspace:*
         version: link:../../foundation/forms

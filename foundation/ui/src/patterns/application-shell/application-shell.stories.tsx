@@ -4,6 +4,7 @@ import { expect, fn, waitFor, within } from "storybook/test";
 
 import { Brand } from "../../components/brand/brand";
 import { Icon } from "../../components/icon/icon";
+import { matchesMedia } from "../../foundations/viewport";
 import { Conversation, ConversationMessage } from "../conversation/conversation";
 import { MessageBox } from "../message-box/message-box";
 import { PageHeader } from "../page-header/page-header";
@@ -242,7 +243,7 @@ const companionPlay: Story["play"] = async ({ canvasElement }) => {
   const body = within(canvasElement.ownerDocument.body);
   // A labelled region beside the page from 1400 pixels, a modal sheet below.
   const panel = await body.findByRole(
-    window.matchMedia("(min-width: 1400px)").matches ? "complementary" : "dialog",
+    matchesMedia("(min-width: 1400px)") ? "complementary" : "dialog",
     { name: "Assistant" },
   );
   // The modal sheet fades in.

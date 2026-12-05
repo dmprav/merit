@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { encodeApplicationMaterial } from "@merit/applications/domain";
 import { recordApplicationChange } from "@merit/applications/server/demo";
 import { seedExampleContacts } from "@merit/contacts/server/demo";
+import { sha256Hex } from "@merit/crypto";
 import type { Transaction } from "@merit/db";
 import { encodeDecision } from "@merit/decisions/domain";
 import { fromMinorUnits } from "@merit/money";
@@ -26,11 +27,8 @@ export const fundingExampleIds = async (organizationId: string) => {
   const example = getExampleRound();
 
   const id = async (label: string) => {
-    const hash = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(JSON.stringify([organizationId, label])),
-    );
-    return Array.from(new Uint8Array(hash).slice(0, 12), (byte) =>
+    const hash = await sha256Hex(JSON.stringify([organizationId, label]));
+    return Array.from(Buffer.from(hash.slice(0, 24), "hex"), (byte) =>
       "0123456789abcdefghjkmnpqrstvwxyz".charAt(byte & 31),
     ).join("");
   };

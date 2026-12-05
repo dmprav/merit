@@ -30,6 +30,11 @@ export const processImports = {
   regex: "^(node:)?process$",
   message: "Read server environment in host wiring and pass configuration explicitly.",
 };
+export const cryptoHashImports = {
+  regex: "^(node:)?crypto$",
+  importNames: ["createHash", "hash", "default"],
+  message: "Use sha256Hex from @merit/crypto or sha256HexSync from @merit/crypto/node.",
+};
 export const translationImports = {
   regex: "^i18next($|/)",
   allowTypeImports: true,
@@ -80,6 +85,7 @@ export const restrictedImports = [
   tableImports,
   clerkImports,
   processImports,
+  cryptoHashImports,
   translationImports,
   translationSetupImports,
 ];

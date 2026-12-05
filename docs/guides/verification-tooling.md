@@ -190,7 +190,7 @@ them. Read the job summary for the full packet if the comment is truncated.
 explain what `vp run test:architecture` covers and when to run it after changing
 the [configuration](../../tooling/verification/architecture/config.ts),
 [import rules](../../tooling/verification/architecture/imports.ts), resolver,
-[business server role check](../../tooling/verification/architecture/business-server-role.ts),
+[business server role check](../../tooling/verification/architecture/local-rules.ts),
 [capability dependency check](../../tooling/verification/architecture/capabilities.ts), or
 [mechanisms checker](../../tooling/verification/architecture/mechanisms.ts).
 
@@ -307,6 +307,8 @@ next candidates for tooling.
 | Audit writer imports belong in capability `audit-events.ts`                     | `vp run architecture` ([server imports](../../tooling/verification/architecture/server-imports.ts))                                      |
 | AI tool source builds `/app/` routes with `productLinks`                        | `vp run check:code` ([route literal rule](../../tooling/verification/lint-app-routes.ts))                                                |
 | In `app/src`, server environment reads belong at production entry points        | `vp run architecture` ([import and property rules](../../tooling/verification/architecture/imports.ts))                                  |
+| SHA-256 hashing belongs in `@merit/crypto`                                      | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
+| Production browser media query access belongs in the shared viewport helper     | `vp run architecture` ([global rules](../../tooling/verification/architecture/config.ts))                                                |
 | Dead code, unused exports, package cycles                                       | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
 | Function length, parameter count, complexity, unsafe `any`                      | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
 | Production server modules disallow top-level `let`                              | `vp run check:code` ([server state rule](../../tooling/verification/lint-server-state.ts))                                               |

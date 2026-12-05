@@ -17,7 +17,7 @@ row that links its manifest so `vp run check:docs` can verify coverage.
 | Package                                                       | Primary exports                                                                            | Replaces hand-written                                                   |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
 | [`@merit/auth`](../../foundation/auth/package.json)           | `/request` `withActor`, `/session` `currentAccount`, `/server` `resolveGuestSession`       | Request actor lookup, signed-in accounts, and guest identity resolution |
-| [`@merit/crypto`](../../foundation/crypto/package.json)       | `sha256Hex`                                                                                | SHA-256 text digests                                                    |
+| [`@merit/crypto`](../../foundation/crypto/package.json)       | `sha256Hex`, `/node` `sha256HexSync`                                                       | Async SHA-256 text digests and synchronous text or byte digests in Node |
 | [`@merit/dates`](../../foundation/dates/package.json)         | `calendarDateSchema`, `calendarDateInputSchema`, `parseCalendarDate`, `formatCalendarDate` | Timezone-free date validation, parsing, and display                     |
 | [`@merit/http`](../../foundation/http/package.json)           | `readCookie`, `isLoopbackHostname`                                                         | Cookie header parsing and loopback hostname checks                      |
 | [`@merit/identity`](../../foundation/identity/package.json)   | `Actor`, `Identity`, `Provenance`, `actorProvenance`                                       | Actor, identity, and attribution contracts across interfaces            |
@@ -45,6 +45,11 @@ row that links its manifest so `vp run check:docs` can verify coverage.
 | [`@merit/query`](../../foundation/query/package.json)   | `createQueryClient`, `privateKey`, `/pages` `usePagedContent`, `/refresh` `useWorkflowRefresh`            | Query cache setup, private keys, paging state, and workflow refresh |
 | [`@merit/tables`](../../foundation/tables/package.json) | `DataTable`, `TableColumn`, `TableSort`                                                                   | Accessible data tables, column definitions, and sort contracts      |
 | [`@merit/ui`](../../foundation/ui/package.json)         | `/button` `Button`, `/dialog` `ModalDialog`, `/page-header` `PageHeader`, `/paged-content` `PagedContent` | Design system controls and page composition patterns                |
+
+Use [the viewport helpers](../../foundation/ui/src/foundations/viewport.ts) for
+media queries in shared UI. `useMediaQuery` keeps rendering in sync with a query,
+`matchesMedia` reads its current value in a callback, and
+`subscribeMediaQuery` returns the cleanup for an imperative listener.
 
 ## Tooling helpers
 

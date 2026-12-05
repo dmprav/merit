@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   realpathSync,
   lstatSync,
@@ -11,6 +11,8 @@ import {
   readFileSync,
 } from "node:fs";
 import { resolve, dirname, basename, join, sep } from "node:path";
+
+import { sha256HexSync } from "@merit/crypto/node";
 
 import { errorMessage } from "../../cli.ts";
 import { REPO_ROOT } from "../../paths.ts";
@@ -182,7 +184,7 @@ const LEDGER_LOCK_NAME_PREFIX_LENGTH = 48;
  */
 export const ledgerLockPathForFile = (filePath: string): string => {
   const prefix = basename(filePath).slice(0, LEDGER_LOCK_NAME_PREFIX_LENGTH);
-  const digest = createHash("sha256").update(filePath).digest("hex").slice(0, 16);
+  const digest = sha256HexSync(filePath).slice(0, 16);
   return join(dirname(filePath), LEDGER_LOCK_DIRECTORY, `${prefix}-${digest}.lock`);
 };
 

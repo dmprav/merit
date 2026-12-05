@@ -297,6 +297,83 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     });
   });
 
+  describe("shared crypto boundary", () => {
+    test.each([
+      ['export { createHash as makeHash } from "node:crypto";', "eslint(no-restricted-imports)"],
+      ['export { hash } from "crypto";', "eslint(no-restricted-imports)"],
+      [
+        'export const value = crypto.subtle.digest("SHA-256", new Uint8Array());',
+        "merit-architecture(subtle-digest)",
+      ],
+      [
+        'export const value = globalThis.crypto["subtle"]["digest"]("SHA-256", new Uint8Array());',
+        "merit-architecture(subtle-digest)",
+      ],
+    ])("rejects direct hashing in %s", async (code, rule) => {
+      const report = await check(
+        { "tooling/probe.ts": code },
+        "Use sha256Hex from @merit/crypto or sha256HexSync from @merit/crypto/node.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(rule);
+    });
+
+    const cryptoFiles = {
+      "foundation/crypto/package.json": JSON.stringify({
+        name: "@merit/crypto",
+        type: "module",
+        exports: { ".": "./src/index.ts", "./node": "./src/node.server.ts" },
+      }),
+      "foundation/crypto/src/index.ts":
+        'export const value = crypto.subtle.digest("SHA-256", new Uint8Array());',
+      "foundation/crypto/src/node.server.ts": 'export { createHash } from "node:crypto";',
+    };
+
+    test("allows hashing in its owning package and public imports across the right runtimes", async () => {
+      await check({
+        ...cryptoFiles,
+        [source]: 'export { value } from "@merit/crypto";',
+        "app/src/server/probe.server.ts": 'export { createHash } from "@merit/crypto/node";',
+      });
+    });
+
+    test.each([
+      [source, "Browser code cannot import server implementation"],
+      [
+        "capabilities/contacts/business/src/domain/probe.ts",
+        "Business rules and contracts cannot depend on UI or infrastructure",
+      ],
+    ])("keeps the synchronous entry out of %s", async (path, message) => {
+      await check(
+        { ...cryptoFiles, [path]: 'export { createHash } from "@merit/crypto/node";' },
+        message,
+      );
+    });
+  });
+
+  describe("viewport media query boundary", () => {
+    test.each([
+      ["foundation/ui/src/patterns/probe.ts", "window.matchMedia"],
+      ["app/src/shell/probe.ts", "globalThis.matchMedia"],
+      ["interfaces/site/src/routes/probe.ts", "window['matchMedia']"],
+      [source, "matchMedia"],
+    ])("rejects %s using %s", async (path, call) => {
+      const report = await check(
+        { [path]: `export const value = ${call}("(width: 600px)");` },
+        "Use the shared media query helpers in foundation/ui/src/foundations/viewport.ts.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain("eslint(no-restricted-globals)");
+    });
+
+    test("allows viewport helpers and test doubles to access the browser API", async () => {
+      await check({
+        "foundation/ui/src/foundations/viewport.ts":
+          'export const value = window.matchMedia("(width: 600px)");',
+        "foundation/ui/src/foundations/viewport.test.ts":
+          "export const original = window.matchMedia;",
+      });
+    });
+  });
+
   test("applies the boundaries configuration through vp lint", async () => {
     await check(
       { [source]: 'export { server } from "@merit/contacts/server";' },

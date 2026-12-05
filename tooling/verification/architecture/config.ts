@@ -13,6 +13,11 @@ const testFiles = [
   "interfaces/emails/src/features/*/previews/**",
 ];
 
+const matchMedia = {
+  name: "matchMedia",
+  message: "Use the shared media query helpers in foundation/ui/src/foundations/viewport.ts.",
+};
+
 const businessRoleFiles = [
   ...Object.entries(businessRoles).map(([role, [path]]) => ({
     category: `business-${role}`,
@@ -36,7 +41,7 @@ export default defineConfig({
       },
       {
         name: "merit-architecture",
-        specifier: fileURLToPath(new URL("./business-server-role.ts", import.meta.url)),
+        specifier: fileURLToPath(new URL("./local-rules.ts", import.meta.url)),
       },
     ],
     ignorePatterns: ["**/routeTree.gen.ts", "**/dist/**", "**/coverage/**"],
@@ -78,7 +83,7 @@ export default defineConfig({
             "foundation/!(storage)/**/src/**/contracts{.ts,/**}",
             "foundation/http/src/**",
             "foundation/{money,dates,identity,public-id}/src/**",
-            "foundation/crypto/src/**",
+            "foundation/crypto/src/index.ts",
             "foundation/telemetry/src/{errors,route-label}.ts",
             // Shared translation setup is safe for emails; the browser entry adds UI integration.
             "foundation/i18n/src/{core.ts,en.ts,server.tsx}",
@@ -131,6 +136,23 @@ export default defineConfig({
     overrides: [
       ...imports.overrides,
       {
+        files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
+        excludeFiles: ["**/foundation/crypto/src/**"],
+        rules: { "merit-architecture/subtle-digest": "error" },
+      },
+      {
+        files: [
+          "**/app/src/**",
+          "**/capabilities/*/web/src/**",
+          "**/foundation/*/src/**",
+          "**/interfaces/*/src/**",
+        ],
+        excludeFiles: [...testFiles, "**/foundation/ui/src/foundations/viewport.ts"],
+        rules: {
+          "no-restricted-globals": ["error", { globals: [matchMedia], checkGlobalObject: true }],
+        },
+      },
+      {
         files: ["**/capabilities/*/business/src/server/**"],
         excludeFiles: [...testFiles, ...businessRoleFiles.map(({ pattern }) => `**/${pattern}`)],
         rules: { "merit-architecture/business-server-role": "error" },
@@ -150,7 +172,7 @@ export default defineConfig({
           "no-restricted-globals": [
             "error",
             {
-              globals: ["fetch", "localStorage", "sessionStorage"],
+              globals: ["fetch", "localStorage", "sessionStorage", matchMedia],
               checkGlobalObject: true,
             },
           ],

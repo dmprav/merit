@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
 
 import { assert, expect, it, onTestFinished } from "vite-plus/test";
 
+import { sha256HexSync } from "@merit/crypto/node";
 import { createFileStorage } from "@merit/storage";
 
 import { createFileObjects } from "../src/server/file-objects.server";
@@ -24,9 +25,9 @@ it("creates a private object that can be read through its reference and rejects 
   });
   expect((await fetch(url)).status).toBe(403);
   const changed = Uint8Array.of(1);
-  await expect(
-    objects.put(saved.objectKey, changed, createHash("sha256").update(changed).digest("hex")),
-  ).rejects.toThrow("412");
+  await expect(objects.put(saved.objectKey, changed, sha256HexSync(changed))).rejects.toThrow(
+    "412",
+  );
   expect(await storage.readFile(saved)).toEqual(bytes);
 });
 
