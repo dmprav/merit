@@ -3,8 +3,10 @@ import {
   useContext,
   useEffect,
   useState,
+  type FocusEventHandler,
   type ReactNode,
   type MouseEvent,
+  type Ref,
 } from "react";
 import { Heading } from "react-aria-components/Dialog";
 
@@ -19,6 +21,7 @@ import {
   LocationKeyContext,
   useCloseOnLocationChange,
   focusMainAfterRestore,
+  useBreakpointNavigationFocus,
 } from "./navigation-state";
 
 export {
@@ -116,6 +119,8 @@ const MobileHeader = ({
   closeNavigationLabel,
   contextLabel,
   utility,
+  drawerContentRef,
+  onDrawerFocusCapture,
   children,
 }: {
   compact: boolean;
@@ -124,6 +129,8 @@ const MobileHeader = ({
   closeNavigationLabel: string;
   contextLabel: string;
   utility?: ReactNode;
+  drawerContentRef: Ref<HTMLDivElement>;
+  onDrawerFocusCapture: FocusEventHandler<HTMLDivElement>;
   children: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
@@ -154,7 +161,12 @@ const MobileHeader = ({
           onOpenChange={setOpen}
         >
           {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Clicks bubble from real links, including keyboard activation; this wrapper is not a control. */}
-          <div className={styles.drawerContent} onClick={closeAfterLink}>
+          <div
+            ref={drawerContentRef}
+            className={styles.drawerContent}
+            onClick={closeAfterLink}
+            onFocusCapture={onDrawerFocusCapture}
+          >
             <CloseNavigationContext value={() => setOpen(false)}>{children}</CloseNavigationContext>
           </div>
         </NavigationDrawer>
@@ -230,6 +242,8 @@ export const ApplicationShell = ({
   children: ReactNode;
 }) => {
   const compact = useMediaQuery(compactQuery);
+  const { trackSidebar, trackDrawer, onSidebarBlur, onDrawerFocusCapture } =
+    useBreakpointNavigationFocus();
   const navigationContent = (
     <>
       <div>
@@ -259,10 +273,16 @@ export const ApplicationShell = ({
           closeNavigationLabel={closeNavigationLabel}
           contextLabel={contextLabel}
           utility={utility}
+          drawerContentRef={trackDrawer}
+          onDrawerFocusCapture={onDrawerFocusCapture}
         >
           {navigationContent}
         </MobileHeader>
-        {!compact && <aside className={styles.sidebar}>{navigationContent}</aside>}
+        {!compact && (
+          <aside ref={trackSidebar} className={styles.sidebar} onBlur={onSidebarBlur}>
+            {navigationContent}
+          </aside>
+        )}
         <div className={styles.stage}>{children}</div>
         {companion && <CompanionPanel {...companion} />}
       </div>
