@@ -4,6 +4,7 @@ import { currentAccount } from "@merit/auth/session";
 import type { DatabaseRunner } from "@merit/db";
 import type { Actor, Identity } from "@merit/identity";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
+import { reportError } from "@merit/telemetry/errors";
 
 export type OrganizationIdentity = {
   isOperator: (actor: Actor) => Promise<boolean>;
@@ -65,7 +66,8 @@ const resolveWebSessionState = (resolve: ResolveWebSession) =>
     let session: ResolvedWebSession;
     try {
       session = await resolve();
-    } catch {
+    } catch (error) {
+      reportError(error, { surface: "auth", operation: "auth.resolve_web_session" });
       span.setAttribute("error.type", "SessionResolutionError");
       session = { status: "unavailable" };
     }

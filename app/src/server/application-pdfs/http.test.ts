@@ -3,9 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { assert, expect, it, vi } from "vite-plus/test";
+import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 
 import { intakeLimits } from "@merit/applications/domain";
+import { setErrorReporter } from "@merit/telemetry/errors";
 
 import { createApplicationPdfHttp } from "./http.server";
 import { readDemoPdf } from "./samples.server";
@@ -17,6 +18,8 @@ const id = "cd1a7e38-7457-4c84-97d7-a53120949e31";
 const pdf = { id, filename: "Budget.pdf", byteLength: 25 };
 const reference = { objectKey: "files/" + id, byteLength: 25, sha256: "0".repeat(64) };
 const actor = { userId: "manager" };
+
+afterEach(() => setErrorReporter(null));
 
 const transport = (
   kind: "standard" | "demo" | null = "standard",
@@ -148,12 +151,43 @@ it("stops before writing when the workspace has too many unattached files", asyn
   expect(storage.putFile).not.toHaveBeenCalled();
 });
 
-it("removes the reserved row when object storage rejects the write", async () => {
+it("reports a rejected object write and removes the reserved row", async () => {
+  const report = vi.fn();
+  setErrorReporter(report);
   const { repo, storage, send } = transport();
-  storage.putFile.mockRejectedValueOnce(new Error("unavailable"));
-  expect((await send(roundUpload, upload)).status).toBe(503);
+  storage.putFile.mockRejectedValueOnce(new Error("private storage failure"));
+
+  const response = await send(roundUpload, upload);
+
+  expect(response.status).toBe(503);
+  expect(await response.text()).toBe("");
   expect(repo.discard).toHaveBeenCalledWith(actor, { workspaceSlug: workspace, id: pdf.id });
   expect(storage.deleteFile).toHaveBeenCalledWith(reference.objectKey);
+  expect(report).toHaveBeenCalledExactlyOnceWith({
+    surface: "server",
+    operation: "application-pdf.store",
+    errorType: "Error",
+  });
+});
+
+it.each([
+  { failure: "discard", operation: "application-pdf.discard" },
+  { failure: "cleanup", operation: "application-pdf.cleanup" },
+])("reports a failed $failure after a rejected object write", async ({ failure, operation }) => {
+  const report = vi.fn();
+  setErrorReporter(report);
+  const { repo, storage, send } = transport();
+  storage.putFile.mockRejectedValueOnce(new Error("private storage failure"));
+  const cleanup = failure === "discard" ? repo.discard : storage.deleteFile;
+  cleanup.mockRejectedValueOnce(new Error("private rollback failure"));
+
+  expect((await send(roundUpload, upload)).status).toBe(503);
+  expect(cleanup).toHaveBeenCalledOnce();
+  expect(storage.deleteFile).toHaveBeenCalledTimes(failure === "discard" ? 0 : 1);
+  expect(report.mock.calls).toEqual([
+    [{ surface: "server", operation: "application-pdf.store", errorType: "Error" }],
+    [{ surface: "server", operation, errorType: "Error" }],
+  ]);
 });
 
 it("keeps the object when the reserved row is still registered", async () => {
