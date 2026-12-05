@@ -6,7 +6,11 @@ import { assert, expect } from "vite-plus/test";
 import { createFundingApplication, selectApplicationContact } from "@merit/applications/server";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
-import { createGrantmakingService, getFundingRoundOverview } from "@merit/grantmaking/server";
+import {
+  createGrantmakingService,
+  getFundingRoundOverview,
+  readRoundClosure,
+} from "@merit/grantmaking/server";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { createFundingRound } from "@merit/rounds/server";
 
@@ -17,6 +21,7 @@ type Records = { roundId: string; applicationId: string; contactId: string };
 type Query = (
   service: ReturnType<typeof createGrantmakingService>,
   records: Records,
+  db: Database,
 ) => Promise<unknown>;
 
 const placeholders: Records = {
@@ -109,6 +114,12 @@ const queries: [string, Query, unknown][] = [
     notFound,
   ],
   [
+    "round closure",
+    (_service, { roundId }, db) =>
+      readRoundClosure(db, actor, { workspaceSlug, publicId: roundId }),
+    notFound,
+  ],
+  [
     "application history",
     (service, ids) =>
       service.grantmaking.applicationHistory(actor, { ...application(ids), history: "intake" }),
@@ -141,7 +152,9 @@ for (const [name, query] of queries) {
       database: (operation) => operation(guarded),
     });
 
-    await expect(query(service, placeholders)).rejects.toMatchObject({ cause: { code: "25006" } });
+    await expect(query(service, placeholders, guarded)).rejects.toMatchObject({
+      cause: { code: "25006" },
+    });
   });
 }
 
@@ -219,12 +232,12 @@ for (const [name, query, denied] of queries) {
   }) => {
     const records = await createReadableRecords(db);
     const service = createGrantmakingService({ database: (operation) => operation(db) });
-    expect(await query(service, records)).not.toEqual(denied);
+    expect(await query(service, records, db)).not.toEqual(denied);
 
     await database.client.query(
       "UPDATE memberships SET role = 'member' WHERE organization_id = 'alder' AND user_id = 'dana'",
     );
 
-    expect(await query(service, records)).toEqual(denied);
+    expect(await query(service, records, db)).toEqual(denied);
   });
 }
