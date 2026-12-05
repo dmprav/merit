@@ -2,6 +2,7 @@ import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
 import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import { noRawAppRouteLiterals } from "./lint-app-routes.ts";
+import { noHardcodedMembershipRoleCheck } from "./lint-membership-roles.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
 import { noServerModuleLet } from "./lint-server-state.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
@@ -92,6 +93,7 @@ export default definePlugin({
     "no-always-skipped-test": noAlwaysSkippedTest,
     "no-coverage-ignore": noCoverageIgnore,
     "no-fixture-test-modifiers": noFixtureTestModifiers,
+    "no-hardcoded-membership-role-check": noHardcodedMembershipRoleCheck,
     "no-raw-app-route-literals": noRawAppRouteLiterals,
     "no-server-module-let": noServerModuleLet,
     "prefer-shared-fake-timer-wait": preferSharedFakeTimerWait,

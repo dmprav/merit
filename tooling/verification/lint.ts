@@ -108,6 +108,21 @@ export const lint = defineConfig({
         rules: { "merit/no-server-module-let": "error" },
       },
       {
+        files: [
+          "**/capabilities/*/business/src/server/**/*.ts",
+          "**/capabilities/*/ai/src/**/*.ts",
+          "**/app/src/server/**/*.ts",
+          "**/interfaces/mcp/src/**/*.ts",
+        ],
+        excludeFiles: [
+          "**/capabilities/{access,organizations}/**",
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.{ts,server.ts}",
+          "**/{fixture,fixtures,mock,mocks,testing}.{ts,server.ts}",
+          "**/{tests,__tests__,testing,fixtures,__fixtures__,mocks,__mocks__}/**",
+        ],
+        rules: { "merit/no-hardcoded-membership-role-check": "error" },
+      },
+      {
         files: ["**/*.spec.ts"],
         rules: {
           "merit/no-always-skipped-test": "error",
