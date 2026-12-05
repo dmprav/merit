@@ -5,6 +5,8 @@ import { join } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
+import { intakeLimits } from "@merit/applications/domain";
+
 import { inspectSubmittedPdf } from "./validate.server";
 
 it.each([
@@ -48,7 +50,7 @@ const taggedPdf = (elements: number) => {
 
 it("accepts a static tagged PDF whose structure report exceeds 8 MiB", async () => {
   const bytes = taggedPdf(40_000);
-  expect(bytes.length).toBeLessThan(25 * 1024 * 1024);
+  expect(bytes.length).toBeLessThanOrEqual(intakeLimits.pdfBytes);
   expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("valid");
 }, 60_000);
 
