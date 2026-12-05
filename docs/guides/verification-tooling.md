@@ -205,6 +205,11 @@ dependency or unused-code checks.
 Fallow explicitly includes `.agents/hooks/` in discovery, so the hook scripts
 share the file length, complexity, and duplication limits.
 
+`vp run code-health` checks dead code across the repository, including tests and
+stories. A second pass checks production React components for unused props and
+optional props omitted by every known production caller. Only production callers
+count toward prop usage in that pass.
+
 Run `vp run check:duplication` to check production code across the repository,
 including copies in the same file or directory. It reports clone groups of
 12 lines or more and fails when a group remains after exclusions. Generated
@@ -213,14 +218,16 @@ meaning and failure behavior. If both copies belong to separate contracts,
 record the reason beside the group's fingerprint and instance count in
 `duplicates.ignoredClones`. Adding another copy makes the group reportable again.
 
-Run `vp run test:fallow` when changing the configuration or upgrading Fallow. Its
-[regression tests](../../tooling/verification/fallow.test.ts) cover Merit-specific configuration: package cycles with type-only edges, framework
-entry-point discovery, exported interfaces, suppression policy, complexity limits,
-production discovery, duplication, exclusions, and the configured reviewer exception. Generic
-parser, file-cycle, and unused-symbol algorithms are left to upstream tests; the
-actual repository checks still run those rules. They also verify
-that the static suite runs the complexity and duplication commands with the tested flags. Run
-`vp run check:complexity` against the workspace after a policy change and review
+Run `vp run test:fallow` when changing the configuration or upgrading Fallow. The
+[regression tests](../../tooling/verification/fallow.test.ts) cover package cycles
+with type-only edges, framework entry points, exported interfaces, suppression
+policy, production component props, complexity limits, production discovery,
+duplication, exclusions, and the configured reviewer exception. They also verify
+that the static suite uses the tested flags for the production component-prop,
+complexity, and duplication checks. Upstream tests cover generic parser, file-cycle,
+and unused-symbol algorithms that the repository checks run.
+
+Run `vp run check:complexity` against the workspace after a policy change and review
 any exception statuses in `fallow health --complexity --production --format json`.
 
 ## Check lint and coverage enforcement
@@ -318,6 +325,7 @@ Verification Integrity. `vp run test:ci` covers this signal.
 | SHA-256 hashing belongs in `@merit/crypto`                                      | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
 | Production browser media query access belongs in the shared viewport helper     | `vp run architecture` ([global rules](../../tooling/verification/architecture/config.ts))                                                |
 | Dead code, unused exports, package cycles                                       | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
+| Unused React props and optional props omitted by production callers             | `vp run code-health` ([Fallow regression tests](../../tooling/verification/fallow.test.ts))                                              |
 | Function length, parameter count, complexity, unsafe `any`                      | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
 | Production server modules disallow top-level `let`                              | `vp run check:code` ([server state rule](../../tooling/verification/lint-server-state.ts))                                               |
 | Production code duplication                                                     | `vp run check:duplication` ([Fallow config](../../.fallowrc.jsonc))                                                                      |

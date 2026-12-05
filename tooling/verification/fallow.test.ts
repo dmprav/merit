@@ -18,11 +18,14 @@ type FallowReport = {
   health: HealthOutput;
 };
 
+const componentPropRules = ["--absent-component-props", "--unused-component-props"];
+const productionComponentPropArgs = ["--production", ...componentPropRules, "--fail-on-issues"];
 const duplicationArgs = ["--production", "--min-lines", "12", "--fail-on-issues"];
 
 const checkFallow = <Command extends keyof FallowReport = "architecture">(
   files: Record<string, string>,
   command: Command = "architecture" as Command,
+  args: string[] = [],
 ) => {
   const workspaceRoot = mkdtempSync(join(tmpdir(), "merit-fallow-"));
 
@@ -122,6 +125,7 @@ const checkFallow = <Command extends keyof FallowReport = "architecture">(
         command,
         ...(command === "health" ? ["--complexity", "--production"] : []),
         ...(command === "dupes" ? duplicationArgs : []),
+        ...args,
         "--root",
         workspaceRoot,
         "--no-cache",
@@ -396,6 +400,69 @@ test("recognizes Storybook manual mocks without hiding ordinary unused feature f
   expect(report.unused_files.map(({ path }) => path)).toEqual([
     "interfaces/product/src/features/team/unused.ts",
   ]);
+});
+
+test("flags an optional prop supplied only by a story in production mode", () => {
+  const screen = (props: string) => `
+    import { Notice } from "./src/notice";
+    export function Screen() { return <Notice ${props} />; }
+  `;
+  const files = {
+    "package.json": JSON.stringify({ private: true, dependencies: { react: "^19.0.0" } }),
+    "index.tsx": screen('title="Production"'),
+    "src/notice.tsx": `
+      type NoticeProps = { title: string; detail?: string };
+      export function Notice({ title, detail }: NoticeProps) {
+        return <section>{title}{detail}</section>;
+      }
+    `,
+    "src/notice.stories.tsx": `
+      import { Notice } from "./notice";
+      export default { component: Notice };
+      export const Example = () => <Notice title="Story" detail="Show more" />;
+    `,
+  };
+
+  const withStories = checkFallow(files, "dead-code", componentPropRules);
+  expect(withStories.report.total_issues).toBe(0);
+
+  const production = checkFallow(files, "dead-code", productionComponentPropArgs);
+  expect(production.exitCode).toBe(1);
+  expect(production.report.absent_component_props).toEqual([
+    expect.objectContaining({
+      path: "src/notice.tsx",
+      component_name: "Notice",
+      prop_name: "detail",
+    }),
+  ]);
+
+  const withProductionCaller = checkFallow(
+    { ...files, "index.tsx": screen('title="Production" detail="Show more"') },
+    "dead-code",
+    productionComponentPropArgs,
+  );
+  expect(withProductionCaller.exitCode).toBe(0);
+  expect(withProductionCaller.report.total_issues).toBe(0);
+});
+
+test("runs production component-prop checks as part of static code health", async () => {
+  const loaded = await loadConfigFromFile(
+    { command: "serve", mode: "test" },
+    fileURLToPath(new URL("../../vite.config.ts", import.meta.url)),
+  );
+  const tasks = loaded?.config.run?.tasks;
+
+  expect(tasks?.["code-health"]).toMatchObject({
+    command: expect.arrayContaining([
+      "fallow dead-code --no-cache",
+      `fallow dead-code ${productionComponentPropArgs.join(" ")} --no-cache`,
+    ]),
+    cache: { output: [] },
+  });
+  expect(tasks?.["ready:static"]).toHaveProperty(
+    "command",
+    expect.arrayContaining(["vp run code-health"]),
+  );
 });
 
 const branches = (name: string, count: number) =>
