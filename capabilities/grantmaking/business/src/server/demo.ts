@@ -20,8 +20,6 @@ import { insertExampleApplication, deleteDemoFunding } from "./persistence/comma
 
 export const exampleSeedVersion = 3;
 export const fundingExampleAuthor = { id: "merit-example-author", name: exampleRound.manager };
-/** Anonymous visitors work under this fictional name, so their changes stand apart from prepared history. */
-export const demoVisitor = { name: "Demo visitor" };
 const workshopApplication = "A3";
 
 /** Fixture labels stay in the scenario; each workspace gets its own stable record identities. */

@@ -104,3 +104,18 @@ it("prepares one AI review per example application, each consistent with its mat
     expect(encodeMoney(application.managerRecommendation!.allocation)).toEqual(prepared.amount);
   }
 });
+
+it("dates a seeded copy before its seed day with the committee meeting ahead", () => {
+  const authored = getExampleRound();
+  const seeded = getExampleRound(new Date("2026-12-05T08:30:00Z"));
+
+  expect(seeded.snapshotDate).toBe("2026-12-04");
+  expect(seeded.meetingDate).toBe("2026-12-07");
+  expect(seeded.applications.map((application) => application.submission?.submittedOn)).toEqual([
+    "2026-11-24",
+    "2026-11-25",
+    "2026-12-03",
+  ]);
+  expect(encodeMoney(seeded.totals.committed)).toEqual(encodeMoney(authored.totals.committed));
+  expect(seeded.title).toBe(authored.title);
+});

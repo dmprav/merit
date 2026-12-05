@@ -383,49 +383,49 @@ test("prepared history has happened by the seed day and the committee meeting is
   db,
 }) => {
   await users(db);
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-05T08:30:00Z") });
-  try {
-    const seeded = await start(db, "alice");
-    assert(seeded.status === "ready");
-    const ids = await fundingExampleIds(seeded.workspace.id);
-    const round = await getFundingRoundPage(
+  // Expiry is checked against the database clock, so the seed uses the real one.
+  const before = new Date().toISOString().slice(0, 10);
+  const seeded = await start(db, "alice");
+  const after = new Date().toISOString().slice(0, 10);
+  assert(seeded.status === "ready");
+  const ids = await fundingExampleIds(seeded.workspace.id);
+  const round = await getFundingRoundPage(
+    db,
+    { userId: "alice" },
+    { workspaceSlug: seeded.workspace.slug, publicId: ids.roundId, kind: "round" },
+  );
+  assert(round !== null);
+  // The example is written as of the day before seeding.
+  const seedDay = new Date(Date.parse(`${round.round.snapshotDate}T00:00:00Z`) + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  expect([before, after]).toContain(seedDay);
+  expect(round.round.meetingDate! > seedDay).toBe(true);
+
+  for (const publicId of Object.values(ids.applications)) {
+    const page = await getFundingApplicationPage(
       db,
       { userId: "alice" },
-      { workspaceSlug: seeded.workspace.slug, publicId: ids.roundId, kind: "round" },
+      { workspaceSlug: seeded.workspace.slug, publicId },
     );
-    assert.isDefined(round);
-    assert(round !== null);
+    assert(page !== null);
+    const { application, decision, intake, aiReviews: reviews } = page;
+    const prepared = datesIn({ application, decision, history: intake.history, reviews });
 
-    // The authored example is written as of the day before its committee papers go out.
-    expect(round.round.snapshotDate).toBe("2026-12-04");
-    expect(round.round.meetingDate).toBe("2026-12-07");
-
-    for (const publicId of Object.values(ids.applications)) {
-      const page = await getFundingApplicationPage(
-        db,
-        { userId: "alice" },
-        { workspaceSlug: seeded.workspace.slug, publicId },
-      );
-      assert(page !== null);
-      const { application, decision, intake, aiReviews: reviews } = page;
-      const prepared = datesIn({ application, decision, history: intake.history, reviews });
-
-      expect(prepared.length).toBeGreaterThan(0);
-      expect(prepared.filter((date) => date > "2026-12-05")).toEqual([]);
-    }
-
-    const decided = await getFundingApplicationPage(
-      db,
-      { userId: "alice" },
-      { workspaceSlug: seeded.workspace.slug, publicId: ids.applications.A1! },
-    );
-    const decisionDate = decided!.decision.versions[0]!.decision.decisionDate;
-
-    expect(decided!.application.submission!.submittedOn).toBe("2026-11-24");
-    expect(decisionDate).toBe("2026-12-02");
-  } finally {
-    vi.useRealTimers();
+    expect(prepared.length).toBeGreaterThan(0);
+    expect(prepared.filter((date) => date >= seedDay)).toEqual([]);
   }
+
+  const decided = await getFundingApplicationPage(
+    db,
+    { userId: "alice" },
+    { workspaceSlug: seeded.workspace.slug, publicId: ids.applications.A1! },
+  );
+  const decisionDate = decided!.decision.versions[0]!.decision.decisionDate;
+
+  expect(decisionDate >= decided!.application.submission!.submittedOn!).toBe(true);
+  expect(decisionDate < round.round.meetingDate!).toBe(true);
 });
 
 test("a signed-out reset expires without provisioning a guest or setting a cookie", async ({

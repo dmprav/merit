@@ -1,6 +1,5 @@
 import { createGuestSession, renewGuestSession } from "@merit/auth/server";
 import type { DatabaseRunner } from "@merit/db";
-import { demoVisitor } from "@merit/grantmaking/server/demo";
 import { readCookie } from "@merit/http";
 import type { Actor, Identity } from "@merit/identity";
 import { readDemoWorkspace } from "@merit/organizations/server/demo";
@@ -10,6 +9,8 @@ import { reportError } from "@merit/telemetry/errors";
 import { checkDemoEntry, demoDestination, seedDemoWorkspace } from "./demo-workspace.server";
 
 const guestCookieName = "merit-demo-session";
+// Anonymous visitors work under this fictional name, apart from the authors of prepared history.
+const demoVisitorName = "Demo visitor";
 
 export const demoCookie = (request: Request) =>
   readCookie(request.headers.get("cookie"), guestCookieName);
@@ -112,7 +113,7 @@ const provisionDemo = (
       if (current.status === "authenticated") {
         actor = current.actor;
       } else {
-        const session = await createGuestSession(tx, demoVisitor.name);
+        const session = await createGuestSession(tx, demoVisitorName);
         cookie = session;
         actor = { userId: session.userId };
       }

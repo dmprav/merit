@@ -1,23 +1,19 @@
-const dayInMilliseconds = 86_400_000;
-const calendarDate = /^\d{4}-\d{2}-\d{2}$/;
-
-const utcDay = (value: string) => Date.parse(`${value}T00:00:00Z`);
+import { calendarDateSchema, parseCalendarDate } from "@merit/dates";
 
 /**
  * The authored example is written as of its snapshot date. A seeded copy moves that date to the
  * day before seeding, so every prepared date has passed while the committee meeting is still ahead.
  */
 export const exampleDayOffset = (authoredAsOf: string, seededAt: Date) =>
-  Math.round(
-    (utcDay(seededAt.toISOString().slice(0, 10)) - dayInMilliseconds - utcDay(authoredAsOf)) /
-      dayInMilliseconds,
-  );
+  parseCalendarDate(seededAt.toISOString().slice(0, 10))
+    .subtract({ days: 1 })
+    .compare(parseCalendarDate(authoredAsOf));
 
 export const shiftCalendarDate = (value: string, days: number) =>
-  new Date(utcDay(value) + days * dayInMilliseconds).toISOString().slice(0, 10);
+  parseCalendarDate(value).add({ days }).toString();
 
 export const shiftInstant = (value: Date, days: number) =>
-  new Date(value.getTime() + days * dayInMilliseconds);
+  new Date(value.getTime() + days * 86_400_000);
 
 const isPlainObject = (value: object): value is Record<string, unknown> => {
   const prototype: unknown = Object.getPrototypeOf(value);
@@ -31,7 +27,7 @@ const isPlainObject = (value: object): value is Record<string, unknown> => {
 export const shiftCalendarDates = (value: unknown, days: number): unknown => {
   const shift = (item: unknown): unknown => {
     if (typeof item === "string") {
-      return calendarDate.test(item) ? shiftCalendarDate(item, days) : item;
+      return calendarDateSchema.safeParse(item).success ? shiftCalendarDate(item, days) : item;
     }
     if (Array.isArray(item)) {
       return item.map(shift);

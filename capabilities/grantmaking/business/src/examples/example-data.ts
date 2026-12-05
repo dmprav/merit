@@ -323,7 +323,7 @@ export const exampleDecisions: Record<string, Omit<Decision, "recordedAt">> = {
     amount: fromMinorUnits(2400000n),
     conditions: "",
     reason:
-      "The chair approved the full request before the meeting so the hall could hold all 24 dates, and asked for simple reporting on repeat attendance.",
+      "The chair approved the full request before the meeting so Neighbour Table could keep its hall booking, and asked for simple reporting on repeat attendance.",
     decidedBy: "Committee chair, under delegated authority",
     decisionDate: "2027-01-16",
     recorder: { name: "Dana Reed" },
