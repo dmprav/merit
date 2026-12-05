@@ -1,11 +1,11 @@
 import { z } from "zod";
 
-import { assessmentEntrySchema } from "./reviews";
+import { assessmentEntrySchema, assessmentPositionSchema } from "./reviews";
 
+export const reviewerStatusesRequiringIdentity = ["accepted", "submitted"] as const;
 export const reviewerStatuses = [
   "invited",
-  "accepted",
-  "submitted",
+  ...reviewerStatusesRequiringIdentity,
   "conflict",
   "cancelled",
   "declined",
@@ -14,7 +14,7 @@ export const reviewerStatuses = [
 export type ReviewerStatus = (typeof reviewerStatuses)[number];
 
 export const reviewerDraftSchema = z.strictObject({
-  position: z.enum(["Fund", "Fund with a condition", "Defer", "Decline"]).nullable(),
+  position: assessmentPositionSchema.nullable(),
   amount: z.string().max(32).nullable(),
   reasoning: z.string().max(20000),
   observations: z

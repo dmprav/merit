@@ -20,10 +20,11 @@ import {
   optimisticRevision,
   publicId,
   recordedAt,
+  sqlStringList,
 } from "@merit/db/schema";
 import { organizations } from "@merit/organizations/schema";
 
-import { assistantStatuses } from "../../domain/checkpoint";
+import { assistantStatuses, assistantStopStatuses } from "../../domain/checkpoint";
 import {
   actionStatuses,
   type Action,
@@ -78,7 +79,7 @@ export const assistantConversations = pgTable(
     ),
     check(
       "assistant_conversations_stop_check",
-      sql`NOT ${table.stoppedByConsent} OR ${table.status} IN ('stopped','unavailable')`,
+      sql`NOT ${table.stoppedByConsent} OR ${table.status} IN (${sqlStringList(assistantStopStatuses, sql`,`)})`,
     ),
     index("assistant_conversations_owner_idx").on(
       table.organizationId,

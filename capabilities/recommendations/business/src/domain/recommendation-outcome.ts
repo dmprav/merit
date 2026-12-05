@@ -2,7 +2,8 @@ import { z } from "zod";
 
 import { moneySchema, isNegative, isZero } from "@merit/money";
 
-export const recommendationPositions = ["Fund", "Fund with a condition", "Defer"] as const;
+export const fundingRecommendationPositions = ["Fund", "Fund with a condition"] as const;
+export const recommendationPositions = [...fundingRecommendationPositions, "Defer"] as const;
 export const recommendationOutcomeSchema = z
   .strictObject({
     position: z.enum(recommendationPositions),

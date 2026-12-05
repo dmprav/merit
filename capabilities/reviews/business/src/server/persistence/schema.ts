@@ -24,8 +24,15 @@ import {
   positiveCheck,
   provenanceCheck,
   recordedAt,
+  sqlStringList,
 } from "@merit/db/schema";
 import { fundingRounds, criteriaVersions } from "@merit/rounds/schema";
+
+import {
+  assessmentPositions,
+  reviewClosureCauses,
+  zeroAmountAssessmentPositions,
+} from "../../domain/review-state";
 
 export {
   aiReviewRuns,
@@ -113,7 +120,7 @@ export const reviewRequests = pgTable(
     ),
     check(
       "review_requests_closed_cause_check",
-      sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} in ('application_withdrawn', 'round_ended'))`,
+      sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} in (${sqlStringList(reviewClosureCauses)}))`,
     ),
   ],
 );
@@ -210,7 +217,7 @@ export const assessmentVersions = pgTable(
     ),
     check(
       "assessment_versions_position_check",
-      sql`${t.position} is null or ${t.position} in ('Fund', 'Fund with a condition', 'Defer', 'Decline')`,
+      sql`${t.position} is null or ${t.position} in (${sqlStringList(assessmentPositions)})`,
     ),
     check(
       "assessment_versions_amount_check",
@@ -218,7 +225,7 @@ export const assessmentVersions = pgTable(
     ),
     check(
       "assessment_versions_position_amount_check",
-      sql`${t.position} is null or ${t.amountMinorUnits} is null or (${t.position} in ('Decline', 'Defer')) = (${t.amountMinorUnits} = 0)`,
+      sql`${t.position} is null or ${t.amountMinorUnits} is null or (${t.position} in (${sqlStringList(zeroAmountAssessmentPositions)})) = (${t.amountMinorUnits} = 0)`,
     ),
     check(
       "assessment_versions_reasoning_check",

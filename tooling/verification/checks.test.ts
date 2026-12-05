@@ -292,6 +292,38 @@ export const advance = () => {
   );
 }, 65_000);
 
+it("rejects literal string lists in schema CHECK SQL", () => {
+  withSource(
+    "schema.ts",
+    `import { sql } from "drizzle-orm";
+import { check, pgTable, text } from "drizzle-orm/pg-core";
+
+import { enumCheck, sqlStringList } from "@merit/db/schema";
+
+const { role } = pgTable("members", { role: text() });
+const roles = ["member", "reviewer"] as const;
+export const invitation = check("invitation_role", sql\`\${role} IN ('member', 'reviewer')\`);
+export const exclusion = check("excluded_status", sql\`\${role} not in (
+  'accepted', 'submitted'
+)\`);
+export const comparison = check("allowed_role", sql\`\${role} = 'member'\`);
+export const query = sql\`\${role} IN ('member', 'reviewer')\`;
+export const sharedCheck = enumCheck("member_role", role, roles);
+export const combinedCheck = check("team_role", sql\`\${role} IN (\${sqlStringList(roles)})\`);
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      expect(result.status, result.stdout + result.stderr).toBe(1);
+      const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
+      expect(diagnostics.map(({ code }) => code)).toEqual([
+        "merit(no-literal-check-list)",
+        "merit(no-literal-check-list)",
+      ]);
+    },
+    "capabilities/organizations/business/src/server/persistence",
+  );
+}, 30_000);
+
 it.each([
   ["length.test.ts", "interfaces/product/src"],
   ["length.stories.tsx", "interfaces/product/src"],

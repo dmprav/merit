@@ -463,6 +463,107 @@ test("recognizes top-level lower bounds while rejecting OR bypasses and ignoring
   ).toBe(true);
 });
 
+const provenanceClientIdPattern = String.raw`[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]`;
+
+const matchesProvenanceCheck = (
+  interfaceColumn: string,
+  clientIdColumn: string,
+  def: string,
+  userColumn: string | null,
+) => {
+  // Match PostgreSQL's pretty-printed expression in full, including its boolean grouping.
+  const missing = `${interfaceColumn} IS NULL AND ${clientIdColumn} IS NULL`;
+  const withoutClient = `(${interfaceColumn} = ANY (ARRAY['web'::text, 'assistant'::text])) AND ${clientIdColumn} IS NULL`;
+  const withClient = `${interfaceColumn} = 'mcp'::text AND ${clientIdColumn} ~ '${provenanceClientIdPattern}'::text`;
+  const recorded = `${withoutClient} OR ${withClient}`;
+  const attributed = userColumn ? `${userColumn} IS NOT NULL AND (${recorded})` : recorded;
+  return def === `CHECK ((${missing} OR ${attributed}) IS TRUE)`;
+};
+
+test("recognizes provenance CHECKs and rejects weaker null, client ID, and interface rules", () => {
+  const check = String.raw`CHECK ((recorder_provenance_interface IS NULL AND recorder_provenance_client_id IS NULL OR recorder_user_id IS NOT NULL AND ((recorder_provenance_interface = ANY (ARRAY['web'::text, 'assistant'::text])) AND recorder_provenance_client_id IS NULL OR recorder_provenance_interface = 'mcp'::text AND recorder_provenance_client_id ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]'::text)) IS TRUE)`;
+
+  const matches = (def: string) =>
+    matchesProvenanceCheck(
+      "recorder_provenance_interface",
+      "recorder_provenance_client_id",
+      def,
+      "recorder_user_id",
+    );
+
+  expect(matches(check)).toBe(true);
+  for (const drifted of [
+    check.replace(" IS TRUE", ""),
+    check.replace("'assistant'::text", "'desktop'::text"),
+    check.replace(
+      ")) AND recorder_provenance_client_id IS NULL",
+      ")) OR recorder_provenance_client_id IS NULL",
+    ),
+    check.replace(/~ '[^']+'/u, "~ '.'"),
+    check.replace("recorder_user_id IS NOT NULL", "recorder_user_id IS NULL"),
+  ]) {
+    expect(matches(drifted), drifted).toBe(false);
+  }
+});
+
+it("enforces provenance CHECK semantics on every interface and client ID pair", async ({
+  database,
+}) => {
+  const { rows } = await database.client.query<{
+    table_name: string;
+    interface_column: string;
+    client_id_column: string;
+    checks: Array<{ def: string; user_column: string | null }>;
+  }>(`
+    SELECT
+      c.relname AS table_name,
+      quote_ident(i.attname) AS interface_column,
+      quote_ident(client.attname) AS client_id_column,
+      coalesce((
+        SELECT jsonb_agg(jsonb_build_object(
+          'def', pg_get_constraintdef(con.oid, true),
+          'user_column', quote_ident(actor.attname)
+        ) ORDER BY con.conname)
+        FROM pg_constraint con
+        LEFT JOIN pg_attribute actor ON actor.attrelid = c.oid
+          AND actor.attnum = ANY(con.conkey)
+          AND actor.attnum NOT IN (i.attnum, client.attnum)
+        WHERE con.conrelid = c.oid
+          AND con.contype = 'c'
+          AND con.convalidated
+          AND i.attnum = ANY(con.conkey)
+          AND client.attnum = ANY(con.conkey)
+      ), '[]'::jsonb) AS checks
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute i ON i.attrelid = c.oid
+    JOIN pg_attribute client ON client.attrelid = c.oid
+      AND client.attname = regexp_replace(i.attname, '_interface$', '_client_id')
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p')
+      AND i.attnum > 0 AND NOT i.attisdropped
+      AND client.attnum > 0 AND NOT client.attisdropped
+      AND i.attname ~ '_interface$'
+    ORDER BY c.relname, i.attname
+  `);
+
+  expect(rows.length).toBeGreaterThan(0);
+  expect(
+    rows.filter(({ interface_column, client_id_column, checks }) => {
+      // These pairs require attribution even if the CHECK stops referencing the user column.
+      const recorder = /^(recorder|closed_by)_provenance_interface$/u.exec(interface_column)?.[1];
+      return !checks.some(({ def, user_column }) =>
+        matchesProvenanceCheck(
+          interface_column,
+          client_id_column,
+          def,
+          recorder ? `${recorder}_user_id` : user_column,
+        ),
+      );
+    }),
+  ).toEqual([]);
+});
+
 it("enforces bounds on integer version/revision/position columns and keeps audit_events immutable", async ({
   database,
 }) => {
