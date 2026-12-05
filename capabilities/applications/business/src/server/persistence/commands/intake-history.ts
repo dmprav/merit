@@ -1,11 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
-import { recordAuditEvent } from "@merit/audit/server/record";
 import type { Transaction } from "@merit/db";
-import { actorProvenance, type Actor, type Provenance } from "@merit/identity";
 
-import { applicationAuditActions } from "../../../domain/audit-actions";
-import { encodeApplicationHistory, type IntakeSnapshot } from "../history-encoding";
 import { applicationCreationReceipts } from "../schema";
 
 export const intakeCreationReceipt = async (
@@ -24,43 +20,3 @@ export const intakeCreationReceipt = async (
         ),
       )
   )[0];
-
-export const recordApplicationChange = async (
-  tx: Transaction,
-  change: {
-    organizationId: string;
-    publicId: string;
-    roundId: string;
-    revision: number;
-    provenance?: Provenance | null;
-    recordedAt?: Date;
-    actor: Actor;
-    action: keyof typeof applicationAuditActions;
-    reason?: string | null;
-    before?: IntakeSnapshot | null;
-    after?: IntakeSnapshot | null;
-  },
-) => {
-  await recordAuditEvent(tx, {
-    organizationId: change.organizationId,
-    actor: {
-      userId: change.actor.userId,
-      provenance:
-        change.provenance === undefined ? actorProvenance(change.actor) : change.provenance,
-    },
-    action: applicationAuditActions[change.action],
-    recordedAt: change.recordedAt,
-    target: {
-      type: "application",
-      id: change.publicId,
-      revision: change.revision,
-      name: (change.after ?? change.before)?.application.title,
-    },
-    context: { roundId: change.roundId, applicationId: change.publicId },
-    details: {
-      reason: change.reason ?? null,
-      before: change.before ? encodeApplicationHistory(change.before) : null,
-      after: change.after ? encodeApplicationHistory(change.after) : null,
-    },
-  });
-};

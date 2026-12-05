@@ -1,6 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
 
-import { recordAuditEvent } from "@merit/audit/server/record";
 import type { Transaction } from "@merit/db";
 import { actorProvenance, type Actor } from "@merit/identity";
 import type { LockedWorkspace } from "@merit/organizations/locks";
@@ -14,6 +13,7 @@ import {
   criteriaVersions,
   criteriaVersionItems,
 } from "../schema";
+import { recordRoundAuditEvent } from "./audit-events";
 import type { lockPreparationRoundAccess } from "./locks";
 
 type PreparationState = NonNullable<Awaited<ReturnType<typeof lockPreparationRoundAccess>>>;
@@ -140,7 +140,7 @@ const recordRoundChange = async (
     after?: FundingRoundData;
   },
 ) => {
-  await recordAuditEvent(tx, {
+  await recordRoundAuditEvent(tx, {
     organizationId: values.organizationId,
     actor: { userId: values.actorUserId, provenance: values.provenance },
     action: roundAuditActions[values.action],

@@ -68,8 +68,9 @@ construct audit records.
 [Application assembly](../../app/src/server/services.server.ts) creates the shared
 composed grantmaking service. The [Recommendations service factory](../../capabilities/recommendations/business/src/server/service.ts)
 binds database access to `saveFundingRecommendation`, with the actor supplied
-explicitly on each call. Recommendations commands invoke `@merit/audit/server/record`
-with their existing transaction.
+explicitly on each call. Recommendation command persistence uses its
+[typed audit recorder](../../capabilities/recommendations/business/src/server/persistence/commands/audit-events.ts)
+with the existing transaction.
 
 ## Decide and commit in one transaction
 
@@ -91,7 +92,7 @@ owns the transaction and coordinates these steps:
    the recommendation revision and appends its version with the actor and provenance
    in the same transaction. Earlier recommendation versions remain available as
    history; failure to record the new version rolls back the change.
-5. Append the compact shared audit event through `@merit/audit/server/record` in the
+5. Append the compact audit event through the typed recorder in the
    same transaction. The event captures current identity, interface provenance,
    and the saved recommendation revision. Recording failure rolls back both the
    recommendation and its histories.

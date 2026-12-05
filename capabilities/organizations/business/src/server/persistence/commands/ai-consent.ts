@@ -9,7 +9,7 @@ import { AssistantStoreError, hasAssistantConsent, type AssistantOwner } from ".
 import { assistantConsents } from "../assistant-schema";
 import { memberships, organizations } from "../membership-schema";
 import { activeOrganization, membershipScope } from "../scope";
-import { recordOrganizationEvent } from "./events";
+import { recordOrganizationEvent } from "./audit-events";
 
 // Take workspace locks first, as grant commands and team changes do. A callback that may
 // run a grant command takes the exclusive lock up front to avoid lock upgrades.

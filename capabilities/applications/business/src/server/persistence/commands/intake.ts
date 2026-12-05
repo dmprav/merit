@@ -25,7 +25,7 @@ import {
   materialDrafts,
   materialDraftAnswers,
 } from "../schema";
-import { recordApplicationChange } from "./intake-history";
+import { recordApplicationChange } from "./audit-events";
 import type { LockedApplicationCase } from "./locks";
 import { insertMaterialVersionRows } from "./material-versions";
 

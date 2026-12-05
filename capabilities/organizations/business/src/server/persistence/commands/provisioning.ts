@@ -7,7 +7,7 @@ import { type Actor } from "@merit/identity";
 import { organizationAuditActions } from "../../../domain/index";
 import { memberships, organizations } from "../membership-schema";
 import { invitations } from "../schema";
-import { recordOrganizationEvent } from "./events";
+import { recordOrganizationEvent } from "./audit-events";
 
 export const insertOrganization = async (
   tx: Transaction,

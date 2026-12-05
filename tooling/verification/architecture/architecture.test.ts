@@ -1512,27 +1512,42 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     },
   );
 
-  test.each(["applications", "rounds", "reviews", "recommendations", "organizations"])(
-    "%s commands call the shared audit writer directly",
+  test.each(["applications", "rounds", "reviews", "recommendations", "decisions", "organizations"])(
+    "%s records through its command persistence audit recorder",
     async (name) => {
       await check({
         ...auditFiles,
-        [`capabilities/${name}/business/src/server/commands/probe.ts`]:
+        [`capabilities/${name}/business/src/server/persistence/commands/audit-events.ts`]:
           'export { value } from "@merit/audit/server/record";',
       });
     },
   );
 
   test.each([
-    [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/audit/server/record"],
-    [`${grantmakingRoot}/src/server/queries/probe.ts`, "@merit/audit/server/record"],
+    "capabilities/rounds/business/src/server/persistence/commands/preparation.ts",
+    "capabilities/rounds/business/src/server/commands/audit-events.ts",
+    "capabilities/organizations/business/tests/probe.integration.ts",
+    "capabilities/audit/business/tests/probe.integration.ts",
+    `${grantmakingRoot}/src/server/commands/probe.ts`,
+    `${grantmakingRoot}/src/server/queries/probe.ts`,
+    "app/src/server/services.server.ts",
+  ])("restricts the shared audit writer at %s", async (path) => {
+    await check(
+      {
+        ...auditFiles,
+        [path]: 'import { value } from "@merit/audit/server/record"; export const event = value;',
+      },
+      "Import the shared audit writer only from a capability's command persistence audit-events.ts.",
+    );
+  });
+
+  test.each([
     [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/audit/server"],
     [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/audit/server/demo"],
     [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/audit/server/read"],
     [`${grantmakingRoot}/src/server/persistence/queries/probe.ts`, "@merit/audit/server/read"],
     [`${contactsRoot}/src/server/commands/probe.ts`, "@merit/audit/server/read"],
     ["app/src/server/services.server.ts", "@merit/audit/server/read"],
-    ["app/src/server/services.server.ts", "@merit/audit/server/record"],
     ["app/scripts/ordinary-task.ts", "@merit/audit/server/demo"],
     ["capabilities/audit/business/src/server/queries/probe.ts", "@merit/grantmaking/server"],
     [
@@ -1706,7 +1721,9 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       "capabilities/new-capability/business/src/domain/probe.ts":
         'export type { Value } from "@merit/organizations/api";',
       "capabilities/new-capability/business/src/server/commands/probe.ts":
-        'export { value as audit } from "@merit/audit/server/record"; export { value as lock } from "@merit/organizations/locks";',
+        'export { value as lock } from "@merit/organizations/locks";',
+      "capabilities/new-capability/business/src/server/persistence/commands/audit-events.ts":
+        'export { value } from "@merit/audit/server/record";',
       "capabilities/new-capability/business/src/server/queries/probe.ts":
         'export { value } from "@merit/audit/server/read";',
       "capabilities/new-capability/business/src/server/persistence/projections.ts":

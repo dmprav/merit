@@ -3,8 +3,9 @@ import { assert, describe, expect } from "vite-plus/test";
 
 import { removeDemoAudit } from "@merit/audit/server/demo";
 import { readWorkspaceActivity, readAuditHistory } from "@merit/audit/server/read";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { databaseTest } from "@merit/test-support/database";
+
+import { recordAuditEvent } from "../src/server/integrations";
 
 // Events reference existing workspaces and people. Seed them directly so the audit
 // store stays independent of the capabilities that own them.
