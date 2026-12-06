@@ -12,6 +12,7 @@ import {
   ApplicationAccount,
   ApplicationContext,
   ApplicationContextOption,
+  ApplicationNavigationButton,
   ApplicationShell,
   useCloseNavigation,
 } from "./application-shell";
@@ -31,6 +32,7 @@ const shell = (
       <>
         <a href="#main">Funding rounds</a>
         <a href="#main">Contacts</a>
+        <ApplicationNavigationButton icon="search" label="Search" onPress={() => {}} />
       </>
     }
     navigationLabel="Main navigation"
@@ -334,25 +336,91 @@ it("focuses main when widening removes the focused drawer close button", async (
   await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
 });
 
-it("focuses main when widening removes a drawer-owned workspace switcher", async () => {
+it("focuses the matching sidebar button when widening removes the open drawer", async () => {
   const user = userEvent.setup();
-  render(shellAt("/a"));
+  render(shell);
   await user.click(screen.getByRole("button", { name: "Open navigation" }));
-  const drawer = screen.getByRole("dialog", { name: "Main navigation" });
-  await user.click(
-    within(drawer).getByRole("button", { name: "Alder Foundation: Switch workspace" }),
-  );
-  const switcher = screen.getByRole("dialog", { name: "Switch workspace" });
-  const workspace = within(switcher).getByRole("link", { name: "Birch Foundation" });
-  await user.tab();
-  expect(workspace).toHaveFocus();
+  screen.getByRole("button", { name: "Search" }).focus();
 
   changeViewport({ compact: false });
 
-  expect(drawer).not.toBeInTheDocument();
-  expect(switcher).not.toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Search" })).toHaveFocus());
 });
+
+const switcherName = "Alder Foundation: Switch workspace";
+
+it.each([false, true])(
+  "focuses the sidebar trigger when widening removes the drawer switcher (option focused: %s)",
+  async (focusOption) => {
+    const user = userEvent.setup();
+    render(shellAt("/a"));
+    await user.click(screen.getByRole("button", { name: "Open navigation" }));
+    const drawer = screen.getByRole("dialog", { name: "Main navigation" });
+    const trigger = within(drawer).getByRole("button", { name: switcherName });
+    trigger.focus();
+    if (focusOption) {
+      await user.keyboard("{Enter}");
+      await user.tab();
+      expect(screen.getByRole("link", { name: "Birch Foundation" })).toHaveFocus();
+    }
+
+    changeViewport({ compact: false });
+
+    expect(drawer).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Switch workspace" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: switcherName })).toHaveFocus());
+  },
+);
+
+it.each([false, true])(
+  "focuses main when narrowing removes the switcher with the drawer closed (option focused: %s)",
+  async (focusOption) => {
+    changeViewport({ compact: false });
+    const user = userEvent.setup();
+    render(shellAt("/a"));
+    const trigger = screen.getByRole("button", { name: switcherName });
+    trigger.focus();
+    if (focusOption) {
+      await user.keyboard("{Enter}");
+      await user.tab();
+      expect(screen.getByRole("link", { name: "Birch Foundation" })).toHaveFocus();
+    }
+
+    changeViewport({ compact: true });
+
+    expect(screen.queryByRole("dialog", { name: "Switch workspace" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+  },
+);
+
+it.each(["Search", "Open navigation"])(
+  "focuses main when resizing removes %s without a visible counterpart",
+  async (name) => {
+    const isCompact = name === "Open navigation";
+    changeViewport({ compact: isCompact });
+    render(shell);
+    screen.getByRole("button", { name }).focus();
+
+    changeViewport({ compact: !isCompact });
+
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+  },
+);
+
+it.each([false, true])(
+  "keeps focus on the utility when resizing (from compact: %s)",
+  async (compact) => {
+    changeViewport({ compact });
+    render(shell);
+    const utility = screen.getByRole("button", { name: "Demo guide" });
+    utility.focus();
+
+    changeViewport({ compact: !compact });
+
+    expect(utility).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Demo guide" })).toHaveFocus());
+  },
+);
 
 it.each([false, true])(
   "focuses main without opening the drawer when narrowing removes a sidebar link (blur before removal: %s)",
