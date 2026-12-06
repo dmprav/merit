@@ -8,14 +8,14 @@ import {
   type DemoGuideCandidate,
   type DemoGuideCandidates,
   type DemoGuideChapterId,
-  type RoundDestination,
 } from "../api/demo-guide";
-import { currentExampleDecision } from "./example-data";
-import { exampleApplications, type ExampleApplicationLabel } from "./example-labels";
+import { exampleHarbourChoirRequest } from "./applications/example-harbour-choir";
 import {
   exampleWorkshopOriginalRequest,
   exampleWorkshopSaturdays,
-} from "./example-workshop-saturdays";
+} from "./applications/example-workshop-saturdays";
+import { currentExampleDecision } from "./example-data";
+import { exampleApplications, type ExampleApplicationLabel } from "./example-labels";
 
 /** A workspace's stored IDs for the example round and its applications, by example label. */
 export type ExampleRecordIds = { roundId: string; applications: Record<string, string> };
@@ -35,12 +35,6 @@ const applicationReviews =
     return { kind: "application", applicationRef, tab: "reviews" };
   };
 
-const roundApplications = (ids: ExampleRecordIds): RoundDestination => ({
-  kind: "round",
-  roundRef: ids.roundId,
-  section: "applications",
-});
-
 const workspaceActivity = (): ActivityDestination => ({ kind: "activity" });
 
 /** Where each chapter of the guided demo leads, and the example amounts its sentence names. */
@@ -57,8 +51,9 @@ const demoGuideCatalogue: { [K in DemoGuideChapterId]: CatalogueEntry<K> } = {
     facts: {},
   },
   commitWithinBudget: {
-    candidate: roundApplications,
+    candidate: applicationReviews(exampleApplications.harbourChoir),
     facts: {
+      requested: encodeMoney(exampleHarbourChoirRequest),
       committed: encodeMoney(
         commitmentOf(currentExampleDecision(exampleApplications.neighbourTable)),
       ),

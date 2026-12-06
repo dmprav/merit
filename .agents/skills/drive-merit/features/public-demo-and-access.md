@@ -45,7 +45,8 @@ Reference workflow: [Public demo and access](../../../../docs/workflows/public-d
     `Workshop Saturdays · Merit`
   - Active demo indicator & controls: `button[name="Demo guide"]` (enabled once demo workspace
     is hydrated; includes **Reset demo**). Its four chapter links are **What changed**,
-    **A cited AI reading**, **Commit within budget** and **See the trail**, which opens
+    **A cited AI reading**, **Commit within budget** (opens `Harbour Choir`, which has no
+    recommendation, so the budget call is the visitor's) and **See the trail**, which opens
     `/app/demo-<id>/activity`.
   - Prepared trail: Workshop Saturdays' version comparison (Application history) lists the
     two attached PDFs and shows the budget PDF changing; Neighbour Table's decision history

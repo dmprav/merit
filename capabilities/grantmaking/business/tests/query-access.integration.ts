@@ -60,8 +60,8 @@ const guideCandidates = ({ roundId, applicationId }: Records): DemoGuideCandidat
       facts: {},
     },
     commitWithinBudget: {
-      candidate: { kind: "round", roundRef: roundId, section: "applications" },
-      facts: { committed: euros("2400000") },
+      candidate: { kind: "application", applicationRef: applicationId, tab: "reviews" },
+      facts: { requested: euros("3000000"), committed: euros("2400000") },
     },
     seeTheTrail: { candidate: { kind: "activity" }, facts: {} },
   },

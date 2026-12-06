@@ -17,7 +17,6 @@ export const readDemoGuideRecords = async (
   const workspace = authorizedWorkspaces(db, actor, "work_on_grants", input.workspaceSlug);
   const [row] = await db
     .select({
-      roundId: fundingRounds.id,
       meetingDate: fundingRounds.meetingDate,
       applicationIds: sql<
         string[]

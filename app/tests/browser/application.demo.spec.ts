@@ -44,7 +44,7 @@ test("demo exposes the workspace applications overview", async ({ page }) => {
   await navigation.getByRole("link", { name: "Applications", exact: true }).click();
   await expect(page).toHaveURL(`${workspace}/applications`);
   await expect(page.getByRole("heading", { name: "Applications", exact: true })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "3 of 3 applications" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "4 of 4 applications" })).toBeVisible();
   await page.getByRole("link", { name: "Workshop Saturdays", exact: true }).click();
   await page.reload();
   await page
@@ -1251,14 +1251,12 @@ test("demo guidance returns to its named scenario from another application", asy
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
   await guide.getByRole("link", { name: "Commit within budget" }).click();
 
-  await expect(page).toHaveTitle(`${exampleRoundTitle} · Merit`);
-  await expect(page.getByRole("region", { name: "Round summary", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Applications/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(page).toHaveTitle("Harbour Choir · Merit");
+  await expect(
+    page.getByRole("region", { name: "Reviewer assessments", exact: true }),
+  ).toBeVisible();
   await expect(guide).toHaveCount(0);
-  expect(new URL(page.url()).pathname.split("/rounds/")[0]).toBe(workspacePath);
+  expect(new URL(page.url()).pathname.split("/applications/")[0]).toBe(workspacePath);
   expect(documentRequests).toEqual([]);
   await checkPage(page);
 

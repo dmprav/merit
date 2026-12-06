@@ -77,10 +77,16 @@ export const RoundPreview = ({
                   <span className={styles.tableLabel} aria-hidden="true">
                     {t("preview.recommendation")}:
                   </span>
-                  <span>{t(positionKeys[application.recommendation.position])}</span>
+                  <span>
+                    {application.recommendation
+                      ? t(positionKeys[application.recommendation.position])
+                      : t("preview.noRecommendation")}
+                  </span>
                 </td>
                 <td className={styles.amountCell}>
-                  <span>{formatMoney(application.recommendation.allocation, formatLocale)}</span>
+                  {application.recommendation && (
+                    <span>{formatMoney(application.recommendation.allocation, formatLocale)}</span>
+                  )}
                 </td>
               </tr>
             ))}

@@ -13,6 +13,11 @@ import { decodeRound, encodeRound } from "@merit/rounds/domain";
 import { insertPreparedRound, recordPreparedRoundChange } from "@merit/rounds/server/demo";
 
 import { decodeApplication, encodeRoundOverview } from "../domain/encoding";
+import { exampleWorkshopMaterialRecordedAt } from "../examples/applications/example-workshop-saturdays";
+import {
+  exampleWorkshopOriginalMaterial,
+  exampleWorkshopPdfs,
+} from "../examples/applications/example-workshop-versions";
 import { exampleDayOffset, shiftCalendarDate, shiftInstant } from "../examples/dated-example";
 import { demoGuideCandidatesFor } from "../examples/demo-guide";
 import { exampleAiReviewProvider, exampleAiReviews } from "../examples/example-ai-reviews";
@@ -22,15 +27,10 @@ import {
   exampleRoundChanges,
 } from "../examples/example-data";
 import { exampleApplications } from "../examples/example-labels";
-import { exampleWorkshopMaterialRecordedAt } from "../examples/example-workshop-saturdays";
-import {
-  exampleWorkshopOriginalMaterial,
-  exampleWorkshopPdfs,
-} from "../examples/example-workshop-versions";
 import { getExampleRound } from "../examples/get-example-round";
 import { insertExampleApplication, deleteDemoFunding } from "./persistence/commands/demo";
 
-export const exampleSeedVersion = 5;
+export const exampleSeedVersion = 6;
 /** Prepares the round, recommendations and decision, and runs the prepared AI reviews. */
 export const fundingExampleAuthor = { id: "merit-example-author", name: exampleRound.manager };
 /** Entered the applications and their revision; a second fictional program manager. */

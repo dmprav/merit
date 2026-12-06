@@ -44,7 +44,7 @@ export const en = {
       commitWithinBudget: {
         link: "Commit within budget",
         sentence:
-          "Neighbour Table already commits {{committed}}. Try a recommendation and watch the budget preview.",
+          "Harbour Choir asks for {{requested}}, and its reviewers suggest less. Neighbour Table already commits {{committed}}. Try a recommendation and watch the budget preview.",
       },
       seeTheTrail: {
         link: "See the trail",

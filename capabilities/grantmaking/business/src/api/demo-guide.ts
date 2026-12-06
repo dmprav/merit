@@ -16,12 +16,10 @@ export type ApplicationDestination = {
   tab: "reviews";
 };
 
-export type RoundDestination = { kind: "round"; roundRef: string; section: "applications" };
-
 /** The workspace's Activity page. */
 export type ActivityDestination = { kind: "activity" };
 
-export type DemoGuideDestination = ApplicationDestination | RoundDestination | ActivityDestination;
+export type DemoGuideDestination = ApplicationDestination | ActivityDestination;
 
 /** Requires an entry of type `Value` for every chapter, so a new chapter ID fails to typecheck. */
 type EveryChapter<Value, Entries extends Record<DemoGuideChapterId, Value>> = Entries;
@@ -31,7 +29,7 @@ type ChapterDestinations = EveryChapter<
   {
     whatChanged: ApplicationDestination;
     citedAiReading: ApplicationDestination;
-    commitWithinBudget: RoundDestination;
+    commitWithinBudget: ApplicationDestination;
     seeTheTrail: ActivityDestination;
   }
 >;
@@ -42,7 +40,7 @@ type ChapterFacts = EveryChapter<
   {
     whatChanged: { before: MoneyData; after: MoneyData };
     citedAiReading: Record<never, never>;
-    commitWithinBudget: { committed: MoneyData };
+    commitWithinBudget: { requested: MoneyData; committed: MoneyData };
     seeTheTrail: Record<never, never>;
   }
 >;

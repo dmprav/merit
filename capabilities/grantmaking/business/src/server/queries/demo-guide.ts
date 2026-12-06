@@ -18,13 +18,11 @@ const demoGuideInput = z.strictObject({ workspaceSlug: workspaceSlugSchema });
 
 const confirmedGuide = (
   candidates: DemoGuideCandidates,
-  records: { roundId: string | null; meetingDate: string | null; applicationIds: string[] } | null,
+  records: { meetingDate: string | null; applicationIds: string[] } | null,
 ): DemoGuide => {
   // Activity needs no seeded record: it opens for anyone who can read the workspace.
   const exists = (destination: DemoGuideDestination) => {
     switch (destination.kind) {
-      case "round":
-        return records?.roundId === destination.roundRef;
       case "application":
         return records?.applicationIds.includes(destination.applicationRef) ?? false;
       case "activity":

@@ -5,6 +5,10 @@ import { encodeMoney, sum, parseMoney } from "@merit/money";
 import { aiReviewInput, verifyAiReviewOutput } from "@merit/reviews/domain";
 
 import { encodeRoundOverview } from "../domain/encoding";
+import {
+  exampleWorkshopOriginalMaterial,
+  exampleWorkshopPdfs,
+} from "./applications/example-workshop-versions";
 import { exampleAiReviewProvider, exampleAiReviews } from "./example-ai-reviews";
 import { criteria, criteriaVersion1 } from "./example-criteria";
 import {
@@ -14,7 +18,6 @@ import {
   exampleRound,
 } from "./example-data";
 import { exampleApplications } from "./example-labels";
-import { exampleWorkshopOriginalMaterial, exampleWorkshopPdfs } from "./example-workshop-versions";
 import { getExampleRound } from "./get-example-round";
 
 it("keeps each fictional itemized budget equal to the requested amount", () => {
@@ -53,12 +56,12 @@ it("counts conditional allocations in full and separates outdated from missing r
   }).toEqual({
     unknownRequests: 0,
     withdrawnApplications: 0,
-    requested: { minorUnits: "7400000", currency: "EUR" },
+    requested: { minorUnits: "10400000", currency: "EUR" },
     proposed: { minorUnits: "5200000", currency: "EUR" },
     remaining: { minorUnits: "800000", currency: "EUR" },
     committed: { minorUnits: "2400000", currency: "EUR" },
     available: { minorUnits: "3600000", currency: "EUR" },
-    reviews: { assigned: 6, submitted: 5, current: 3, outdated: 2, outstanding: 1, unknown: 0 },
+    reviews: { assigned: 8, submitted: 7, current: 5, outdated: 2, outstanding: 1, unknown: 0 },
   });
   assert.isDefined(round.applications[2]);
   assert.isDefined(round.applications[2].assessments[1]);
@@ -157,8 +160,11 @@ it("prepares one AI review per example application, each consistent with its mat
     const prepared = exampleAiReviews[application.id];
     assert.isDefined(prepared);
     expect(verifyAiReviewOutput(input, prepared)).toMatchObject({ ok: true });
-    expect(prepared.position).toBe(application.managerRecommendation?.position);
-    expect(encodeMoney(application.managerRecommendation!.allocation)).toEqual(prepared.amount);
+    // An application the visitor has yet to recommend on has only the prepared review to match.
+    if (application.managerRecommendation) {
+      expect(prepared.position).toBe(application.managerRecommendation.position);
+      expect(encodeMoney(application.managerRecommendation.allocation)).toEqual(prepared.amount);
+    }
   }
 });
 
@@ -173,6 +179,7 @@ it("dates a seeded copy before its seed day with the committee meeting ahead", (
     "2026-11-24",
     "2026-11-25",
     "2026-12-03",
+    "2026-11-27",
   ]);
   expect(encodeMoney(seeded.totals.committed)).toEqual(encodeMoney(authored.totals.committed));
   expect(seeded.title).toBe(authored.title);
@@ -186,6 +193,7 @@ it("names the funded year in a seeded copy so its projects start after the commi
   expect(seeded.applications.map((application) => application.submission?.projectPeriod)).toEqual([
     "March–August 2028",
     "April–November 2028",
+    "April–September 2028",
     "April–September 2028",
   ]);
 });
@@ -207,6 +215,30 @@ it("starts every authored project in the round's year, no earlier than the proje
     expect(period.endsWith(exampleProjectsStart.slice(0, 4))).toBe(true);
     expect(months.indexOf(period.split("–")[0]!) + 1).toBeGreaterThanOrEqual(startMonth);
   }
+});
+
+it("leaves Harbour Choir for the visitor's budget call, with both reviewers suggesting less", () => {
+  const harbour = getExampleRound().applications.find(
+    (application) => application.id === exampleApplications.harbourChoir,
+  );
+  assert.isDefined(harbour);
+  const suggested = harbour.assessments.map((assessment) => {
+    assert.isNotNull(assessment.submission);
+    assert.isNotNull(assessment.submission.recommendation.allocation);
+    return encodeMoney(assessment.submission.recommendation.allocation);
+  });
+
+  expect(harbour).toMatchObject({ title: "Harbour Choir", managerRecommendation: null });
+  expect(encodeMoney(harbour.requested!)).toEqual({ minorUnits: "3000000", currency: "EUR" });
+  expect(suggested).toEqual([
+    { minorUnits: "1800000", currency: "EUR" },
+    { minorUnits: "1800000", currency: "EUR" },
+  ]);
+  expect(harbour.assessments.map((assessment) => assessment.status)).toEqual([
+    "current",
+    "current",
+  ]);
+  expect(exampleDecisionHistory[exampleApplications.harbourChoir]).toBeUndefined();
 });
 
 it("amends the Neighbour Table decision the day after, passing the decision rules", () => {

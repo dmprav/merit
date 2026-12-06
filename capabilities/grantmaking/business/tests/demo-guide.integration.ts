@@ -4,7 +4,7 @@ import { assert, expect } from "vite-plus/test";
 import { applicationAuditActions } from "@merit/applications/domain";
 import { applicationCases } from "@merit/applications/schema";
 import type { Database } from "@merit/db";
-import { decodeMoney, encodeMoney, formatMoney } from "@merit/money";
+import { compare, decodeMoney, encodeMoney, formatMoney } from "@merit/money";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
 
 import {
@@ -107,20 +107,35 @@ const claims: { [K in DemoGuideChapterId]: (db: Database, chapter: Resolved<K>) 
       );
     },
     commitWithinBudget: async (db, { destination, facts }) => {
-      const round = await getFundingRoundPage(db, actor, {
-        workspaceSlug,
-        publicId: destination.roundRef,
-        kind: "round",
-      });
+      const choir = await applicationPage(db, destination.applicationRef);
       const ids = await fundingExampleIds(organizationId);
       const decided = await applicationPage(
         db,
         ids.applications[exampleApplications.neighbourTable]!,
       );
+      const round = await getFundingRoundPage(db, actor, {
+        workspaceSlug,
+        publicId: ids.roundId,
+        kind: "round",
+      });
 
+      expect(choir.application.title).toBe("Harbour Choir");
+      expect(choir.application.requested && encodeMoney(choir.application.requested)).toEqual(
+        facts.requested,
+      );
+      expect(choir.application.managerRecommendation).toBeNull();
+      expect(choir.decision.versions).toEqual([]);
       expect(decided.application.title).toBe("Neighbour Table");
       expect(decided.decision.versions[0]?.decision.amount).toEqual(facts.committed);
       expect(round && encodeMoney(round.round.totals.committed)).toEqual(facts.committed);
+      const suggested = choir.application.assessments.map(
+        (assessment) => assessment.submission?.recommendation.allocation,
+      );
+      expect(suggested).toHaveLength(2);
+      for (const amount of suggested) {
+        assert(amount);
+        expect(compare(amount, decodeMoney(facts.requested))).toBeLessThan(0);
+      }
     },
     seeTheTrail: async (db) => {
       const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });

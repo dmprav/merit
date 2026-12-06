@@ -5,16 +5,16 @@ import {
   type PdfSample,
 } from "@merit/applications/domain";
 
-import type { encodeRoundOverview } from "../domain/encoding";
-import { applicationRecordSchema } from "../domain/model";
-import { shiftCalendarDate, shiftInstant } from "./dated-example";
-import { exampleApplications } from "./example-labels";
+import type { encodeRoundOverview } from "../../domain/encoding";
+import { applicationRecordSchema } from "../../domain/model";
+import { shiftCalendarDate, shiftInstant } from "../dated-example";
+import { exampleApplications } from "../example-labels";
+import type { getExampleRound } from "../get-example-round";
 import {
   exampleWorkshopMaterialRecordedAt,
   exampleWorkshopOriginalRequest,
   exampleWorkshopPdfSamples,
 } from "./example-workshop-saturdays";
-import type { getExampleRound } from "./get-example-round";
 
 /**
  * The PDFs Tomás Byrne attached to Workshop Saturdays, dated with the material version each came

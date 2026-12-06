@@ -41,8 +41,9 @@ each a link and one sentence:
   the free venue fell through and one review still assesses the first version.
 - **A cited AI reading** opens Ride Together's reviews, where the prepared AI review
   quotes the application and two reviewers disagree.
-- **Commit within budget** opens the round's applications, where an earlier decision
-  already commits part of the budget.
+- **Commit within budget** opens Harbour Choir's reviews, beside the recommendation form.
+  Harbour Choir asks for €30,000 and both reviewers suggest €18,000, while Neighbour Table
+  already commits €24,000; recommending €18,000 shows the budget preview €10,000 over.
 - **See the trail** opens the workspace's Activity page, where every prepared change
   keeps its author and date, and the amended decision keeps its reason.
 
@@ -92,7 +93,8 @@ and draft recovery. Visitors can prepare rounds, add and revise applications, ma
 contacts, attach sample PDFs, withdraw or reinstate an application, record assessments
 received elsewhere, edit recommendations,
 and record or amend a committee decision. Neighbour Table starts with €24,000 committed
-by the committee chair under delegated authority. The round arrives with a history to read
+by the committee chair under delegated authority. Harbour Choir has reviews but no
+recommendation and no decision, so the visitor makes the budget call. The round arrives with a history to read
 before any change: Dana Reed cut its budget from €70,000 to €60,000 with a reason, then
 revised the Community connection criterion, so Sam Morgan's Neighbour Table assessment is
 the one review that rests on the earlier criteria. Neighbour Table's decision was amended

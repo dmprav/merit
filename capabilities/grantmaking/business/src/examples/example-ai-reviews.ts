@@ -1,34 +1,18 @@
-import { aiReviewOutputSchema, type AiReviewOutput } from "@merit/reviews/domain";
+import type { AiReviewOutput } from "@merit/reviews/domain";
 
-import { exampleRound } from "./example-data";
+import {
+  budget,
+  connection,
+  demand,
+  readiness,
+  review,
+} from "./applications/example-ai-review-support";
+import { exampleHarbourChoirAiReview } from "./applications/example-harbour-choir-ai-review";
 import { exampleApplications } from "./example-labels";
 
 /** Prepared AI reviews of the fictional applications. The demo never calls a provider. Every quote
  * is verbatim from the matching example material, which the examples test verifies. */
 export const exampleAiReviewProvider = { provider: "Example", model: "Prepared example" } as const;
-
-// The review schema rejects a missing criterion ID when the module loads.
-const [connection, demand, readiness, budget] = exampleRound.criteria.map(({ id }) => id);
-
-const fieldSources = new Set(["title", "applicant", "requested", "projectPeriod", "submittedOn"]);
-
-type PreparedCitation = { source: string; part?: "question" | "response" | null };
-
-type PreparedReview = {
-  criteria: { claims: { citations: PreparedCitation[] }[] }[];
-};
-
-/** Prepared reviews quote an answer's response, and a field citation quotes that field. */
-const review = <T extends PreparedReview>(value: T): AiReviewOutput => {
-  for (const section of value.criteria) {
-    for (const claim of section.claims) {
-      for (const citation of claim.citations) {
-        citation.part = fieldSources.has(citation.source) ? null : "response";
-      }
-    }
-  }
-  return aiReviewOutputSchema.parse(value);
-};
 
 export const exampleAiReviews: Record<string, AiReviewOutput> = {
   [exampleApplications.neighbourTable]: review({
@@ -322,4 +306,5 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
     position: "Defer",
     amount: { minorUnits: "0", currency: "EUR" },
   }),
+  [exampleApplications.harbourChoir]: exampleHarbourChoirAiReview,
 };
