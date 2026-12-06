@@ -147,7 +147,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
         if (!(await catalog.retryDelivery(action.delivery))) {
           return conflict();
         }
-        if (status === "stopped" || action.resendOnly) {
+        if (status === "completed" || status === "stopped" || action.resendOnly) {
           // Record the send's outcome independently of any later turn.
           leaveUnconfirmed(action, { id: crypto.randomUUID() });
           return change(state, status);

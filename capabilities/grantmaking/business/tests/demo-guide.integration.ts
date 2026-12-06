@@ -13,6 +13,7 @@ import {
   type DemoGuideChapter,
   type DemoGuideChapterId,
 } from "../src/api/demo-guide";
+import { exampleNeighbourTableAmendment, exampleRoundChanges } from "../src/examples/example-data";
 import { exampleApplications } from "../src/examples/example-labels";
 import { getExampleRound } from "../src/examples/get-example-round";
 import {
@@ -21,7 +22,13 @@ import {
   fundingExampleIds,
   seedFundingExample,
 } from "../src/server/demo";
-import { getFundingApplicationPage, getFundingRoundPage, readDemoGuide } from "../src/server/index";
+import {
+  getFundingApplicationPage,
+  getFundingRoundPage,
+  listWorkspaceActivity,
+  readDemoGuide,
+  roundBudgetHistory,
+} from "../src/server/index";
 
 const organizationId = "alder";
 const seededAt = new Date();
@@ -114,6 +121,35 @@ const claims: { [K in DemoGuideChapterId]: (db: Database, chapter: Resolved<K>) 
       expect(decided.application.title).toBe("Neighbour Table");
       expect(decided.decision.versions[0]?.decision.amount).toEqual(facts.committed);
       expect(round && encodeMoney(round.round.totals.committed)).toEqual(facts.committed);
+    },
+    seeTheTrail: async (db) => {
+      const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+      assert(activity.status === "ok");
+
+      const by = (action: string) => activity.entries.filter((entry) => entry.action === action);
+
+      const credited = (action: string) => by(action).map((entry) => entry.actor);
+
+      expect(credited("round.budget_changed")).toEqual(["Dana Reed"]);
+      expect(credited("round.criteria_changed")).toEqual(["Dana Reed"]);
+      expect(credited(applicationAuditActions.revision)).toEqual(["Tomás Byrne"]);
+      expect(credited("decision.amended")).toEqual(["Dana Reed"]);
+      expect(by("decision.amended")[0]?.reason).toBe(
+        exampleNeighbourTableAmendment.changeExplanation,
+      );
+      // The budget cut keeps its reason and both amounts in the round's own history.
+      const ids = await fundingExampleIds(organizationId);
+      const budget = await roundBudgetHistory(db, actor, { workspaceSlug, roundId: ids.roundId });
+      assert(budget.status === "ok");
+      expect(budget.entries).toMatchObject([
+        {
+          actor: "Dana Reed",
+          reason: exampleRoundChanges.budget.reason,
+          before: encodeMoney(exampleRoundChanges.budget.before),
+          after: encodeMoney(getExampleRound(seededAt).budget),
+        },
+      ]);
+      expect(new Set(activity.entries.map((entry) => entry.actor)).size).toBeGreaterThanOrEqual(2);
     },
   };
 

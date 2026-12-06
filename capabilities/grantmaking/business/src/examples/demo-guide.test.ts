@@ -30,6 +30,7 @@ it("names each chapter's record by its example label, in display order", () => {
         candidate: { kind: "round", roundRef: "round-id", section: "applications" },
         facts: { committed: { minorUnits: "2400000", currency: "EUR" } },
       },
+      seeTheTrail: { candidate: { kind: "activity" }, facts: {} },
     },
   });
 });

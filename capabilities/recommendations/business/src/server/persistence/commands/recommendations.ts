@@ -16,6 +16,7 @@ import {
 import type { Recommendation } from "../../../domain/recommendation";
 import { readCurrentRecommendationsMap, readRoundAllocations } from "../projections";
 import { recommendationVersions } from "../schema";
+import { recordRecommendationVersionEvent } from "./audit-events";
 
 export const readRecommendationState = async (
   db: Transaction,
@@ -97,21 +98,41 @@ export const writeRecommendation = async (
   return true;
 };
 
+/**
+ * Inserts a trusted, authored recommendation and the audit event a saved one writes, dated when
+ * it was recorded and credited to the example author.
+ */
 export const insertDemoRecommendation = async (
   db: Transaction,
   value: {
+    organizationId: string;
     caseId: string;
-    applicationVersion: number | null | undefined;
     content: unknown;
-    actorUserId?: string;
+    actorUserId: string;
+    recordedAt: Date;
   },
 ) => {
   const parsed = recommendationDataSchema.parse(value.content);
+  const applicationVersion = parsed.recorded?.applicationVersion ?? null;
   await db.insert(recommendationVersions).values({
     caseId: value.caseId,
     revision: 1,
     ...recommendationColumns(parsed),
-    applicationVersion: value.applicationVersion ?? parsed.recorded?.applicationVersion ?? null,
+    applicationVersion,
     actorUserId: value.actorUserId,
+  });
+  const funding = await readCaseFundingContext(db, value.organizationId, value.caseId);
+  if (!funding) {
+    throw new Error("Prepared recommendation case not found.");
+  }
+  await recordRecommendationVersionEvent(db, {
+    organizationId: value.organizationId,
+    actor: { userId: value.actorUserId, provenance: null },
+    applicationId: value.caseId,
+    title: funding.title,
+    roundId: funding.roundId,
+    revision: 1,
+    applicationVersion,
+    recordedAt: value.recordedAt,
   });
 };

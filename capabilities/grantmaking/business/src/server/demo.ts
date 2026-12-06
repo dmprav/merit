@@ -13,17 +13,24 @@ import { decodeRound, encodeRound } from "@merit/rounds/domain";
 import { insertPreparedRound, recordPreparedRoundChange } from "@merit/rounds/server/demo";
 
 import { decodeApplication, encodeRoundOverview } from "../domain/encoding";
-import { applicationRecordSchema } from "../domain/model";
 import { exampleDayOffset, shiftCalendarDate, shiftInstant } from "../examples/dated-example";
 import { demoGuideCandidatesFor } from "../examples/demo-guide";
 import { exampleAiReviewProvider, exampleAiReviews } from "../examples/example-ai-reviews";
-import { exampleDecisions, exampleRound, exampleRoundChanges } from "../examples/example-data";
+import {
+  exampleDecisionHistory,
+  exampleRound,
+  exampleRoundChanges,
+} from "../examples/example-data";
 import { exampleApplications } from "../examples/example-labels";
-import { exampleWorkshopOriginalRequest } from "../examples/example-workshop-saturdays";
+import { exampleWorkshopMaterialRecordedAt } from "../examples/example-workshop-saturdays";
+import {
+  exampleWorkshopOriginalMaterial,
+  exampleWorkshopPdfs,
+} from "../examples/example-workshop-versions";
 import { getExampleRound } from "../examples/get-example-round";
 import { insertExampleApplication, deleteDemoFunding } from "./persistence/commands/demo";
 
-export const exampleSeedVersion = 4;
+export const exampleSeedVersion = 5;
 /** Prepares the round, recommendations and decision, and runs the prepared AI reviews. */
 export const fundingExampleAuthor = { id: "merit-example-author", name: exampleRound.manager };
 /** Entered the applications and their revision; a second fictional program manager. */
@@ -133,17 +140,35 @@ const seededContent = (
   };
 };
 
+/** The afternoon a prepared decision version was recorded, on its decision date. */
+const decisionRecordedAt = (decision: { decisionDate: string }, days: number) =>
+  shiftInstant(new Date(`${decision.decisionDate}T16:00:00Z`), days);
+
 /** A prepared decision dated with the rest of the example and recorded that afternoon. */
 const datedDecision = (applicationId: string, days: number) => {
-  const decision = exampleDecisions[applicationId];
+  const [decision] = exampleDecisionHistory[applicationId] ?? [];
   return (
     decision &&
     encodeDecision({
       ...decision,
       decisionDate: shiftCalendarDate(decision.decisionDate, days),
-      recordedAt: shiftInstant(new Date(`${decision.decisionDate}T16:00:00Z`), days).toISOString(),
+      recordedAt: decisionRecordedAt(decision, days).toISOString(),
     })
   );
+};
+
+/** The amendment to a prepared decision, dated and recorded the same way. */
+const datedDecisionAmendment = (applicationId: string, days: number) => {
+  const amendment = exampleDecisionHistory[applicationId]?.[1];
+  if (!amendment) {
+    return undefined;
+  }
+  const { recorder, ...content } = amendment;
+  return {
+    content: { ...content, decisionDate: shiftCalendarDate(content.decisionDate, days) },
+    recorderName: recorder.name,
+    recordedAt: decisionRecordedAt(amendment, days),
+  };
 };
 
 const seedExampleApplication = async (
@@ -171,17 +196,24 @@ const seedExampleApplication = async (
     contactIds,
     days,
   } = options;
-  const content = seededContent(application, ids, contactIds);
-  const earlierMaterial =
-    application.id === workshopApplication
-      ? originalWorkshopMaterial(example, content, days)
-      : undefined;
+  const pdfs =
+    application.id === workshopApplication ? exampleWorkshopPdfs(days, randomUUID) : undefined;
+  const seeded = seededContent(application, ids, contactIds);
+  const content =
+    pdfs && seeded.submission
+      ? { ...seeded, submission: { ...seeded.submission, pdfs: pdfs.revised } }
+      : seeded;
+  const earlierMaterial = pdfs
+    ? exampleWorkshopOriginalMaterial(example, content, pdfs.original, days)
+    : undefined;
   const saved = await insertExampleApplication(db, {
     organizationId,
     roundId,
     position,
     snapshot: content,
     decision: datedDecision(application.id, days),
+    decisionAmendment: datedDecisionAmendment(application.id, days),
+    pdfs: pdfs?.files.map((file) => ({ ...file, uploaderId: authors.intakeByUserId })),
     revision: earlierMaterial ? 1 : 0,
     recordedByUserId: authors.intakeByUserId,
     preparedByUserId: authors.preparedByUserId,
@@ -190,7 +222,7 @@ const seedExampleApplication = async (
           {
             content: encodeApplicationMaterial(earlierMaterial),
             reason: "The original request used a free venue.",
-            recordedAt: shiftInstant(new Date("2027-01-08T12:00:00Z"), days),
+            recordedAt: shiftInstant(new Date(exampleWorkshopMaterialRecordedAt.original), days),
           },
         ]
       : [],
@@ -205,24 +237,44 @@ const seedExampleApplication = async (
     authorUserId: authors.preparedByUserId,
   });
   if (earlierMaterial) {
-    await recordApplicationChange(db, {
+    await recordWorkshopRevision(db, {
       organizationId,
-      publicId: saved.id,
-      revision: 1,
-      actor: { userId: authors.intakeByUserId },
-      provenance: null,
       roundId,
-      action: "revision",
-      recordedAt: shiftInstant(new Date("2027-01-17T12:00:00Z"), days),
-      reason: "The applicant lost the free venue and submitted a revised request.",
-      before: { application: earlierMaterial, workingRevision: null },
-      after: {
-        application: decodeApplication(content),
-        workingRevision: null,
-      },
+      publicId: saved.id,
+      recordedByUserId: authors.intakeByUserId,
+      before: earlierMaterial,
+      after: decodeApplication(content),
+      days,
     });
   }
 };
+
+/** Tomás Byrne's revision of Workshop Saturdays, as the audit event a saved revision writes. */
+const recordWorkshopRevision = (
+  db: Transaction,
+  options: {
+    organizationId: string;
+    roundId: string;
+    publicId: string;
+    recordedByUserId: string;
+    before: ReturnType<typeof exampleWorkshopOriginalMaterial>;
+    after: ReturnType<typeof decodeApplication>;
+    days: number;
+  },
+) =>
+  recordApplicationChange(db, {
+    organizationId: options.organizationId,
+    publicId: options.publicId,
+    revision: 1,
+    actor: { userId: options.recordedByUserId },
+    provenance: null,
+    roundId: options.roundId,
+    action: "revision",
+    recordedAt: shiftInstant(new Date(exampleWorkshopMaterialRecordedAt.revised), options.days),
+    reason: "The applicant lost the free venue and submitted a revised request.",
+    before: { application: options.before, workingRevision: null },
+    after: { application: options.after, workingRevision: null },
+  });
 
 /**
  * Dana Reed cut the budget before any submission, then revised the criteria after the first
@@ -330,61 +382,6 @@ export const seedFundingExample = async (
       days,
     });
   }
-};
-
-const originalWorkshopMaterial = (
-  example: ReturnType<typeof getExampleRound>,
-  content: ReturnType<typeof encodeRoundOverview>["applications"][number],
-  days: number,
-) => {
-  const source = example.applications.find((item) => item.id === workshopApplication);
-  if (!source?.submission) {
-    throw new Error("Missing Workshop Saturdays example submission.");
-  }
-  return applicationRecordSchema.parse({
-    ...source,
-    id: content.id,
-    version: 1,
-    requested: exampleWorkshopOriginalRequest,
-    contactId: content.contactId,
-    reviews: {
-      ...content.reviews,
-      requests: content.reviews.requests.filter((request) => request.applicationVersion === 1),
-    },
-    summary: "12 group repair workshops, with 27 expressions of interest and a free venue.",
-    submission: {
-      ...source.submission,
-      version: 1,
-      submittedOn: shiftCalendarDate("2027-01-08", days),
-      answers: source.submission.answers.map((answer) =>
-        answer.question === "Revised venue and funding request"
-          ? {
-              ...answer,
-              question: "Venue and funding request",
-              response:
-                "A free venue is available for our 12 workshops. We request €18,000 for facilitators, coordination, materials and participant support.",
-            }
-          : answer.question === "Submitted budget breakdown (EUR)"
-            ? {
-                ...answer,
-                response: answer.response
-                  .split("\n")
-                  .filter((line) => !line.startsWith("Replacement venue"))
-                  .join("\n"),
-              }
-            : answer,
-      ),
-    },
-    evidence: [
-      {
-        version: 1,
-        passage:
-          "We request €18,000 for 12 workshops. A free venue is available and 27 people have expressed interest.",
-      },
-    ],
-    managerRecommendation: null,
-    attention: [],
-  });
 };
 
 /** Called only while the organizations module holds an expired-demo lock. */

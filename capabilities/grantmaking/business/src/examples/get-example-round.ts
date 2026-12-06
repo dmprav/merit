@@ -12,7 +12,8 @@ import {
   shiftYears,
 } from "./dated-example";
 import {
-  exampleDecisions,
+  currentExampleDecision,
+  exampleDecisionHistory,
   exampleMeetingDate,
   exampleProjectsStart,
   exampleRound,
@@ -35,7 +36,9 @@ const seededExampleRound = (seededAt: Date) => {
 
 /** The authored example, or with `seededAt` its copy dated relative to that moment. */
 export const getExampleRound = (seededAt?: Date) => {
-  const committed = sum(Object.values(exampleDecisions).map((decision) => commitmentOf(decision)));
+  const committed = sum(
+    Object.keys(exampleDecisionHistory).map((id) => commitmentOf(currentExampleDecision(id))),
+  );
   const authored = fundingRoundOverviewSchema.parse(
     seededAt ? seededExampleRound(seededAt) : exampleRound,
   );

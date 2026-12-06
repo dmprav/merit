@@ -63,14 +63,14 @@ before checking a message. The resulting message must contain 1 to 16,000 charac
   hourly by default. A replacement worker can resume a step after its lease
   expires. The worker checks permissions and consent during model requests
   and aborts the request when either is lost.
-- Closing a tab detaches its reader. Stop ends further assistant work, while an
-  invitation already handed to delivery can still send. A stopped conversation
-  can report the outcome or retry an eligible failed delivery without starting a
-  new model turn. Retrying another eligible failed write requires fresh approval
-  and returns the conversation to Stopped after recording the outcome. A retry
-  of an email Stop left unconfirmed still only resends the
-  email after a later turn completes. Resending an expired or revoked invitation
-  remains unavailable.
+- Closing a tab detaches its reader. Stop ends further assistant work. An
+  invitation already handed to delivery can still send, and the conversation
+  records the outcome. In a completed or stopped conversation, **Retry** resends
+  an eligible failed email from the latest or any earlier turn and records its
+  outcome without starting a model turn. A running turn or one awaiting approval
+  blocks retry. Retrying another eligible failed write from Stopped requires
+  fresh approval and returns the conversation to Stopped after recording the
+  outcome. Resending an expired or revoked invitation remains unavailable.
   The [email guide](emails.md#ownership-and-delivery) explains delivery states.
 - Withdrawing workspace consent stops running turns and cancels outstanding
   reviews. Restoring consent allows a committed delivery to settle and leaves

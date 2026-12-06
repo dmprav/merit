@@ -133,9 +133,16 @@ const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
   check: { pretty: true, run: (command, deps) => runDispatchCheck(command, deps) },
   "auto-merge": {
     pretty: true,
-    run: ({ apply }, { client, now }) => {
+    run: ({ apply, prNumber, mergeOnly }, { client, now }) => {
       const desk = updateDesk(client, { apply: false, nowMs: now() });
-      return { notes: applyAutoMerge(client, { apply, blockedBy: autoMergeBlockedBy(desk) }) };
+      return {
+        notes: applyAutoMerge(client, {
+          apply,
+          blockedBy: autoMergeBlockedBy(desk),
+          mergeOnly,
+          ...(prNumber === undefined ? {} : { prNumber }),
+        }),
+      };
     },
   },
   "open-pr": {

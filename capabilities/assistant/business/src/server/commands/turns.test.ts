@@ -875,10 +875,10 @@ it("retries a delivery Stop left unconfirmed after the new turn completes withou
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
-it("rejects a delivery retry that Reviews refused to reset and leaves the conversation as it was", async () => {
+const completedWithFailedInvitation = async () => {
   const ctx = await fixture();
   const delivery = { kind: "invitation", assignmentId: "A", messageId: "only" } as const;
-  ctx.model.mockResolvedValueOnce(calls("invite", "only")).mockResolvedValue(answer("Done."));
+  ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockResolvedValue({ ...ok, kind: "delivering", delivery });
   ctx.catalog.deliver.mockResolvedValue("failed");
   await ctx.run();
@@ -891,12 +891,49 @@ it("rejects a delivery retry that Reviews refused to reset and leaves the conver
   const action = before?.groups[0]?.actions[0];
   assert.isDefined(action);
   expect(action).toMatchObject({ status: "failed", canRetry: true });
+  return { ctx, before, delivery, target: { previewId: group.id, actionId: action.id } };
+};
+
+it.each(["latest", "earlier"])(
+  "retries a failed email from the %s completed turn without calling the model",
+  async (turn) => {
+    const { ctx, delivery, target } = await completedWithFailedInvitation();
+    if (turn === "earlier") {
+      ctx.model.mockResolvedValueOnce(answer("Nothing else is due."));
+      await ctx.turns.start(...address, { message: "Anything else?" });
+      await ctx.run();
+    }
+    const before = await ctx.open();
+    expect(before?.status).toBe("completed");
+    const modelCalls = ctx.model.mock.calls.length;
+    ctx.model.mockResolvedValueOnce(calls("invite", "someone else"));
+    ctx.catalog.deliver.mockResolvedValue("sent");
+
+    const retried = await ctx.turns.retry(...address, target);
+    await ctx.run();
+
+    expect(ctx.model).toHaveBeenCalledTimes(modelCalls);
+    expect(retried).toMatchObject({ status: "completed", pendingDelivery: true });
+    expect(ctx.catalog.retryDelivery).toHaveBeenCalledExactlyOnceWith(delivery);
+    expect(ctx.catalog.deliver.mock.calls).toEqual([[delivery], [delivery]]);
+    expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+    const chat = await ctx.open();
+    expect(chat).toMatchObject({
+      status: "completed",
+      messages: before?.messages,
+      groups: [{ actions: [{ status: "succeeded", result: { delivery: "sent" } }] }],
+    });
+    expect(chat?.progress.at(-1)).toMatchObject({ name: "invite", status: "succeeded" });
+    expect(chat).not.toHaveProperty("pendingDelivery");
+  },
+);
+
+it("rejects a delivery retry that Reviews refused to reset and leaves the conversation as it was", async () => {
+  const { ctx, before, delivery, target } = await completedWithFailedInvitation();
   const modelCalls = ctx.model.mock.calls.length;
 
   ctx.catalog.retryDelivery.mockResolvedValue(false);
-  await expect(
-    ctx.turns.retry(...address, { previewId: group.id, actionId: action.id }),
-  ).rejects.toBeInstanceOf(AssistantTurnConflict);
+  await expect(ctx.turns.retry(...address, target)).rejects.toBeInstanceOf(AssistantTurnConflict);
 
   expect(ctx.catalog.retryDelivery).toHaveBeenCalledExactlyOnceWith(delivery);
   expect(await ctx.open()).toEqual(before);

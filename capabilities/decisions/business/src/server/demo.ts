@@ -1,1 +1,1 @@
-export { insertDemoDecision } from "./persistence/commands/decisions";
+export { insertDemoDecision, amendPreparedDecision } from "./persistence/commands/decisions";

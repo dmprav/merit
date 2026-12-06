@@ -1,0 +1,69 @@
+name: Merit Tier 1 Auto-Merge
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number
+        type: number
+        required: true
+      apply:
+        description: Squash-merge the selected PR if eligible
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: merit-auto-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.MERIT_MERGE_SCHEDULE_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    environment: merit-auto-merge
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Merit workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Create a token for the current repository
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MERIT_MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERIT_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: ${{ (github.event_name == 'schedule' || inputs.apply) && 'write' || 'read' }}
+          permission-pull-requests: read
+          permission-issues: read
+          permission-checks: read
+          permission-statuses: read
+
+      - name: Check eligible pull requests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          MERIT_MERGE_PR: ${{ inputs.pull_request }}
+          MERIT_MERGE_TRIGGER: ${{ github.event_name }}
+          MERIT_MERGE_APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          args=(auto-merge --merge-only)
+          if [[ "$MERIT_MERGE_TRIGGER" == workflow_dispatch ]]; then args+=(--pr "$MERIT_MERGE_PR"); fi
+          if [[ "$MERIT_MERGE_APPLY" == true ]]; then args+=(--apply); fi
+          report="$RUNNER_TEMP/merit-auto-merge.json"
+          vpx tooling/agents/queue.ts "${args[@]}" | tee "$report"
+          if [[ "$MERIT_MERGE_TRIGGER" == workflow_dispatch && "$MERIT_MERGE_APPLY" == true ]]; then
+            jq -e --arg prefix "auto-merge merged #$MERIT_MERGE_PR at " '.notes | any(startswith($prefix))' "$report" >/dev/null
+          else
+            jq -e 'all(.notes[]; test("^auto-merge #[0-9]+ failed:") | not)' "$report" >/dev/null
+          fi

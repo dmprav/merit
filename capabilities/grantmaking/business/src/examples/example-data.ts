@@ -336,11 +336,14 @@ export const exampleRoundChanges = {
 /** The month the earliest example project starts, after the committee meets. */
 export const exampleProjectsStart = "2027-03-01";
 
+/** An amendment to an example decision: a later version of it, recorded by the same recorder. */
+type ExampleDecisionAmendment = Omit<Decision, "recordedAt" | "applicationVersion">;
+
 /**
  * The chair funded Neighbour Table in full from ready material under delegated authority, which
  * commits €24,000 of the €60,000 budget.
  */
-export const exampleNeighbourTableDecision: Omit<Decision, "recordedAt"> = {
+const exampleNeighbourTableDecision: Omit<Decision, "recordedAt"> = {
   outcome: "Fund",
   amount: fromMinorUnits(2400000n),
   conditions: "",
@@ -353,10 +356,42 @@ export const exampleNeighbourTableDecision: Omit<Decision, "recordedAt"> = {
 };
 
 /**
- * Decisions recorded before the committee meets, by application. A seeded copy moves the decision
- * date with the rest of the example and records it that afternoon, so the seeded decision is one
- * the form accepts.
+ * The chair added a condition to Neighbour Table's funding the next day. The amount is unchanged,
+ * so the round still commits €24,000. A seeded copy replays it as an amendment, recorded that
+ * afternoon by Dana Reed.
  */
-export const exampleDecisions: Record<string, Omit<Decision, "recordedAt">> = {
-  [exampleApplications.neighbourTable]: exampleNeighbourTableDecision,
+export const exampleNeighbourTableAmendment: ExampleDecisionAmendment = {
+  outcome: "Fund with conditions",
+  amount: exampleNeighbourTableDecision.amount,
+  reason: exampleNeighbourTableDecision.reason,
+  decidedBy: exampleNeighbourTableDecision.decidedBy,
+  recorder: exampleNeighbourTableDecision.recorder,
+  conditions: "Confirm the venue's food hygiene rating before the first session.",
+  decisionDate: "2027-01-17",
+  changeExplanation:
+    "The chair added a condition after the hall's food hygiene inspection was rescheduled.",
+};
+
+/**
+ * Decisions recorded before the committee meets, by application: the original decision, then its
+ * amendments in the order they were made. A seeded copy moves the decision dates with the rest of
+ * the example and records each that afternoon, so the seeded decisions are ones the form accepts.
+ */
+export const exampleDecisionHistory: Record<
+  string,
+  readonly [Omit<Decision, "recordedAt">, ...ExampleDecisionAmendment[]]
+> = {
+  [exampleApplications.neighbourTable]: [
+    exampleNeighbourTableDecision,
+    exampleNeighbourTableAmendment,
+  ],
+};
+
+/** The decision in force for an application: the last version in its history. */
+export const currentExampleDecision = (applicationId: string) => {
+  const current = exampleDecisionHistory[applicationId]?.at(-1);
+  if (!current) {
+    throw new Error(`The example has no decision for application ${applicationId}`);
+  }
+  return current;
 };

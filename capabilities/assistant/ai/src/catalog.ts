@@ -38,9 +38,6 @@ type Policies = { [Name in WorkspaceToolName]: AssistantPolicy<Name> };
 
 const policies: Policies = assistantPolicy;
 
-// Only static provider descriptions and schemas are cached across conversations.
-let providerTools: ListedTool[] | undefined;
-
 export const createAssistantCatalog = (
   actor: Actor,
   workspaceSlug: string,
@@ -48,6 +45,7 @@ export const createAssistantCatalog = (
 ) => {
   const ctx = { actor, workspaceSlug, ops };
   let bound: Map<string, Registration> | undefined;
+  let providerTools: ListedTool[] | undefined;
 
   const registrations = () => {
     if (!bound) {

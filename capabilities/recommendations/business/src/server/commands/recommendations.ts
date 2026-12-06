@@ -13,10 +13,9 @@ import {
   saveRecommendationRequestSchema,
   type SaveRecommendationRequest,
 } from "../../api/commands";
-import { recommendationAuditActions } from "../../domain/audit-actions";
 import { decodeRecommendation } from "../../domain/encoding";
 import { prepareRecommendation } from "../../domain/recommendation";
-import { recordRecommendationAuditEvent } from "../persistence/commands/audit-events";
+import { recordRecommendationVersionEvent } from "../persistence/commands/audit-events";
 import {
   readRecommendationState,
   writeRecommendation,
@@ -145,22 +144,18 @@ const recordRecommendationEvent = async (
     >["application"]["managerRecommendation"];
   },
 ) => {
-  await recordRecommendationAuditEvent(tx, {
+  await recordRecommendationVersionEvent(tx, {
     organizationId: identity.organizationId,
     actor: {
       userId: identity.actor.userId,
       name: identity.actor.name,
       provenance: actorProvenance(actor),
     },
-    action: recommendationAuditActions.recorded,
-    target: {
-      type: "recommendation",
-      id: request.publicId,
-      revision: row.recommendationVersion + 1,
-      name: row.title,
-    },
-    context: { roundId: row.roundId, applicationId: request.publicId },
-    details: { applicationVersion: next?.recorded?.applicationVersion ?? null },
+    applicationId: request.publicId,
+    title: row.title,
+    roundId: row.roundId,
+    revision: row.recommendationVersion + 1,
+    applicationVersion: next?.recorded?.applicationVersion ?? null,
   });
 };
 

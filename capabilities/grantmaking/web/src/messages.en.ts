@@ -46,6 +46,11 @@ export const en = {
         sentence:
           "Neighbour Table already commits {{committed}}. Try a recommendation and watch the budget preview.",
       },
+      seeTheTrail: {
+        link: "See the trail",
+        sentence:
+          "Every prepared change keeps its author and date: the budget cut, the revised criteria and the amended Neighbour Table decision with its reason.",
+      },
     },
   },
   demo: {
