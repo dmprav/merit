@@ -7,7 +7,7 @@ import { Icon } from "@merit/ui/icon";
 import { PageHeader } from "@merit/ui/page-header";
 
 import { contactSearchMaxLength, type Contact, type ContactsData } from "../contracts";
-import { useContactWork, workTrigger } from "../controllers/contact-work";
+import { useContactWork } from "../controllers/contact-work";
 import { ContactEditDialog, ContactWorkFeedback } from "./contact-work";
 import { ContactsTable } from "./contacts-table";
 import type { RenderApplicationLink, RenderContactLink } from "./links";
@@ -62,7 +62,7 @@ export const ContactsDirectory = ({
       <PageHeader
         title={t("contacts")}
         actions={
-          <Button id={addId} {...workTrigger} variant="secondary" onPress={() => work.edit("new")}>
+          <Button id={addId} variant="secondary" onPress={() => work.edit("new")}>
             <Icon name="add" />
             {t(work.draftStore.has(workspaceSlug) ? "resumeNew" : "addContact")}
           </Button>

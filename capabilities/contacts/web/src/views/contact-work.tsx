@@ -10,7 +10,7 @@ import { Notice } from "@merit/ui/notice";
 import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
 import type { Contact, ContactsData } from "../contracts";
-import { workTrigger, type useContactWork } from "../controllers/contact-work";
+import type { useContactWork } from "../controllers/contact-work";
 import { ContactEditor } from "./contact-editor";
 import styles from "./contacts.module.css";
 import type { RenderApplicationLink } from "./links";
@@ -50,7 +50,6 @@ export const ContactActions = ({
         trigger={
           <Button
             id={buttonId}
-            {...workTrigger}
             variant="quiet"
             iconOnly
             data-draft={hasDraft || undefined}

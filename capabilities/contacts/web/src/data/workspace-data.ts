@@ -19,7 +19,7 @@ const useContactsCommands = (
 
   return {
     refreshCurrent: async () => {
-      await client.invalidateQueries({ queryKey: currentKey }, { throwOnError: true });
+      await client.invalidateQueries({ queryKey: currentKey, exact: true }, { throwOnError: true });
     },
     refresh: async () => {
       await client.invalidateQueries(
@@ -30,8 +30,9 @@ const useContactsCommands = (
     save: async (input) => {
       const result = await mutation.mutateAsync(input);
       if (result.status === "ok") {
-        // A directory that was never read has nothing to patch; the patch then does nothing.
-        await client.cancelQueries({ queryKey: directoryKey });
+        // A directory that was never read has nothing to patch; the patch then does nothing. `exact`
+        // leaves the applications lists under the same key prefix to finish loading.
+        await client.cancelQueries({ queryKey: directoryKey, exact: true });
         client.setQueryData(directoryKey, (old) =>
           old?.status === "ok"
             ? {

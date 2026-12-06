@@ -8,30 +8,29 @@ import { useContactDrafts } from "./drafts";
 /** The element focus returns to; null names no specific contact: a new contact, or one no longer listed. */
 type FocusTarget = (contactId: string | null) => HTMLElement | null;
 
-/** Marks the controls that open contact work, so focus resting on one of them is still ours to move. */
-export const workTrigger = { "data-contact-work-trigger": "" } as const;
-
-const workSurfaces =
-  '[data-contact-work-trigger], [role="menu"], [role="dialog"], [role="alertdialog"]';
-
 /**
  * Focus is ours to restore when it rests on the page body, on a control that was disabled while
- * saving or left the page (a browser keeps reporting those until its next frame), or on the
- * work's own trigger, menu or dialog as they close. Anywhere else a person moved it, and it stays.
+ * saving or left the page (a browser can keep reporting those until its next frame), inside a menu
+ * or dialog that is closing, or on the control the work started from, where a closing menu or
+ * dialog hands it back. Anywhere else a person moved it, and it stays.
  */
-const focusIsLost = () => {
+const focusIsLost = (origin: HTMLElement | null) => {
   const active = document.activeElement;
   return (
     !active ||
     active === document.body ||
     !active.isConnected ||
     active.matches(":disabled") ||
-    active.closest(workSurfaces) !== null
+    active.closest("[data-exiting]") !== null ||
+    active === origin
   );
 };
 
+/** Where the work started (`from`) and where focus goes once it ends (`to`). */
+type FocusRequest = { from: string | null; to: string | null };
+
 const useFocusRestore = ({ blocked, target }: { blocked: boolean; target: FocusTarget }) => {
-  const [request, setRequest] = useState<{ contactId: string | null } | null>(null);
+  const [request, setRequest] = useState<FocusRequest | null>(null);
   const resolve = useEffectEvent(target);
 
   useEffect(() => {
@@ -42,15 +41,16 @@ const useFocusRestore = ({ blocked, target }: { blocked: boolean; target: FocusT
     const frame = requestAnimationFrame(() => {
       setRequest(null);
       // Focus a person moved elsewhere while a slow save ran stays where they put it.
-      if (focusIsLost()) {
-        resolve(request.contactId)?.focus();
+      if (focusIsLost(resolve(request.from))) {
+        resolve(request.to)?.focus();
       }
     });
 
     return () => cancelAnimationFrame(frame);
   }, [blocked, request]);
 
-  return (contactId?: string) => setRequest({ contactId: contactId ?? null });
+  return (from: string | undefined, to: string | undefined) =>
+    setRequest({ from: from ?? null, to: to ?? null });
 };
 
 /** What saving or archiving a contact reported, and the refresh that follows it. */
@@ -154,15 +154,15 @@ export const useContactWork = ({
     onEditorPending: setEditorPending,
     closeEditor: () => {
       setEditing(null);
-      restoreFocus(editedId);
+      restoreFocus(editedId, editedId);
     },
     saved: () => {
       setEditing(null);
-      void contactSaved().then(() => restoreFocus(editedId));
+      void contactSaved().then(() => restoreFocus(editedId, editedId));
     },
     archive: (contact: Contact) =>
       void changeArchived(contact).then((changed) =>
-        restoreFocus(changed ? undefined : contact.id),
+        restoreFocus(contact.id, changed ? undefined : contact.id),
       ),
     hasDraft: (contact: Contact) => draftStore.has(workspaceSlug, contact.id),
   };

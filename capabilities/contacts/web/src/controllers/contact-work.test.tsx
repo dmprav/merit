@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import type { Contact, ContactsData } from "../contracts";
-import { useContactWork, workTrigger } from "./contact-work";
+import { useContactWork } from "./contact-work";
 import { ContactDraftProvider } from "./drafts";
 
 const sam: Contact = {
@@ -61,6 +61,14 @@ const setup = (data: Partial<ContactsData> = {}) => {
     },
   );
   return { ...hook, target, focusTarget, data: full };
+};
+
+/** Like `setup`, with the contact's own control and a second one standing in for Add contact. */
+const setupWithOther = () => {
+  const other = addButton("Add contact");
+  const hook = setup();
+  hook.focusTarget.mockImplementation((contactId) => (contactId ? hook.target : other));
+  return { ...hook, other };
 };
 
 it("returns focus to the edited contact's target when the editor closes with focus on the page body", async () => {
@@ -132,7 +140,7 @@ it("waits for a refresh in flight before taking focus back", async () => {
 });
 
 it("leaves focus where a person moved it instead of taking it back", async () => {
-  const { result, target, focusTarget } = setup();
+  const { result, target } = setup();
   const elsewhere = addButton("Elsewhere");
   elsewhere.focus();
   act(() => result.current.edit(sam));
@@ -141,7 +149,6 @@ it("leaves focus where a person moved it instead of taking it back", async () =>
 
   expect(elsewhere).toHaveFocus();
   expect(target).not.toHaveFocus();
-  expect(focusTarget).not.toHaveBeenCalled();
 });
 
 it("takes focus back from a control that was disabled while saving", async () => {
@@ -157,14 +164,61 @@ it("takes focus back from a control that was disabled while saving", async () =>
   expect(focusTarget).toHaveBeenCalledWith("sam");
 });
 
-it("takes focus back from the work's own trigger, which a closing menu leaves it on", async () => {
-  const { result, target, focusTarget } = setup();
-  const trigger = addButton("Trigger");
-  trigger.toggleAttribute(Object.keys(workTrigger)[0]!, true);
-  trigger.focus();
+it("takes focus back from the control the work started from, where a closing menu leaves it", async () => {
+  const { result, target, other, focusTarget } = setupWithOther();
+  target.focus();
+
+  await act(async () => result.current.archive(sam));
+
+  await waitFor(() => expect(other).toHaveFocus());
+  expect(focusTarget).toHaveBeenCalledWith("sam");
+  expect(focusTarget).toHaveBeenLastCalledWith(null);
+});
+
+it("leaves focus on another contact control a person moved to during the work", async () => {
+  const { result, target, other } = setupWithOther();
+  act(() => result.current.edit(sam));
+  other.focus();
+  act(() => result.current.closeEditor());
+  await settle();
+
+  expect(other).toHaveFocus();
+  expect(target).not.toHaveFocus();
+});
+
+/** A surface on the page that is not this work's: a filter popover, another menu, a sheet or a toast. */
+const surface = (attributes: Record<string, string>) => {
+  const element = document.createElement("div");
+  Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
+  const input = document.createElement("input");
+  element.append(input);
+  document.body.append(element);
+  return { element, input };
+};
+
+it.each([{ role: "dialog" }, { role: "menu" }, { role: "alertdialog" }])(
+  "leaves focus inside an unrelated open $role",
+  async (attributes) => {
+    const { result, target } = setup();
+    const { element, input } = surface(attributes);
+    input.focus();
+    act(() => result.current.edit(sam));
+    act(() => result.current.closeEditor());
+    await settle();
+
+    expect(input).toHaveFocus();
+    expect(target).not.toHaveFocus();
+    element.remove();
+  },
+);
+
+it("takes focus back from a menu or dialog that is closing", async () => {
+  const { result, target } = setup();
+  const { element, input } = surface({ role: "menu", "data-exiting": "" });
+  input.focus();
   act(() => result.current.edit(sam));
   act(() => result.current.closeEditor());
 
   await waitFor(() => expect(target).toHaveFocus());
-  expect(focusTarget).toHaveBeenCalledWith("sam");
+  element.remove();
 });

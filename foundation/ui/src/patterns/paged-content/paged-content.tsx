@@ -79,7 +79,7 @@ export const CollectionRecovery = ({
       );
     }
     return dismissed && onRetry ? (
-      <Button variant="quiet" onPress={() => void onRetry()}>
+      <Button variant="quiet" alignment="start" onPress={() => void onRetry()}>
         {retryLabel}
       </Button>
     ) : null;

@@ -282,7 +282,7 @@ it.each([
   },
 );
 
-it("clears a committed contact draft, restores focus, and retries a failed refresh without saving again", async () => {
+it("clears a committed contact draft, leaves focus on the row, and retries a failed refresh without saving again", async () => {
   const contact = { ...sam(), revision: 2 };
   const saved = { ...contact, organizationId: "alder", name: "Sam Taylor", revision: 3 };
   const response = { status: "ok" as const, workspaceName: "Alder", contacts: [contact] };
@@ -600,7 +600,7 @@ it("opens the editor with the page's own values when a cached directory is older
   client.clear();
 });
 
-it("returns focus to the actions when the editor closes and resumes the saved draft", async () => {
+it("leaves focus on the actions when the editor closes and resumes the saved draft", async () => {
   showContactPage();
   const user = userEvent.setup();
   await openActions(user, "Sam Morgan");
