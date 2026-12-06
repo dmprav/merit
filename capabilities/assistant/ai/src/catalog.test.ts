@@ -726,6 +726,7 @@ it("returns the new revision for a separate approval before archiving a changed 
     status: "ok",
     contact: {
       id: contactId,
+      publicId: "k7m2p9x4n6rt",
       organizationId: workspace.id,
       name: contact.name,
       email: contact.email,

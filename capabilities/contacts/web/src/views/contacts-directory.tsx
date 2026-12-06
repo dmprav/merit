@@ -10,18 +10,28 @@ import { Notice } from "@merit/ui/notice";
 import { PageHeader } from "@merit/ui/page-header";
 import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
-import type { Contact, ContactsData } from "../contracts";
+import { contactSearchMaxLength, type Contact, type ContactsData } from "../contracts";
 import { useContactsDirectory } from "../controllers/directory";
 import { useContactDrafts } from "../controllers/drafts";
 import { ContactEditor } from "./contact-editor";
-import { type RenderApplicationLink, ContactsTable } from "./contacts-table";
+import {
+  type RenderApplicationLink,
+  type RenderContactLink,
+  ContactsTable,
+} from "./contacts-table";
 import styles from "./contacts.module.css";
 
 type ContactsDirectoryProps = {
   renderApplicationLink: RenderApplicationLink;
+  renderContactLink: RenderContactLink;
   data: ContactsData;
   workspaceSlug: string;
   contacts: Contact[];
+  /** The interface keeps the (already trimmed) search and the archived filter, so a return restores them. */
+  search: string;
+  archived: boolean;
+  onSearchChange: (search: string) => void;
+  onArchivedChange: (archived: boolean) => void;
 };
 
 const useContactsFocusRestore = ({
@@ -68,13 +78,14 @@ export const ContactsDirectory = ({
   workspaceSlug,
   contacts,
   renderApplicationLink,
+  renderContactLink,
+  ...filters
 }: ContactsDirectoryProps) => {
+  const { search, archived } = filters;
   const { t } = useTranslation("contacts");
   const directoryId = useId();
   const draftStore = useContactDrafts();
   const [pending, setPending] = useState(false);
-  const [search, setSearch] = useState("");
-  const [archived, setArchived] = useState(false);
   const [editing, setEditing] = useState<Contact | "new" | null>(null);
   const work = useContactsDirectory(workspaceSlug, data);
   const { pending: saving, changeArchived, contactSaved } = work;
@@ -89,7 +100,7 @@ export const ContactsDirectory = ({
     restoreFocus(contactId);
   };
 
-  const query = search.trim().toLocaleLowerCase();
+  const query = search.toLocaleLowerCase();
   const shown = contacts.filter(
     (contact) =>
       contact.archived === archived &&
@@ -109,18 +120,13 @@ export const ContactsDirectory = ({
           </Button>
         }
       />
-      <DirectoryFilters
-        count={shown.length}
-        search={search}
-        setSearch={setSearch}
-        archived={archived}
-        setArchived={setArchived}
-      />
+      <DirectoryFilters count={shown.length} {...filters} />
       <DirectoryFeedback work={work} renderApplicationLink={renderApplicationLink} />
       <ContactsTable
         rows={shown.map((contact) => ({
           contact,
           renderApplicationLink,
+          renderContactLink,
           directoryId,
           saving,
           hasDraft: draftStore.has(workspaceSlug, contact.id),
@@ -220,17 +226,29 @@ const DirectoryFeedback = ({
 const DirectoryFilters = ({
   count,
   search,
-  setSearch,
+  onSearchChange,
   archived,
-  setArchived,
-}: {
+  onArchivedChange: setArchived,
+}: Pick<ContactsDirectoryProps, "search" | "archived" | "onSearchChange" | "onArchivedChange"> & {
   count: number;
-  search: string;
-  setSearch: (value: string) => void;
-  archived: boolean;
-  setArchived: (value: boolean) => void;
 }) => {
   const { t } = useTranslation("contacts");
+  // The box shows what was typed, spaces included. A search that arrives from elsewhere (a link,
+  // chip removal, Reset, Back) replaces it; the echo of our own trimmed text does not.
+  const [typed, setTyped] = useState(search);
+  const [seen, setSeen] = useState(search);
+  if (seen !== search) {
+    setSeen(search);
+    if (typed.trim() !== search) {
+      setTyped(search);
+    }
+  }
+
+  const changeSearch = (next: string) => {
+    setTyped(next);
+    onSearchChange(next.trim());
+  };
+
   return (
     <CollectionToolbar
       filterLabel={t("filter")}
@@ -240,8 +258,9 @@ const DirectoryFilters = ({
         label: t("search"),
         clearLabel: t("clearSearch"),
         placeholder: t("searchPlaceholder"),
-        value: search,
-        onChange: setSearch,
+        maxLength: contactSearchMaxLength,
+        value: typed,
+        onChange: changeSearch,
       }}
       chips={
         archived
@@ -260,7 +279,7 @@ const DirectoryFilters = ({
         isDisabled: !archived && !search,
         onReset: () => {
           setArchived(false);
-          setSearch("");
+          changeSearch("");
         },
       }}
       filters={

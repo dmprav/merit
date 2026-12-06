@@ -12,6 +12,7 @@ import {
   changeWorkspaceContact,
   createContactService,
   getContactDetails,
+  getContactProfile,
   listWorkspaceContacts,
 } from "../src/server/index";
 
@@ -24,6 +25,10 @@ const queries: [string, (service: ContactService) => Promise<unknown>][] = [
   ["contact directory", (service) => service.listContacts(actor, { workspaceSlug })],
   ["contact summaries", (service) => service.listContactSummaries(actor, { workspaceSlug })],
   ["contact details", (service) => service.getContact(actor, { workspaceSlug, contactId })],
+  [
+    "contact profile",
+    (service) => service.getContactProfile(actor, { workspaceSlug, publicId: "k7m2p9x4n6rt" }),
+  ],
 ];
 
 for (const [name, query] of queries) {
@@ -72,6 +77,9 @@ it("contact queries see caller-owned changes without committing them", async ({ 
         status: "ok",
         contact: { name: "Uncommitted contact" },
       });
+      expect(
+        await getContactProfile(tx, actor, { workspaceSlug, publicId: created.contact.publicId }),
+      ).toMatchObject({ status: "ok", contact: { id, name: "Uncommitted contact" } });
       const directory = await listWorkspaceContacts(tx, actor, { workspaceSlug }, grantWork);
       assert(directory.status === "ok");
       expect(directory.contacts.find((contact) => contact.id === id)).toMatchObject({

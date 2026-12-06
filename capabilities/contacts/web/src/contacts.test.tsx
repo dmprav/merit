@@ -8,18 +8,20 @@ import { createQueryClient } from "@merit/query";
 import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
-import { ContactPicker, ContactsDirectory } from "./contacts";
+import { ContactPicker, ContactsDirectory as ConnectedDirectory } from "./contacts";
 import type { ContactsSource } from "./contracts";
 import { contactsOptions } from "./data/queries";
 import { ContactDrafts } from "./drafts";
 import { ContactsMessagesProvider } from "./messages";
 import { ContactsProvider } from "./provider";
+import { useDirectoryFilters } from "./testing/directory-filters";
 
 const read = vi.fn<ContactsSource["read"]>();
 const save = vi.fn<ContactsSource["save"]>();
 const source: ContactsSource = {
   scope: (workspaceSlug) => ["grant-work", workspaceSlug],
   read,
+  readContact: vi.fn(),
   save,
 };
 
@@ -29,6 +31,21 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+const ContactsDirectory = (
+  props: Pick<
+    ComponentProps<typeof ConnectedDirectory>,
+    "workspaceSlug" | "contacts" | "renderApplicationLink"
+  >,
+) => (
+  <ConnectedDirectory
+    {...props}
+    {...useDirectoryFilters()}
+    renderContactLink={(contact, children) => (
+      <a href={`/contacts/${contact.publicId}`}>{children}</a>
+    )}
+  />
+);
 
 const renderApplicationLink: ComponentProps<typeof ContactsDirectory>["renderApplicationLink"] = (
   item,
@@ -52,6 +69,7 @@ const show = (ui: ReactNode, client = createQueryClient()) => {
 
 const sam = (archived = false) => ({
   id: "sam",
+  publicId: "k7m2p9x4n6rt",
   name: "Sam Morgan",
   email: "sam@example.test",
   affiliation: "",
@@ -298,6 +316,7 @@ it("keeps the parent picker protected while creating a contact and releases it o
     status: "ok",
     contact: {
       id: "leah",
+      publicId: "m7m2p9x4n6rt",
       organizationId: "alder",
       name: "Leah Martin",
       email: "leah@example.test",

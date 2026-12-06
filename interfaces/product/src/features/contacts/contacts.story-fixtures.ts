@@ -6,6 +6,7 @@ import type { PageSource } from "@merit/query/contracts";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 
 import {
+  readContact,
   readContacts,
   saveContact,
   readContactApplications,
@@ -27,6 +28,45 @@ export const contactApplicationsSource = (
     };
   },
 });
+
+export const leah = {
+  id: "60000000-0000-4000-8000-000000000001",
+  publicId: "c4n7q2w9x5bd",
+  name: "Leah Martin",
+  email: "leah@example.test",
+  affiliation: "Neighbourhood Kitchen",
+  archived: false,
+  revision: 0,
+  applicationTitles: ["Neighbour Table"],
+  applicationsSource: contactApplicationsSource("leah", [
+    {
+      publicId: "k7m2p9x4n6rt",
+      title: "Neighbour Table",
+      roundTitle: "Community grants 2026",
+      relationships: ["applicant_contact"],
+    },
+  ]),
+} satisfies Contact;
+
+export const longContact = {
+  id: "60000000-0000-4000-8000-000000000002",
+  publicId: "d5p8r3x6y2ce",
+  name: "Alexandria Montgomery-Worthington",
+  email: "alexandria@example.test",
+  affiliation: "Community partnerships",
+  archived: false,
+  revision: 0,
+} satisfies Contact;
+
+export const emailOnlyContact = {
+  id: "60000000-0000-4000-8000-000000000003",
+  publicId: "e6q9s4y7z3df",
+  name: "",
+  email: "office@example.test",
+  affiliation: "",
+  archived: false,
+  revision: 0,
+} satisfies Contact;
 
 /** In-memory transport outcomes shared by the directory, editor, and picker examples. */
 export const configureContacts = (initial: Contact[]) => {
@@ -64,6 +104,23 @@ export const configureContacts = (initial: Contact[]) => {
     workspaceName: "Alder Foundation",
     contacts,
   }));
+  mocked(readContact).mockImplementation(async ({ data }) => {
+    const contact = contacts.find((item) => item.publicId === data.publicId);
+    return contact
+      ? {
+          status: "ok",
+          contact: {
+            id: contact.id,
+            publicId: contact.publicId,
+            name: contact.name,
+            email: contact.email,
+            affiliation: contact.affiliation,
+            archived: contact.archived,
+            revision: contact.revision,
+          },
+        }
+      : { status: "not_found" };
+  });
   mocked(saveContact).mockImplementation(async ({ data }) => {
     const current = contacts.find((contact) => contact.id === data.contactId);
     if (data.action === "update" && !current) {
@@ -86,6 +143,8 @@ export const configureContacts = (initial: Contact[]) => {
       ...("details" in data ? data.details : {}),
       organizationId: "preview-organization",
       id: data.contactId,
+      // The database assigns a new contact's public ID; previews number theirs in order.
+      publicId: current?.publicId ?? `n${String(contacts.length).padStart(11, "0")}`,
       revision: current ? current.revision + 1 : 0,
     };
     if (data.action === "archive" || data.action === "restore") {

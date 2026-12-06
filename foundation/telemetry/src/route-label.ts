@@ -33,6 +33,7 @@ const pageRoutes = [
   "/app/:workspace/applications",
   "/app/:workspace/applications/:application",
   "/app/:workspace/contacts",
+  "/app/:workspace/contacts/:contact",
   "/app/:workspace/rounds",
   "/app/:workspace/rounds/:round",
   "/app/:workspace/settings",

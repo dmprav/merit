@@ -15,6 +15,12 @@ assessments. Each related application shows its funding round and the contact's
 relationships to it; one application can have several relationships. Managers can
 open those applications from the directory, within their existing grant-work access.
 
+Each contact's name in the directory opens the contact's own page, which shows its
+current name, email, affiliation, and whether it is archived. The page address
+identifies the contact without its name. **Contacts** in the page's breadcrumb, or
+going back, returns to the directory with the same search, status filter, and
+scroll position.
+
 A contact needs a name or an email and may record an affiliation; a reviewer's
 name is required when attributing an assessment. Names and email addresses do not
 establish that two records describe the same person. Contacts with the same name

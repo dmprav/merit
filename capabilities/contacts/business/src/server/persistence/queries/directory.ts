@@ -13,6 +13,7 @@ export const readContacts = (db: Database, userId: string, workspaceSlug: string
       organizationId: workspace.id,
       contact: {
         id: contacts.id,
+        publicId: contacts.publicId,
         name: contacts.name,
         email: contacts.email,
         affiliation: contacts.affiliation,

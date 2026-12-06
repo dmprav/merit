@@ -65,7 +65,7 @@ const config: StorybookConfig = {
           "Team",
           ["Design guidance", "Manage team"],
           "Contacts",
-          ["Directory", "Edit contact", "Contact picker"],
+          ["Directory", "Contact page", "Edit contact", "Contact picker"],
           "Workspace",
           [
             "Entry and recovery",

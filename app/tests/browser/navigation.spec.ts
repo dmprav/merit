@@ -253,6 +253,50 @@ test(
   },
 );
 
+test("workspace contacts return to the filtered directory and its scroll position", async ({
+  page,
+  workspaceDatabase,
+}) => {
+  const [organization] = (
+    await workspaceDatabase.query<{ id: string }>(
+      "SELECT id FROM organizations WHERE slug = 'alder'",
+    )
+  ).rows;
+  for (let index = 1; index <= 40; index += 1) {
+    await workspaceDatabase.query(
+      "INSERT INTO contacts (id, organization_id, name, email, affiliation) VALUES ($1,$2,$3,$4,'')",
+      [
+        randomUUID(),
+        organization!.id,
+        `Scroll Contact ${String(index).padStart(2, "0")}`,
+        `scroll-${index}@example.test`,
+      ],
+    );
+  }
+  await page.goto("/app/alder/contacts?q=scroll");
+  await expect(page.getByRole("main")).toBeFocused();
+  const last = page.getByRole("link", { name: "Scroll Contact 40", exact: true });
+  await last.scrollIntoViewIfNeeded();
+  const position = await scrollPosition(page, mainRegion);
+  expect(position).toBeGreaterThan(0);
+  const listUrl = page.url();
+
+  await last.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Scroll Contact 40" })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Contacts", exact: true })
+    .click();
+  await expect(page).toHaveURL(listUrl);
+  await expect.poll(() => scrollPosition(page, mainRegion)).toBe(position);
+
+  await page.getByRole("link", { name: "Scroll Contact 40", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Scroll Contact 40" })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(listUrl);
+  await expect.poll(() => scrollPosition(page, mainRegion)).toBe(position);
+});
+
 test(
   "workspace and administration share accessible desktop and compact navigation",
   { tag: "@cross-browser" },

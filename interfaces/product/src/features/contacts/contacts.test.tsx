@@ -1,37 +1,39 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { ContactDrafts } from "@merit/contacts-web/drafts";
+import { useDirectoryFilters } from "@merit/contacts-web/testing";
 import { createQueryClient } from "@merit/query";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 
 import { renderWithRouter } from "../../../tests/render-with-router";
-import { WebMessagesProvider } from "../../app/messages";
 import { applicationOptions, roundsOptions } from "../grantmaking/data/queries";
 import { teamOptions } from "../team/data/queries";
 import { workspaceOptions } from "../workspace/data/queries";
 import { ContactsDirectory as BaseContactsDirectory } from "./contacts";
 import { WorkspaceContacts } from "./contacts-provider";
-import { contactsOptions } from "./data/queries";
+import { contactOptions, contactsOptions } from "./data/queries";
 import {
   readContacts,
   saveContact,
   readContactApplications,
 } from "./data/server/contacts.functions";
 
-const ContactsDirectory = (props: ComponentProps<typeof BaseContactsDirectory>) => (
+const ContactsDirectory = (
+  props: Pick<ComponentProps<typeof BaseContactsDirectory>, "workspaceSlug" | "contacts">,
+) => (
   <WorkspaceContacts>
     <ContactDrafts>
-      <BaseContactsDirectory {...props} />
+      <BaseContactsDirectory {...props} {...useDirectoryFilters()} />
     </ContactDrafts>
   </WorkspaceContacts>
 );
 
 vi.mock("./data/server/contacts.functions", () => ({
+  readContact: vi.fn(),
   readContacts: vi.fn(),
   saveContact: vi.fn(),
   readContactApplications: vi.fn(),
@@ -49,6 +51,7 @@ beforeEach(() => {
 it("sends archiving through the contacts server function and routes blocking review work to the application's reviews", async () => {
   const contact = {
     id: "sam",
+    publicId: "k7m2p9x4n6rt",
     name: "Sam Morgan",
     email: "sam@example.test",
     affiliation: "",
@@ -99,6 +102,7 @@ it("invalidates linked grant records after a contact save without refreshing wor
   const client = createQueryClient();
   const contact = {
     id: "sam-workshop",
+    publicId: "k7m2p9x4n6rt",
     name: "Sam Morgan",
     email: "sam@example.test",
     affiliation: "Community group",
@@ -112,6 +116,7 @@ it("invalidates linked grant records after a contact save without refreshing wor
     contacts: [contact],
   });
   const affected = [
+    contactOptions("alder", contact.publicId).queryKey,
     applicationOptions("alder", "b8q3w5j7c2df").queryKey,
     roundsOptions("alder").queryKey,
   ];
@@ -133,12 +138,9 @@ it("invalidates linked grant records after a contact save without refreshing wor
     });
     return { status: "ok", contact: saved };
   });
-  const user = userEvent.setup();
-  const view = render(
+  const { user, unmount } = await renderWithRouter(
     <QueryClientProvider client={client}>
-      <WebMessagesProvider>
-        <ContactsDirectory workspaceSlug="alder" contacts={[contact]} />
-      </WebMessagesProvider>
+      <ContactsDirectory workspaceSlug="alder" contacts={[contact]} />
     </QueryClientProvider>,
   );
   await user.click(await screen.findByRole("button", { name: "Actions for Sam Morgan" }));
@@ -161,13 +163,14 @@ it("invalidates linked grant records after a contact save without refreshing wor
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   }
 
-  view.unmount();
+  unmount();
   client.clear();
 });
 
 it("connects the contact count to an authenticated paged source and native overview links", async () => {
   const contact = {
     id: "60000000-0000-4000-8000-000000000001",
+    publicId: "k7m2p9x4n6rt",
     name: "Leah",
     email: "",
     affiliation: "",

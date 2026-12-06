@@ -7,7 +7,9 @@ import type {
   contactsRequestSchema,
   contactListInput,
   contactReadInput,
+  contactProfileInput,
   ContactDirectory,
+  ContactProfile,
   ContactSummaryPage,
   ContactSummary,
 } from "./queries";
@@ -28,4 +30,8 @@ export interface ContactService {
     actor: Actor,
     input: z.input<typeof contactReadInput>,
   ) => Promise<{ status: "ok"; contact: ContactSummary } | NotFound>;
+  getContactProfile: (
+    actor: Actor,
+    input: z.input<typeof contactProfileInput>,
+  ) => Promise<{ status: "ok"; contact: ContactProfile } | NotFound>;
 }

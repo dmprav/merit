@@ -10,6 +10,7 @@ import { ContactPicker } from "./contact-picker";
 
 const emailOnly = {
   id: "new-contact",
+  publicId: "k7m2p9x4n6rt",
   organizationId: "alder",
   name: "",
   email: "reviewer@example.test",
