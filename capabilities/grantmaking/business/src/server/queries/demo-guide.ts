@@ -20,10 +20,17 @@ const confirmedGuide = (
   candidates: DemoGuideCandidates,
   records: { roundId: string | null; meetingDate: string | null; applicationIds: string[] } | null,
 ): DemoGuide => {
-  const exists = (destination: DemoGuideDestination) =>
-    destination.kind === "round"
-      ? records?.roundId === destination.roundRef
-      : (records?.applicationIds.includes(destination.applicationRef) ?? false);
+  // Activity needs no seeded record: it opens for anyone who can read the workspace.
+  const exists = (destination: DemoGuideDestination) => {
+    switch (destination.kind) {
+      case "round":
+        return records?.roundId === destination.roundRef;
+      case "application":
+        return records?.applicationIds.includes(destination.applicationRef) ?? false;
+      case "activity":
+        return records !== null;
+    }
+  };
 
   return {
     meetingDate: records?.meetingDate ?? null,

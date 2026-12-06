@@ -1152,6 +1152,7 @@ test(
       "What changed",
       "A cited AI reading",
       "Commit within budget",
+      "See the trail",
     ]);
     await expect(guide.getByRole("link", { name: "What changed" })).toHaveAttribute(
       "href",
@@ -1260,6 +1261,32 @@ test("demo guidance returns to its named scenario from another application", asy
   expect(new URL(page.url()).pathname.split("/rounds/")[0]).toBe(workspacePath);
   expect(documentRequests).toEqual([]);
   await checkPage(page);
+
+  await page.getByRole("button", { name: "Demo guide", exact: true }).click();
+  await guide.getByRole("link", { name: "See the trail" }).click();
+
+  await expect(page).toHaveURL(`${workspacePath}/activity`);
+  await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
+  await expect(guide).toHaveCount(0);
+  expect(documentRequests).toEqual([]);
+  await checkPage(page);
+});
+
+test("activity credits each prepared change to its fictional author", async ({ page }) => {
+  const workspace = await openDemo(page);
+  await page.goto(`${workspace}/activity`);
+
+  for (const action of [
+    "Round budget changed",
+    "Round criteria changed",
+    "Recommendation saved",
+    "Decision recorded",
+    "Decision amended",
+  ]) {
+    await expect(page.getByText(action).first()).toBeVisible();
+  }
+  await expect(page.getByText("Recorded by Dana Reed").first()).toBeVisible();
+  await expect(page.getByText("Recorded by Tomás Byrne").first()).toBeVisible();
 });
 
 test("product theme is present in server-rendered HTML", async ({ request }) => {

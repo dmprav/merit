@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { Database, Transaction } from "@merit/db";
 
-import type { ApplicationPdf, PdfSample } from "../../../domain/pdf";
+import { pdfSampleFiles, type ApplicationPdf, type PdfSample } from "../../../domain/pdf";
 import { applicationPdfs, pendingFileDeletions } from "../schema";
 
 type StagedPdfScope = {
@@ -55,6 +55,37 @@ export const findStagedSamplePdf = async (
 
 export const insertApplicationPdf = (tx: Transaction, row: typeof applicationPdfs.$inferInsert) =>
   tx.insert(applicationPdfs).values(row);
+
+/**
+ * Attaches a bundled sample to a prepared case, uploaded and attached when its material version
+ * was recorded. A sample has no stored object, so deleting the row records no object deletion.
+ */
+export const insertDemoApplicationPdf = (
+  tx: Transaction,
+  value: {
+    id: string;
+    organizationId: string;
+    roundId: string;
+    caseId: string;
+    uploaderId: string;
+    sample: PdfSample;
+    recordedAt: Date;
+  },
+) => {
+  const { filename, byteLength } = pdfSampleFiles[value.sample];
+  return insertApplicationPdf(tx, {
+    id: value.id,
+    organizationId: value.organizationId,
+    roundId: value.roundId,
+    caseId: value.caseId,
+    uploaderId: value.uploaderId,
+    sample: value.sample,
+    filename,
+    byteLength,
+    createdAt: value.recordedAt,
+    attachedAt: value.recordedAt,
+  });
+};
 
 /** The next object keys recorded for deletion. Cleanup removes the object, then the row. */
 export const nextQueuedFileDeletions = async (db: Database) => {

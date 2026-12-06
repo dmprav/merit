@@ -1,11 +1,23 @@
 import { assert, expect, it } from "vite-plus/test";
 
+import { commitmentOf, prepareDecision } from "@merit/decisions/domain";
 import { encodeMoney, sum, parseMoney } from "@merit/money";
 import { aiReviewInput, verifyAiReviewOutput } from "@merit/reviews/domain";
 
+import { encodeRoundOverview } from "../domain/encoding";
 import { exampleAiReviewProvider, exampleAiReviews } from "./example-ai-reviews";
 import { criteria, criteriaVersion1 } from "./example-criteria";
-import { exampleProjectsStart } from "./example-data";
+import {
+  exampleDecisionAmendments,
+  exampleDecisions,
+  exampleNeighbourTableAmendment,
+  exampleNeighbourTableDecision,
+  exampleProjectsStart,
+  exampleRound,
+} from "./example-data";
+import { exampleApplications } from "./example-labels";
+import { exampleWorkshopPdfSamples } from "./example-workshop-saturdays";
+import { exampleWorkshopOriginalMaterial, exampleWorkshopPdfs } from "./example-workshop-versions";
 import { getExampleRound } from "./get-example-round";
 
 it("keeps each fictional itemized budget equal to the requested amount", () => {
@@ -198,4 +210,95 @@ it("starts every authored project in the round's year, no earlier than the proje
     expect(period.endsWith(exampleProjectsStart.slice(0, 4))).toBe(true);
     expect(months.indexOf(period.split("–")[0]!) + 1).toBeGreaterThanOrEqual(startMonth);
   }
+});
+
+it("amends the Neighbour Table decision after it was made, keeping the committed amount", () => {
+  const amendment = exampleDecisionAmendments[exampleApplications.neighbourTable];
+
+  expect(amendment).toBe(exampleNeighbourTableAmendment);
+  assert.isDefined(amendment);
+  expect(exampleDecisions[exampleApplications.neighbourTable]).toBe(exampleNeighbourTableDecision);
+  expect(amendment.decisionDate > exampleNeighbourTableDecision.decisionDate).toBe(true);
+  expect(amendment.decisionDate < exampleRound.snapshotDate).toBe(true);
+  expect(amendment.decisionDate < exampleRound.meetingDate!).toBe(true);
+  expect(amendment.recorder.name).toBe("Dana Reed");
+  expect(amendment.decidedBy).toBe(exampleNeighbourTableDecision.decidedBy);
+  expect(encodeMoney(amendment.amount)).toEqual(encodeMoney(exampleNeighbourTableDecision.amount));
+  expect(encodeMoney(commitmentOf(amendment))).toEqual(
+    encodeMoney(commitmentOf(exampleNeighbourTableDecision)),
+  );
+});
+
+it("passes the decision rules as an explained change to the first decision", () => {
+  const { recorder, applicationVersion, ...content } = exampleNeighbourTableAmendment;
+  const prepared = prepareDecision(
+    exampleNeighbourTableDecision,
+    content,
+    `${exampleNeighbourTableAmendment.decisionDate}T16:00:00Z`,
+  );
+
+  expect([recorder.name, applicationVersion]).toEqual(["Dana Reed", 1]);
+  expect(prepared).toMatchObject({ ok: true, unchanged: false });
+  expect(
+    prepareDecision(
+      exampleNeighbourTableDecision,
+      { ...content, changeExplanation: undefined },
+      "2027-01-17T16:00:00Z",
+    ),
+  ).toMatchObject({ ok: false });
+});
+
+it("carries the proposal across Workshop Saturdays' versions and replaces its budget", () => {
+  expect(exampleWorkshopPdfSamples).toEqual({
+    original: ["proposal", "budget"],
+    revised: ["proposal", "revised-budget"],
+  });
+
+  let next = 0;
+  const pdfs = exampleWorkshopPdfs(-45, () => `10000000-0000-4000-8000-00000000000${++next}`);
+
+  const names = (files: typeof pdfs.original) => files.map((file) => file.filename);
+
+  expect(names(pdfs.original)).toEqual([
+    "Workshop Saturdays proposal.pdf",
+    "Workshop Saturdays budget.pdf",
+  ]);
+  expect(names(pdfs.revised)).toEqual([
+    "Workshop Saturdays proposal.pdf",
+    "Workshop Saturdays revised budget.pdf",
+  ]);
+  // The same file carries across; the budget is another one.
+  expect(pdfs.revised[0]).toEqual(pdfs.original[0]);
+  expect(pdfs.revised[1]?.id).not.toBe(pdfs.original[1]?.id);
+  expect(pdfs.files.map((file) => [file.sample, file.recordedAt.toISOString()])).toEqual([
+    ["proposal", "2026-11-24T12:00:00.000Z"],
+    ["budget", "2026-11-24T12:00:00.000Z"],
+    ["revised-budget", "2026-12-03T12:00:00.000Z"],
+  ]);
+});
+
+it("rebuilds Workshop Saturdays as first recorded, with the original request and PDFs", () => {
+  const example = getExampleRound();
+  const content = encodeRoundOverview(example).applications.find(
+    (application) => application.id === exampleApplications.workshopSaturdays,
+  )!;
+  let next = 0;
+  const pdfs = exampleWorkshopPdfs(
+    0,
+    () => `10000000-0000-4000-8000-00000000000${++next}`,
+  ).original;
+  const original = exampleWorkshopOriginalMaterial(example, content, pdfs, 0);
+
+  expect(original).toMatchObject({
+    id: content.id,
+    version: 1,
+    managerRecommendation: null,
+    submission: { version: 1, pdfs },
+  });
+  expect(encodeMoney(original.requested!)).toEqual({ minorUnits: "1800000", currency: "EUR" });
+  expect(original.reviews.requests.map((request) => request.applicationVersion)).toEqual([1]);
+  expect(JSON.stringify(original.submission?.answers)).not.toContain("Replacement venue");
+  expect(() =>
+    exampleWorkshopOriginalMaterial({ ...example, applications: [] }, content, pdfs, 0),
+  ).toThrow("Missing Workshop Saturdays example submission.");
 });

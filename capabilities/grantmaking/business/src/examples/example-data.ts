@@ -360,3 +360,22 @@ export const exampleNeighbourTableDecision: Omit<Decision, "recordedAt"> = {
 export const exampleDecisions: Record<string, Omit<Decision, "recordedAt">> = {
   [exampleApplications.neighbourTable]: exampleNeighbourTableDecision,
 };
+
+/**
+ * The chair added a condition to Neighbour Table's funding the next day. The amount is unchanged,
+ * so the round still commits €24,000. A seeded copy replays it as an amendment, recorded that
+ * afternoon by Dana Reed.
+ */
+export const exampleNeighbourTableAmendment: Omit<Decision, "recordedAt"> = {
+  ...exampleNeighbourTableDecision,
+  outcome: "Fund with conditions",
+  conditions: "Confirm the venue's food hygiene rating before the first session.",
+  decisionDate: "2027-01-17",
+  changeExplanation:
+    "The chair added a condition after the hall's food hygiene inspection was rescheduled.",
+};
+
+/** Amendments to `exampleDecisions`, by application, in the order they were made. */
+export const exampleDecisionAmendments: Record<string, Omit<Decision, "recordedAt">> = {
+  [exampleApplications.neighbourTable]: exampleNeighbourTableAmendment,
+};

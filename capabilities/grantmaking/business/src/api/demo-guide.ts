@@ -1,7 +1,12 @@
 import type { MoneyData } from "@merit/money";
 
 /** The guided demo's chapters, in display order. */
-export const demoGuideChapterIds = ["whatChanged", "citedAiReading", "commitWithinBudget"] as const;
+export const demoGuideChapterIds = [
+  "whatChanged",
+  "citedAiReading",
+  "commitWithinBudget",
+  "seeTheTrail",
+] as const;
 
 export type DemoGuideChapterId = (typeof demoGuideChapterIds)[number];
 
@@ -13,7 +18,10 @@ export type ApplicationDestination = {
 
 export type RoundDestination = { kind: "round"; roundRef: string; section: "applications" };
 
-export type DemoGuideDestination = ApplicationDestination | RoundDestination;
+/** The workspace's Activity page. */
+export type ActivityDestination = { kind: "activity" };
+
+export type DemoGuideDestination = ApplicationDestination | RoundDestination | ActivityDestination;
 
 /** Requires an entry of type `Value` for every chapter, so a new chapter ID fails to typecheck. */
 type EveryChapter<Value, Entries extends Record<DemoGuideChapterId, Value>> = Entries;
@@ -24,6 +32,7 @@ type ChapterDestinations = EveryChapter<
     whatChanged: ApplicationDestination;
     citedAiReading: ApplicationDestination;
     commitWithinBudget: RoundDestination;
+    seeTheTrail: ActivityDestination;
   }
 >;
 
@@ -34,6 +43,7 @@ type ChapterFacts = EveryChapter<
     whatChanged: { before: MoneyData; after: MoneyData };
     citedAiReading: Record<never, never>;
     commitWithinBudget: { committed: MoneyData };
+    seeTheTrail: Record<never, never>;
   }
 >;
 

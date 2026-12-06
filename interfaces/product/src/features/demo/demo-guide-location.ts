@@ -18,11 +18,22 @@ const roundLocation = (workspaceSlug: string, destination: RoundDestination) => 
   search: { section: destination.section },
 });
 
+const activityLocation = (workspaceSlug: string) => ({
+  to: "/app/$workspaceSlug/activity" as const,
+  params: { workspaceSlug },
+});
+
 /** The page a demo guide chapter opens. */
-export const demoGuideLocation = (workspaceSlug: string, destination: DemoGuideDestination) =>
-  destination.kind === "application"
-    ? applicationLocation(workspaceSlug, destination)
-    : roundLocation(workspaceSlug, destination);
+export const demoGuideLocation = (workspaceSlug: string, destination: DemoGuideDestination) => {
+  switch (destination.kind) {
+    case "application":
+      return applicationLocation(workspaceSlug, destination);
+    case "round":
+      return roundLocation(workspaceSlug, destination);
+    case "activity":
+      return activityLocation(workspaceSlug);
+  }
+};
 
 /**
  * Where a ready demo opens: guided entry opens the first chapter with the guide showing, and

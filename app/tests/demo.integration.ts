@@ -1,7 +1,8 @@
 import { eq, sql } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
-import { createFundingApplication } from "@merit/applications/server";
+import { pdfSampleFiles } from "@merit/applications/domain";
+import { createFundingApplication, readManagerApplicationPdf } from "@merit/applications/server";
 import { appUsers, guestSessions } from "@merit/auth/schema";
 import { createGuestSession, expireGuestSession } from "@merit/auth/server";
 import { listWorkspaceContacts } from "@merit/contacts/server";
@@ -40,6 +41,7 @@ import { isCurrentAssessment } from "@merit/reviews/server/integrations";
 import { fundingRounds } from "@merit/rounds/schema";
 import { databaseTest as test } from "@merit/test-support/database";
 
+import { readDemoPdf } from "../src/server/application-pdfs/samples.server";
 import { removeExpiredDemoData } from "../src/server/demo/demo-cleanup.server";
 import { createAccountDemoServices } from "../src/server/demo/demo-workspace.server";
 import { createDemoServices } from "../src/server/demo/demo.server";
@@ -111,9 +113,9 @@ test("creates independent complete examples and resumes concurrent starts", asyn
     { workspaceSlug: first.workspace.slug, publicId: ids.applications.A1! },
   );
 
-  expect(decided?.decision.versions).toHaveLength(1);
+  expect(decided?.decision.versions.map((version) => version.revision)).toEqual([2, 1]);
   expect(decided?.decision.versions[0]?.decision).toMatchObject({
-    outcome: "Fund",
+    outcome: "Fund with conditions",
     decidedBy: "Committee chair, under delegated authority",
   });
   const seeded = decided!.decision.versions[0]!.decision;
@@ -124,7 +126,7 @@ test("creates independent complete examples and resumes concurrent starts", asyn
       {
         workspaceSlug: first.workspace.slug,
         publicId: ids.applications.A1!,
-        expectedRevision: 1,
+        expectedRevision: 2,
         decision: {
           outcome: seeded.outcome,
           amount: seeded.amount,
@@ -459,6 +461,178 @@ test("prepares a round history: a budget cut, a criteria revision and two author
   expect(flagged).toEqual([["Neighbour Table", "Sam Morgan", "outdated"]]);
 });
 
+test("attaches Workshop Saturdays' PDFs: the proposal carries over and the budget changes", async ({
+  db,
+}) => {
+  await users(db);
+  const [first, second] = [await start(db, "alice"), await start(db, "bob")];
+  assert(first.status === "ready" && second.status === "ready");
+  const actor = { userId: "alice" };
+  const workspaceSlug = first.workspace.slug;
+  const ids = await fundingExampleIds(first.workspace.id);
+  const applicationId = ids.applications.A3!;
+
+  const page = await getFundingApplicationPage(db, actor, {
+    workspaceSlug,
+    publicId: applicationId,
+  });
+  assert(page !== null);
+  const revision = page.intake.history[0];
+  const original = revision?.before?.submission?.pdfs ?? [];
+  const current = page.application.submission?.pdfs ?? [];
+
+  expect(original.map((pdf) => pdf.filename)).toEqual([
+    pdfSampleFiles.proposal.filename,
+    pdfSampleFiles.budget.filename,
+  ]);
+  expect(current.map((pdf) => pdf.filename)).toEqual([
+    pdfSampleFiles.proposal.filename,
+    pdfSampleFiles["revised-budget"].filename,
+  ]);
+  expect(revision?.after?.submission?.pdfs).toEqual(current);
+  // The same attached file carries across the revision; only the budget is another row.
+  expect(current[0]).toEqual(original[0]);
+  expect(current[1]?.id).not.toBe(original[1]?.id);
+
+  // Every version's files open from the application, served from the bundled samples.
+  for (const pdf of [...original, ...current]) {
+    const file = await readManagerApplicationPdf(db, actor, {
+      workspaceSlug,
+      applicationId,
+      id: pdf.id,
+    });
+    assert(file !== null && "sample" in file);
+    expect(file.byteLength).toBe(readDemoPdf(file.sample)?.bytes.byteLength);
+    expect(file.filename).toBe(pdf.filename);
+  }
+
+  const rows = await db.execute<{
+    id: string;
+    case_id: string;
+    uploader_id: string;
+    sample: string;
+    object_key: string | null;
+    created_at: Date;
+    attached_at: Date;
+  }>(
+    sql`select id, case_id, uploader_id, sample, object_key, created_at, attached_at
+      from application_pdfs where organization_id = ${first.workspace.id}`,
+  );
+  expect(rows.rows).toHaveLength(3);
+  for (const row of rows.rows) {
+    expect(row).toMatchObject({
+      case_id: applicationId,
+      uploader_id: fundingExampleIntakeAuthor.id,
+      object_key: null,
+    });
+    expect(row.attached_at).toEqual(row.created_at);
+  }
+  // Per-workspace IDs: another visitor's identical example holds different files.
+  const others = await db.execute<{ id: string }>(
+    sql`select id from application_pdfs where organization_id = ${second.workspace.id}`,
+  );
+  expect(others.rows).toHaveLength(3);
+  expect(new Set([...rows.rows, ...others.rows].map((row) => row.id)).size).toBe(6);
+  // The other applications attach nothing.
+  for (const publicId of [ids.applications.A1!, ids.applications.A2!]) {
+    const other = await getFundingApplicationPage(db, actor, { workspaceSlug, publicId });
+    expect(other?.application.submission?.pdfs).toBeUndefined();
+  }
+});
+
+test("removes the demo's PDF rows with its workspace and queues no object deletion", async ({
+  db,
+}) => {
+  await users(db);
+  const seeded = await start(db, "alice");
+  assert(seeded.status === "ready");
+
+  const count = async (table: "application_pdfs" | "pending_file_deletions") =>
+    (await db.execute<{ count: number }>(sql`select count(*)::int as count from ${sql.raw(table)}`))
+      .rows[0]?.count;
+
+  expect(await count("application_pdfs")).toBe(3);
+  await db
+    .update(organizations)
+    .set({ demoExpiresAt: new Date(Date.now() - 1000) })
+    .where(eq(organizations.id, seeded.workspace.id));
+  await removeExpiredDemoData(db, emptyStorage);
+
+  expect(await count("application_pdfs")).toBe(0);
+  expect(await count("pending_file_deletions")).toBe(0);
+});
+
+test("prepares the Neighbour Table amendment and the audit trail beside it", async ({ db }) => {
+  await users(db);
+  const started = await start(db, "alice");
+  assert(started.status === "ready");
+  const actor = { userId: "alice" };
+  const workspaceSlug = started.workspace.slug;
+  const ids = await fundingExampleIds(started.workspace.id);
+
+  const decided = await getFundingApplicationPage(db, actor, {
+    workspaceSlug,
+    publicId: ids.applications.A1!,
+  });
+  const [amended, original] = decided!.decision.versions;
+  expect(amended).toMatchObject({
+    revision: 2,
+    decision: {
+      outcome: "Fund with conditions",
+      conditions: "Confirm the venue's food hygiene rating before the first session.",
+      decidedBy: "Committee chair, under delegated authority",
+      changeExplanation:
+        "The chair added a condition after the hall's food hygiene inspection was rescheduled.",
+      recorder: { name: "Dana Reed" },
+    },
+  });
+  expect(amended!.decision.amount).toEqual(original!.decision.amount);
+  expect(original).toMatchObject({
+    revision: 1,
+    decision: { outcome: "Fund", conditions: "", recorder: { name: "Dana Reed" } },
+  });
+  expect(amended!.decision.decisionDate > original!.decision.decisionDate).toBe(true);
+  expect(amended!.decision.recordedAt > original!.decision.recordedAt).toBe(true);
+
+  const round = await getFundingRoundPage(db, actor, {
+    workspaceSlug,
+    publicId: ids.roundId,
+    kind: "round",
+  });
+  expect(round && encodeMoney(round.round.totals.committed)).toEqual({
+    minorUnits: "2400000",
+    currency: "EUR",
+  });
+  expect(round?.round.totals.available && encodeMoney(round.round.totals.available)).toEqual({
+    minorUnits: "3600000",
+    currency: "EUR",
+  });
+
+  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+  assert(activity.status === "ok");
+
+  const trail = (type: string) =>
+    activity.entries
+      .filter((entry) => entry.subject.type === type)
+      .map((entry) => [entry.action, entry.actor, entry.subject.revision, entry.subject.name]);
+
+  expect(trail("decision")).toEqual([
+    ["decision.amended", "Dana Reed", 2, "Neighbour Table"],
+    ["decision.recorded", "Dana Reed", 1, "Neighbour Table"],
+  ]);
+  expect(
+    trail("recommendation").map(([action, actor, revision]) => [action, actor, revision]),
+  ).toEqual(Array(3).fill(["recommendation.recorded", "Dana Reed", 1]));
+  expect(new Set(trail("recommendation").map(([, , , name]) => name))).toEqual(
+    new Set(["Neighbour Table", "Ride Together", "Workshop Saturdays"]),
+  );
+  // Prepared history is credited to fictional authors, never to a client.
+  expect(activity.entries.every((entry) => entry.provenance === null)).toBe(true);
+  expect(new Set(activity.entries.map((entry) => entry.actor))).toEqual(
+    new Set(["Dana Reed", "Tomás Byrne"]),
+  );
+});
+
 // Calendar dates and timestamps anywhere in a read model, except the ones that look ahead.
 const datesIn = (value: unknown, key = ""): string[] => {
   if (value instanceof Date) {
@@ -534,6 +708,16 @@ test("prepared history has happened by the seed day and the committee meeting is
   expect(roundDates).toHaveLength(3);
   expect(roundDates.filter((date) => date >= seedDay)).toEqual([]);
 
+  // Every audit event and attached PDF is dated too, each before the seed day.
+  const files = await db.execute<{ created_at: Date; attached_at: Date }>(
+    sql`select created_at, attached_at from application_pdfs where organization_id = ${seeded.workspace.id}`,
+  );
+  const trail = datesIn({ activity: activity.entries, files: files.rows });
+
+  expect(files.rows).toHaveLength(3);
+  expect(trail.length).toBeGreaterThan(roundDates.length);
+  expect(trail.filter((date) => date >= seedDay)).toEqual([]);
+
   const decided = await getFundingApplicationPage(
     db,
     { userId: "alice" },
@@ -551,6 +735,7 @@ test("prepared history has happened by the seed day and the committee meeting is
 
   expect(decisionDate >= decided!.application.submission!.submittedOn!).toBe(true);
   expect(decisionDate < round.round.meetingDate!).toBe(true);
+  expect(decisionDate > decided!.decision.versions[1]!.decision.decisionDate).toBe(true);
 });
 
 test("a signed-out reset expires without provisioning a guest or setting a cookie", async ({
@@ -621,6 +806,7 @@ test("cleanup removes expired guest data while preserving account and sample aut
       isCurrentAssessment,
     ),
   ).toMatchObject({ status: "ok" });
+  // The three prepared recommendations and the visitor's own.
   expect(
     (
       await database.client.query(
@@ -628,7 +814,7 @@ test("cleanup removes expired guest data while preserving account and sample aut
         [first.workspace.id],
       )
     ).rows,
-  ).toHaveLength(1);
+  ).toHaveLength(4);
 
   await db
     .update(organizations)

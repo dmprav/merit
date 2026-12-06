@@ -7,6 +7,7 @@ import type { Transaction } from "@merit/db";
 import type { Provenance } from "@merit/identity";
 import { decodeMoney } from "@merit/money";
 
+import { recommendationAuditActions } from "../../../domain/audit-actions";
 import {
   decodeBudgetContext,
   decodeRecommendation,
@@ -16,6 +17,7 @@ import {
 import type { Recommendation } from "../../../domain/recommendation";
 import { readCurrentRecommendationsMap, readRoundAllocations } from "../projections";
 import { recommendationVersions } from "../schema";
+import { recordRecommendationAuditEvent } from "./audit-events";
 
 export const readRecommendationState = async (
   db: Transaction,
@@ -97,21 +99,42 @@ export const writeRecommendation = async (
   return true;
 };
 
+/**
+ * Inserts a trusted, authored recommendation and the audit event a saved one writes, dated when
+ * it was recorded and credited to the example author.
+ */
 export const insertDemoRecommendation = async (
   db: Transaction,
   value: {
+    organizationId: string;
     caseId: string;
     applicationVersion: number | null | undefined;
     content: unknown;
-    actorUserId?: string;
+    actorUserId: string;
+    recordedAt: Date;
   },
 ) => {
   const parsed = recommendationDataSchema.parse(value.content);
+  const applicationVersion =
+    value.applicationVersion ?? parsed.recorded?.applicationVersion ?? null;
   await db.insert(recommendationVersions).values({
     caseId: value.caseId,
     revision: 1,
     ...recommendationColumns(parsed),
-    applicationVersion: value.applicationVersion ?? parsed.recorded?.applicationVersion ?? null,
+    applicationVersion,
     actorUserId: value.actorUserId,
+  });
+  const funding = await readCaseFundingContext(db, value.organizationId, value.caseId);
+  if (!funding) {
+    throw new Error("Prepared recommendation case not found.");
+  }
+  await recordRecommendationAuditEvent(db, {
+    organizationId: value.organizationId,
+    actor: { userId: value.actorUserId, provenance: null },
+    action: recommendationAuditActions.recorded,
+    recordedAt: value.recordedAt,
+    target: { type: "recommendation", id: value.caseId, revision: 1, name: funding.title },
+    context: { roundId: funding.roundId, applicationId: value.caseId },
+    details: { applicationVersion: parsed.recorded?.applicationVersion ?? null },
   });
 };
