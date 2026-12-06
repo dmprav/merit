@@ -90,17 +90,6 @@ it("links each contact's name to its own page", async () => {
   );
 });
 
-it("keeps typed spaces while searching for a full name", async () => {
-  show();
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Filter" }));
-  await user.type(screen.getByRole("searchbox", { name: "Find a contact" }), " Leah  ");
-
-  expect(screen.getByRole("searchbox", { name: "Find a contact" })).toHaveValue(" Leah  ");
-  await user.keyboard("{Escape}");
-  expect(screen.getByText("1 contact")).toBeVisible();
-});
-
 it("keeps names-only application counts noninteractive while preserving title search", async () => {
   show();
   const user = userEvent.setup();

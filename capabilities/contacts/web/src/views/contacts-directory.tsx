@@ -27,7 +27,7 @@ type ContactsDirectoryProps = {
   data: ContactsData;
   workspaceSlug: string;
   contacts: Contact[];
-  /** The interface keeps the trimmed search and the archived filter, so a return restores them. */
+  /** The interface keeps the (already trimmed) search and the archived filter, so a return restores them. */
   search: string;
   archived: boolean;
   onSearchChange: (search: string) => void;
@@ -233,13 +233,20 @@ const DirectoryFilters = ({
   count: number;
 }) => {
   const { t } = useTranslation("contacts");
-  // Keep the typed spacing while the trimmed search is unchanged; show any other search as given.
+  // The box shows what was typed, spaces included. A search that arrives from elsewhere (a link,
+  // chip removal, Reset, Back) replaces it; the echo of our own trimmed text does not.
   const [typed, setTyped] = useState(search);
-  const value = typed.trim() === search ? typed : search;
+  const [seen, setSeen] = useState(search);
+  if (seen !== search) {
+    setSeen(search);
+    if (typed.trim() !== search) {
+      setTyped(search);
+    }
+  }
 
   const changeSearch = (next: string) => {
     setTyped(next);
-    onSearchChange(next);
+    onSearchChange(next.trim());
   };
 
   return (
@@ -252,7 +259,7 @@ const DirectoryFilters = ({
         clearLabel: t("clearSearch"),
         placeholder: t("searchPlaceholder"),
         maxLength: contactSearchMaxLength,
-        value,
+        value: typed,
         onChange: changeSearch,
       }}
       chips={

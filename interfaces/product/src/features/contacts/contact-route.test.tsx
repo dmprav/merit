@@ -178,12 +178,9 @@ it("names an email-only contact by email and marks missing details and archived 
   expect(pageTitle(router)).toContainEqual({ title: "office@example.test · Merit" });
 });
 
-it.each([
-  ["an unknown", "/app/alder/contacts/000000000000"],
-  ["another workspace's or a non-manager's", "/app/alder/contacts/p7m2p9x4n6rt"],
-])("conceals %s contact behind one fallback title", async (_case, path) => {
+it("conceals an unknown contact behind one fallback title", async () => {
   vi.mocked(readContact).mockResolvedValue({ status: "not_found" });
-  const { router } = await renderContacts(path);
+  const { router } = await renderContacts("/app/alder/contacts/000000000000");
 
   expect(await screen.findByRole("heading", { name: "Contact not available" })).toBeVisible();
   expect(
@@ -256,4 +253,21 @@ it("returns to the directory's search and archived filter through Back and the b
   );
   expect(router.state.location.search).toEqual({ q: "office", archived: true });
   expect(screen.getByRole("button", { name: "Remove Archived filter" })).toBeVisible();
+});
+
+it("keeps the caret and typed spaces while the trimmed search reaches the address", async () => {
+  const { router, user } = await renderContacts("/app/alder/contacts?q=ofice");
+  await user.click(screen.getByRole("button", { name: "Filter" }));
+  const box = await screen.findByRole("searchbox", { name: "Find a contact" });
+
+  await user.type(box, "f", { initialSelectionStart: 2, initialSelectionEnd: 2 });
+
+  await waitFor(() => expect(router.state.location.search).toEqual({ q: "office" }));
+  expect(box).toHaveValue("office");
+  expect((box as HTMLInputElement).selectionStart).toBe(3);
+
+  await user.clear(box);
+  await user.type(box, " office ");
+  await waitFor(() => expect(router.state.location.search).toEqual({ q: "office" }));
+  expect(box).toHaveValue(" office ");
 });

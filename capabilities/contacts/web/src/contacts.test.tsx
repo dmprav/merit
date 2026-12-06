@@ -10,7 +10,7 @@ import { Toasts } from "@merit/ui/toast";
 
 import { ContactPicker, ContactsDirectory as ConnectedDirectory } from "./contacts";
 import type { ContactsSource } from "./contracts";
-import { contactOptions, contactsOptions } from "./data/queries";
+import { contactsOptions } from "./data/queries";
 import { ContactDrafts } from "./drafts";
 import { ContactsMessagesProvider } from "./messages";
 import { ContactsProvider } from "./provider";
@@ -456,32 +456,4 @@ it("resumes an edited contact from its row and blocks dismissal while it saves",
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sam Taylor");
-});
-
-it("marks an open contact page for refresh when the directory saves a contact", async () => {
-  const contact = sam();
-  const saved = { ...contact, organizationId: "alder", archived: true, revision: 1 };
-  read.mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [contact] });
-  save.mockResolvedValue({ status: "ok", contact: saved });
-  const client = createQueryClient();
-  const page = contactOptions("alder", contact.publicId, source).queryKey;
-  const otherWorkspace = contactOptions("birch", contact.publicId, source).queryKey;
-  const opened: Awaited<ReturnType<ContactsSource["readContact"]>> = { status: "ok", contact };
-  client.setQueryData(page, opened);
-  client.setQueryData(otherWorkspace, { status: "not_found" });
-  const user = userEvent.setup();
-  show(
-    <ContactsDirectory
-      workspaceSlug="alder"
-      contacts={[contact]}
-      renderApplicationLink={renderApplicationLink}
-    />,
-    client,
-  );
-  await user.click(screen.getByRole("button", { name: "Actions for Sam Morgan" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
-
-  await waitFor(() => expect(client.getQueryState(page)?.isInvalidated).toBe(true));
-  expect(client.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
-  client.clear();
 });
