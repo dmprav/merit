@@ -8,8 +8,10 @@ sessions are implemented; each runs every two hours once the maintainer
 creates its scheduled task, and until then only when started by hand.
 
 Agents find maintenance work, prove it, build it, and carry each pull request to
-merge. The maintainer reviews finished pull requests, not proposals. Only Claude
-Code cloud sessions run the loop.
+merge. The maintainer reviews finished pull requests, not proposals. The check
+and work sessions run on Claude Code cloud (for its session and pull request
+subscription tools); the maintenance scout is provider-agnostic and can run on
+any scheduled agent provider (such as Antigravity or Claude Code cloud).
 
 ## Reasons
 
@@ -101,10 +103,14 @@ start, so the dispatcher creates them without reading the protocol. Each entry n
 model the session runs on, because a started session otherwise inherits the dispatcher's: a
 Haiku dispatcher, tried to cut its cost, started Haiku sessions and stopped for the
 maintainer's approval of each session tool call, so the dispatcher stays on Opus. Scouts
-also stay on Opus, because a scout decides what is worth building. The check no longer starts
-scouts: a session a scheduled task starts fresh cannot create other sessions, and a dispatcher
-run that way reserved work for sessions it could never start. A scheduled scout session needs
-no session tools, so it claims the most overdue run with `scout.ts next` and audits it itself. Work sessions and takeovers
+run on whichever capable model and scheduled provider the maintainer prefers (for example
+Antigravity with Gemini 4, or Claude Code cloud with Opus), because a scout decides what is
+worth building and needs no Claude session tools: it claims the most overdue run with
+`scout.ts next`, writes state comments with a provider-neutral agent footer, pushes any
+failing-test evidence to its run's `evidenceBranch` (or its runner's assigned branch), and
+audits the run itself. The check no longer starts scouts: a session a scheduled task starts
+fresh cannot create other sessions, and a dispatcher run that way reserved work for sessions
+it could never start. Work sessions and takeovers
 run on Sonnet: on Opus they cost $2 to $7 per pull request, and most of that work is coordinating
 the builder and reviewer, which their skill starts on their own models. Each work session builds through
 [implement-proposal](../../.agents/skills/implement-proposal/SKILL.md) with a
@@ -170,9 +176,10 @@ markdown and verification records count as neither.
 ## Costs and reasons to reconsider
 
 Building before review spends agent and CI time on work the maintainer may
-close. Running only in Claude Code cloud ties the loop to its scheduled tasks,
-sessions, and pull request subscriptions. A session that stops before its pull
-request finishes must be detected and replaced.
+close. Running the check and work sessions in Claude Code cloud ties dispatch
+and pull request shepherding to its scheduled tasks, sessions, and pull request
+subscriptions, while the scout stays portable across providers. A session that
+stops before its pull request finishes must be detected and replaced.
 
 Reconsider if the pilot misses its thresholds for yield, maintainer effort,
 substance, or bad merges, or if closed agent pull requests cost more review time
