@@ -36,7 +36,7 @@
 }
 
 /*
- * Inside a compact frame body, such as a work pane, side panel or dialog, subsections never
+ * Inside a compact frame body, such as a work pane or dialog, subsections never
  * outrank the frame's title. The frame outline sets data-capped. A reference pane keeps the scale
  * of the material it shows, and a reading body is excluded: its headings stay no smaller than the
  * reading text under them, with weight and space carrying the step.

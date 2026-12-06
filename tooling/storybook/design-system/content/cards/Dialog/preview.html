@@ -14,19 +14,9 @@
         var trigger = function (label) {
           return h(M.Button, { size: "medium", variant: "secondary" }, label);
         };
-        var body = h(
-          M.DialogContent,
-          null,
-          h("p", null, "Compare the application with its supporting evidence."),
-        );
         return h(
           M.Inline,
           { gap: 2 },
-          h(
-            M.SidePanel,
-            { title: "Related applications", trigger: trigger("Open side panel") },
-            body,
-          ),
           h(
             M.PopoverDialog,
             { title: "An example dialog", trigger: trigger("Open popover") },

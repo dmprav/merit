@@ -132,7 +132,7 @@ export const FrameTitle = ({
   </div>
 );
 
-/** The header of a dialog, side panel, popover, or companion: title, optional context, and close. */
+/** The header of a dialog, popover, or companion: title, optional context, and close. */
 export const FrameHeader = ({
   title,
   titleId,
@@ -239,7 +239,7 @@ export const FrameContent = ({
  * that caused it. Its edge shows while content continues below. `sticky` keeps it in view at the
  * end of a pane that scrolls around it. Use it directly only where a surface's own body scrolls
  * around it, as Form does with stickyActions in a workspace pane (`sticky`). `framed`, the default,
- * gives it the frame's gutters. A centered dialog or side panel scrolls as a whole, with its footer
+ * gives it the frame's gutters. A centered dialog scrolls as a whole, with its footer
  * scrolling with the content, in two cases: at or below 30rem of viewport height, and at any height
  * when the header, feedback and footer leave the body less than 4rem (enlarged text, a long title,
  * long feedback). Do not rely on its actions staying in view. The assistant panel's footer stays
