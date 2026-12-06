@@ -57,16 +57,14 @@ it("keeps same-version contact and staff-summary changes inspectable with their 
   ).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "View recorded change" }));
   expect(screen.queryByRole("region", { name: /^Previous material/ })).not.toBeInTheDocument();
-  const contact = within(screen.getByRole("heading", { name: "Contact" }).closest("section")!);
+  const contact = within(screen.getByRole("heading", { name: "Contact" }).closest("li")!);
   expect(contact.getByText("Previous material (Version 2)").parentElement).toHaveTextContent(
     "Alex Lee",
   );
   expect(contact.getByText("Recorded material (Version 2)").parentElement).toHaveTextContent(
     "Maya Thompson",
   );
-  const summary = within(
-    screen.getByRole("heading", { name: "Staff summary" }).closest("section")!,
-  );
+  const summary = within(screen.getByRole("heading", { name: "Staff summary" }).closest("li")!);
   expect(summary.getByText("Previous material (Version 2)").parentElement).toHaveTextContent(
     "Previous staff interpretation.",
   );

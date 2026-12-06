@@ -12,6 +12,7 @@ import { Tabs } from "@merit/ui/tabs";
 import { Text } from "@merit/ui/text";
 import { CalendarDate } from "@merit/ui/timestamp";
 
+import { AnswerEntry, ComparisonEntry, PdfComparisonEntry } from "./application-comparison-entries";
 import {
   compareSubmissionAnswers,
   submissionAnswersReordered,
@@ -55,6 +56,46 @@ export const SnapshotComparison = (props: SnapshotComparisonProps) => {
   );
 };
 
+const snapshotDifferences = (
+  {
+    before,
+    after,
+    includeRecord,
+  }: Pick<SnapshotComparisonProps, "before" | "after" | "includeRecord">,
+  format: ReturnType<typeof useFormat>,
+) => {
+  const answers =
+    before.submission && after.submission
+      ? compareSubmissionAnswers(before.submission.answers, after.submission.answers)
+      : [];
+  const previousPdfs = before.submission?.pdfs ?? [];
+  const currentPdfs = after.submission?.pdfs ?? [];
+  return {
+    previous: snapshotFacts(before, format),
+    current: snapshotFacts(after, format),
+    fields: [
+      "titleField",
+      "applicant",
+      "requested",
+      "contact",
+      "contactEmail",
+      "projectPeriod",
+      "submittedOn",
+      ...(includeRecord ? (["summary", "summaryAuthor", "intakeStatus"] as const) : []),
+    ] as const,
+    changedAnswers: answers.filter((answer) => answer.status !== "unchanged"),
+    reordered:
+      before.submission &&
+      after.submission &&
+      submissionAnswersReordered(before.submission.answers, after.submission.answers),
+    pdfsChanged:
+      previousPdfs.length !== currentPdfs.length ||
+      previousPdfs.some((pdf, index) => pdf.id !== currentPdfs[index]?.id),
+    previousPdfs,
+    currentPdfs,
+  };
+};
+
 const SnapshotChanges = ({
   before,
   after,
@@ -63,87 +104,58 @@ const SnapshotChanges = ({
 }: SnapshotComparisonProps) => {
   const { t } = useTranslation("fundingRounds");
   const format = useFormat();
-  const previous = snapshotFacts(before, format);
-  const current = snapshotFacts(after, format);
-  const fields = [
-    "titleField",
-    "applicant",
-    "requested",
-    "contact",
-    "contactEmail",
-    "projectPeriod",
-    "submittedOn",
-    ...(includeRecord ? (["summary", "summaryAuthor", "intakeStatus"] as const) : []),
-  ] as const;
-  const answers =
-    before.submission && after.submission
-      ? compareSubmissionAnswers(before.submission.answers, after.submission.answers)
-      : [];
-  const reordered =
-    before.submission &&
-    after.submission &&
-    submissionAnswersReordered(before.submission.answers, after.submission.answers);
-  const previousPdfs = before.submission?.pdfs ?? [];
-  const currentPdfs = after.submission?.pdfs ?? [];
-  const pdfsChanged =
-    previousPdfs.length !== currentPdfs.length ||
-    previousPdfs.some((pdf, index) => pdf.id !== currentPdfs[index]?.id);
+  const {
+    previous,
+    current,
+    fields,
+    changedAnswers,
+    reordered,
+    pdfsChanged,
+    previousPdfs,
+    currentPdfs,
+  } = snapshotDifferences({ before, after, includeRecord }, format);
+
+  const shown = (facts: typeof current, field: (typeof fields)[number]) =>
+    field === "intakeStatus" && facts[field]
+      ? t(facts[field] === "ready" ? "intake.ready" : "intake.preparing")
+      : facts[field];
+
+  const changedFields = fields.filter((field) => previous[field] !== current[field]);
+  const entryCount = changedFields.length + changedAnswers.length + (pdfsChanged ? 1 : 0);
   const hasChanges =
-    pdfsChanged ||
-    reordered ||
-    fields.some((field) => previous[field] !== current[field]) ||
-    answers.some((answer) => answer.status !== "unchanged");
+    pdfsChanged || reordered || changedFields.length > 0 || changedAnswers.length > 0;
 
   return (
-    <div className={styles.changes}>
+    <Stack gap={5}>
       {!hasChanges && before.submission && after.submission && (
         <Text as="p" variant="missing">
           {t("history.noChanges")}
         </Text>
       )}
       {reordered && <Notice tone="neutral">{t("history.reordered")}</Notice>}
-      {fields
-        .filter((field) => previous[field] !== current[field])
-        .map((field) => (
-          <ComparisonSection
-            key={field}
-            label={t(`history.${field}`)}
-            before={
-              field === "intakeStatus" && previous[field]
-                ? t(previous[field] === "ready" ? "intake.ready" : "intake.preparing")
-                : previous[field]
-            }
-            after={
-              field === "intakeStatus" && current[field]
-                ? t(current[field] === "ready" ? "intake.ready" : "intake.preparing")
-                : current[field]
-            }
-            {...labels}
-          />
-        ))}
-      {pdfsChanged && (
-        <section className={styles.section}>
-          <SectionHeader
-            level={3}
-            title={t("workspace.submittedPdfs")}
-            aside={<Text variant="caption">{t("history.changed")}</Text>}
-          />
-          <div className={styles.comparison}>
-            {[
-              { label: labels.fromLabel, pdfs: previousPdfs },
-              { label: labels.toLabel, pdfs: currentPdfs },
-            ].map(({ label, pdfs }) => (
-              <Stack key={label} gap={3}>
-                <Divider />
-                <Text variant="caption">{label}</Text>
-                {pdfs.length ? <SnapshotPdfList pdfs={pdfs} /> : <p>{t("history.notPresent")}</p>}
-              </Stack>
-            ))}
-          </div>
-        </section>
+      {entryCount > 0 && (
+        <Stack as="ul" gap={3} divided="between">
+          {changedFields.map((field) => (
+            <ComparisonEntry
+              key={field}
+              label={t(`history.${field}`)}
+              before={shown(previous, field)}
+              after={shown(current, field)}
+              {...labels}
+            />
+          ))}
+          {pdfsChanged && (
+            <PdfComparisonEntry before={previousPdfs} after={currentPdfs} {...labels} />
+          )}
+          {changedAnswers.map((answer, index) => (
+            <AnswerEntry key={index} answer={answer} {...labels} />
+          ))}
+        </Stack>
       )}
-      <SubmissionComparison before={before.submission} after={after.submission} labels={labels} />
-    </div>
+      {(!before.submission || !after.submission) && (
+        <Notice tone="neutral">{t("history.noSubmission")}</Notice>
+      )}
+    </Stack>
   );
 };
 
@@ -166,129 +178,6 @@ const snapshotFacts = (
     ? calendarDate(snapshot.submission.submittedOn)
     : null,
 });
-
-const SubmissionComparison = ({
-  before,
-  after,
-  labels,
-}: {
-  before: HistorySnapshot["submission"];
-  after: HistorySnapshot["submission"];
-  labels: { fromLabel: string; toLabel: string };
-}) => {
-  const { t } = useTranslation("fundingRounds");
-  if (!before || !after) {
-    return <Notice tone="neutral">{t("history.noSubmission")}</Notice>;
-  }
-
-  return (
-    <>
-      {compareSubmissionAnswers(before.answers, after.answers)
-        .filter((answer) => answer.status !== "unchanged")
-        .map((answer, index) => (
-          <ComparisonSection
-            key={index}
-            label={
-              answer.after?.question || answer.before?.question || t("history.untitledSection")
-            }
-            beforeHeading={answer.before?.question}
-            afterHeading={answer.after?.question}
-            before={answer.before?.response ?? null}
-            after={answer.after?.response ?? null}
-            presence={
-              answer.status === "added" || answer.status === "removed" ? answer.status : undefined
-            }
-            {...labels}
-          />
-        ))}
-    </>
-  );
-};
-
-const ComparisonSection = ({
-  label,
-  before,
-  after,
-  fromLabel,
-  toLabel,
-  presence,
-  beforeHeading,
-  afterHeading,
-}: {
-  label: string;
-  before: string | null;
-  after: string | null;
-  fromLabel: string;
-  toLabel: string;
-  presence?: "added" | "removed";
-  beforeHeading?: string;
-  afterHeading?: string;
-}) => {
-  const { t } = useTranslation("fundingRounds");
-  const renamed = beforeHeading !== afterHeading;
-  const presenceLabels = {
-    added: "history.added",
-    removed: "history.removed",
-    changed: "history.changed",
-  } as const;
-  const statusLabel = presenceLabels[presence ?? "changed"];
-  const missingLabels = {
-    added: "history.notPresent",
-    removed: "history.notPresent",
-  } as const;
-  const missingLabel = presence ? missingLabels[presence] : "history.unknown";
-  const beforeValue = before ?? t(missingLabel);
-  const afterValue = after ?? t(missingLabel);
-
-  return (
-    <section className={styles.section}>
-      <SectionHeader
-        level={3}
-        title={label}
-        aside={<Text variant="caption">{t(statusLabel)}</Text>}
-      />
-      <div className={styles.comparison}>
-        <ComparedValue
-          label={fromLabel}
-          heading={beforeHeading}
-          showHeading={renamed}
-          value={beforeValue}
-        />
-        <ComparedValue
-          label={toLabel}
-          heading={afterHeading}
-          showHeading={renamed}
-          value={afterValue}
-        />
-      </div>
-    </section>
-  );
-};
-
-const ComparedValue = ({
-  label,
-  heading,
-  showHeading,
-  value,
-}: {
-  label: string;
-  heading?: string;
-  showHeading: boolean;
-  value: string;
-}) => (
-  <Stack gap={3}>
-    <Divider />
-    <div>
-      <Text variant="caption">{label}</Text>
-      {showHeading && heading && (
-        <Reading as="p">
-          <strong>{heading}</strong>
-        </Reading>
-      )}
-      <Reading as="p">{value}</Reading>
-    </div>
-  </Stack>
-);
 
 export const HistoricalApplication = ({
   value,

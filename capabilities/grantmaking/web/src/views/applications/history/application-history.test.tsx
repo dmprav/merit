@@ -65,7 +65,7 @@ const renderComparison = (before: typeof original, after: typeof original) =>
   );
 
 const section = (heading: string) =>
-  within(screen.getByRole("heading", { name: heading }).closest("section")!);
+  within(screen.getByRole("heading", { name: heading }).closest("li")!);
 
 describe("application history comparison", () => {
   it("identifies a PDF replacement even when filename, file size and entered answers match", async () => {
@@ -87,6 +87,7 @@ describe("application history comparison", () => {
       />,
       { wrapper: GrantmakingMessagesProvider },
     );
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(section("Submitted PDFs").getByText("Changed")).toBeVisible();
     expect(section("Submitted PDFs").getAllByText(pdf.filename)).toHaveLength(2);
     expect(
@@ -541,6 +542,7 @@ it("shows both headings when an identified question is renamed without changing 
   renderComparison(before, after);
   const changed = section("New heading");
   expect(changed.getByText("Old heading")).toBeVisible();
+  expect(changed.queryByRole("heading", { name: "Old heading" })).not.toBeInTheDocument();
   expect(changed.getAllByText("Same response")).toHaveLength(2);
   expect(changed.queryByText("Unchanged")).not.toBeInTheDocument();
   expect(changed.queryByText("Added")).not.toBeInTheDocument();

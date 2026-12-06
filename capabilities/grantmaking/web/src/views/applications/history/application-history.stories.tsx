@@ -5,10 +5,11 @@ import { materialVersionSchema } from "@merit/applications/domain";
 import { encodeApplicationDetail } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
 import { fromMinorUnits } from "@merit/money";
-import { ApplicationPage, ApplicationStage } from "@merit/ui/application-shell";
-import { PageHeader } from "@merit/ui/page-header";
+import { ReferencePane, ReferenceWorkspace } from "@merit/ui/reference-workspace";
+import { SectionHeader } from "@merit/ui/section-header";
 
 import { GrantmakingMessagesProvider } from "../../../messages";
+import { ApplicationContainedPreview } from "../../../testing/application-preview";
 import { ApplicationAuditHistory } from "./application-audit-history";
 import { ApplicationHistory } from "./application-history";
 import type { ApplicationHistoryEntry } from "./application-history-model";
@@ -70,24 +71,26 @@ const HistoryPreview = ({
   scenario: "versions" | "missing" | "empty" | "audit" | "missingEvent";
 }) => (
   <GrantmakingMessagesProvider>
-    <ApplicationStage>
-      <ApplicationPage locationKey="history" breadcrumb={null} breadcrumbLabel="Breadcrumb">
-        <PageHeader title="Version history" />
-        {scenario === "audit" || scenario === "missingEvent" ? (
-          <ApplicationAuditHistory
-            history={scenario === "missingEvent" ? [{ ...history[0], before: null }] : history}
-          />
-        ) : (
-          <ApplicationHistory
-            application={third}
-            history={
-              scenario === "empty" ? [] : scenario === "missing" ? history.slice(1) : history
-            }
-            initialFromVersion={scenario === "empty" ? undefined : 1}
-          />
-        )}
-      </ApplicationPage>
-    </ApplicationStage>
+    <ApplicationContainedPreview locationKey="history">
+      <ReferenceWorkspace>
+        <ReferencePane label="Reference">
+          <SectionHeader title="Version history" />
+          {scenario === "audit" || scenario === "missingEvent" ? (
+            <ApplicationAuditHistory
+              history={scenario === "missingEvent" ? [{ ...history[0], before: null }] : history}
+            />
+          ) : (
+            <ApplicationHistory
+              application={third}
+              history={
+                scenario === "empty" ? [] : scenario === "missing" ? history.slice(1) : history
+              }
+              initialFromVersion={scenario === "empty" ? undefined : 1}
+            />
+          )}
+        </ReferencePane>
+      </ReferenceWorkspace>
+    </ApplicationContainedPreview>
   </GrantmakingMessagesProvider>
 );
 

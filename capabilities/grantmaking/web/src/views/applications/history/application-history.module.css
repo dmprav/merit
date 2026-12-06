@@ -8,7 +8,7 @@
   gap: var(--space-4);
 }
 
-.section {
+.entry {
   min-width: 0;
 }
 
@@ -32,12 +32,6 @@
   .controls {
     grid-template-columns: 1fr;
   }
-}
-
-.changes {
-  display: grid;
-  gap: var(--space-5);
-  min-width: 0;
 }
 
 .snapshots {
