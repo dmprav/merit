@@ -374,7 +374,7 @@ are outside the rule's scope.
 | Secret scanning and dependency advisories                                                     | `vp run check:security` ([secrets config](../../tooling/verification/secrets.config.ts))                                                 |
 | Drizzle schema CHECKs use named values for string membership lists                            | `vp run check:code` ([CHECK list rule](../../tooling/verification/lint-check-lists.ts))                                                  |
 | Migrated provenance CHECKs enforce valid interface and client ID pairs                        | `vp run @merit/app#test:integration` ([catalog test](../../app/tests/database-schema.integration.ts))                                    |
-| Applied migrations & destructive git guards                                                   | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks`                                                                |
+| Applied migration writes, Git hook bypass flags, and destructive Git commands                 | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks`                                                                |
 | Agent CLIs reach GitHub only via REST `gh api`, never GraphQL                                 | `vp run test:agents` ([GitHub client tests](../../tooling/agents/github.test.ts))                                                        |
 | Autonomous `agent:pr` protected-path & migration policy                                       | `node tooling/verification/agent-policy.ts` ([CI check](../../tooling/verification/agent-policy.ts)) & `vp run test:ci`                  |
 | Single-behavior tests, UI parity, benchmarks                                                  | Prose/review ([testing](testing.md), [UI verification](ui-verification.md), [verification](verification.md))                             |
@@ -384,6 +384,16 @@ feature CSS. Other spacing drift between sections, such as a hand-drawn rule or 
 gap that differs from its siblings, is the story sweep's job: each sweep chunk
 attaches its `section-findings` JSON and annotations, failing for `Patterns/`
 stories and reporting `Features/` stories until their screens move to `Sections`.
+
+Claude checks file edits, recognized Bash write commands, and output redirections
+that target applied SQL migrations. The Bash check inspects literal paths and Git
+pathspecs.
+The first available ref in `origin/main`, `main`, and `HEAD` identifies the
+protected migrations in the checkout that owns the file. Bash commands can read
+those files and write new migrations. The Bash Git guard rejects hook bypass
+flags and `core.hooksPath` overrides on commits and pushes. It also guards
+`git config` writes to `core.hooksPath`. Set `MERIT_ALLOW_DESTRUCTIVE_GIT=1` to
+override the Git guard explicitly.
 
 The directory check counts regular files directly in or below a `src` directory,
 including colocated tests, styles, stories, and documentation. Git supplies tracked
