@@ -154,7 +154,7 @@ it("shows a contact's details under its name, titled by name", async () => {
   );
   expect(breadcrumb.getByText("Sam Morgan")).toBeVisible();
   const list = screen.getByRole("main").querySelector("dl");
-  expect(list).toHaveTextContent("NameSam Morgan");
+  expect(list).not.toHaveTextContent("Name");
   expect(list).toHaveTextContent("Emailsam@example.test");
   expect(list).toHaveTextContent("AffiliationCommunity group");
   expect(list).not.toHaveTextContent("Archived");
@@ -172,7 +172,6 @@ it("names an email-only contact by email and marks missing details and archived 
     await screen.findByRole("heading", { level: 1, name: "office@example.test" }),
   ).toBeVisible();
   const list = screen.getByRole("main").querySelector("dl");
-  expect(list).toHaveTextContent("NameNot provided");
   expect(list).toHaveTextContent("AffiliationNot provided");
   expect(list).toHaveTextContent("StatusArchived");
   expect(pageTitle(router)).toContainEqual({ title: "office@example.test · Merit" });
@@ -270,4 +269,10 @@ it("keeps the caret and typed spaces while the trimmed search reaches the addres
   await user.type(box, " office ");
   await waitFor(() => expect(router.state.location.search).toEqual({ q: "office" }));
   expect(box).toHaveValue(" office ");
+
+  // Search cleared from elsewhere, such as the Contacts navigation item, empties the box.
+  await act(() =>
+    router.navigate({ to: "/app/$workspaceSlug/contacts", params: { workspaceSlug: "alder" } }),
+  );
+  expect(box).toHaveValue("");
 });

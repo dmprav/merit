@@ -207,7 +207,7 @@ describe("workspace MCP contracts", () => {
       status: "ok",
       contact: {
         id: contactId,
-        publicId: "k7m2p9x4n6rt",
+        publicId: "c7m2p9x4n6rt",
         organizationId: "private",
         name: "Sam",
         email: "",
@@ -235,7 +235,8 @@ describe("workspace MCP contracts", () => {
         },
       });
       expect(JSON.stringify(result)).not.toContain("private");
-      expect(JSON.stringify(result)).not.toContain("k7m2p9x4n6rt");
+      // Guards against adding the contact page's public ID to the MCP output mapping.
+      expect(JSON.stringify(result)).not.toContain("c7m2p9x4n6rt");
     } finally {
       await client.close();
     }

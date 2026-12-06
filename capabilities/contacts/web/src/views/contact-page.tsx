@@ -21,9 +21,6 @@ export const ContactPage = ({ contact }: { contact: Contact }) => {
     <>
       <PageHeader title={contact.name || contact.email} />
       <DescriptionList layout="rows">
-        <DescriptionListItem label={t("name")}>
-          <Provided>{contact.name}</Provided>
-        </DescriptionListItem>
         <DescriptionListItem label={t("email")}>
           <Provided>{contact.email}</Provided>
         </DescriptionListItem>

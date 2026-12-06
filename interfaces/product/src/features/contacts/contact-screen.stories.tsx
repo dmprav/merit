@@ -56,7 +56,7 @@ export const MissingDetails: Story = {
     await expect(
       canvas.getByRole("heading", { level: 1, name: "office@example.test" }),
     ).toBeVisible();
-    await expect(canvas.getAllByText("Not provided")).toHaveLength(2);
+    await expect(canvas.getAllByText("Not provided")).toHaveLength(1);
   },
 };
 

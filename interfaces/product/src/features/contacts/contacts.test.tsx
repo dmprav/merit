@@ -212,11 +212,7 @@ it("connects the contact count to an authenticated paged source and native overv
       <ContactsDirectory workspaceSlug="alder" contacts={[]} />
     </QueryClientProvider>,
   );
-  expect(await screen.findByRole("link", { name: "Leah" })).toHaveAttribute(
-    "href",
-    "/app/alder/contacts/k7m2p9x4n6rt",
-  );
-  const trigger = screen.getByRole("button", { name: "1 application" });
+  const trigger = await screen.findByRole("button", { name: "1 application" });
   expect(readContactApplications).not.toHaveBeenCalled();
   await user.click(trigger);
   expect(

@@ -100,7 +100,7 @@ export const ContactsDirectory = ({
     restoreFocus(contactId);
   };
 
-  const query = search.trim().toLocaleLowerCase();
+  const query = search.toLocaleLowerCase();
   const shown = contacts.filter(
     (contact) =>
       contact.archived === archived &&

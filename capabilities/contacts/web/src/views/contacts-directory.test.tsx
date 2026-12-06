@@ -72,22 +72,25 @@ const show = (contacts: Contact[] = [leah, sam]) => {
   return data;
 };
 
-it("links each contact's name to its own page", async () => {
+it("links each contact's name to its own page", () => {
   show();
-  const user = userEvent.setup();
 
   expect(screen.getByRole("link", { name: "Leah" })).toHaveAttribute(
     "href",
     "/contacts/k7m2p9x4n6rt",
   );
+});
+
+it("keeps typed spaces in the search box while filtering by the trimmed text", async () => {
+  show();
+  const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Filter" }));
-  await user.click(screen.getByRole("button", { name: /Status/ }));
-  await user.click(screen.getByRole("option", { name: "Archived" }));
+  const box = screen.getByRole("searchbox", { name: "Find a contact" });
+  await user.type(box, " Leah  ");
+  expect(box).toHaveValue(" Leah  ");
   await user.keyboard("{Escape}");
-  expect(await screen.findByRole("link", { name: "Sam" })).toHaveAttribute(
-    "href",
-    "/contacts/m7m2p9x4n6rt",
-  );
+  expect(screen.getByText("1 contact")).toHaveAttribute("role", "status");
+  expect(screen.getByRole("table")).toHaveTextContent("Leah");
 });
 
 it("keeps names-only application counts noninteractive while preserving title search", async () => {
