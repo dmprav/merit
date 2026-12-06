@@ -2,7 +2,12 @@ import type { ContactsSource } from "@merit/contacts-web/contracts";
 import { available } from "@merit/query";
 
 import { grantWorkQueryKey } from "../../../shared/grant-work-query-key";
-import { readContacts, saveContact, readContactApplications } from "./server/contacts.functions";
+import {
+  readContact,
+  readContacts,
+  saveContact,
+  readContactApplications,
+} from "./server/contacts.functions";
 
 export const contactsSource: ContactsSource = {
   scope: grantWorkQueryKey,
@@ -29,5 +34,7 @@ export const contactsSource: ContactsSource = {
     },
   }),
   read: (workspaceSlug, signal) => readContacts({ data: { workspaceSlug }, signal }),
+  readContact: (workspaceSlug, publicId, signal) =>
+    readContact({ data: { workspaceSlug, publicId }, signal }),
   save: (data) => saveContact({ data }),
 };

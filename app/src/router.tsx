@@ -30,7 +30,7 @@ export const getRouter = () => {
         : (location.state.__TSR_key ?? location.href);
     },
     // On desktop the page scrolls in the shell's main region rather than the window, and a contained
-    // record scrolls its layout, side panel, or tab panel, depending on width.
+    // record scrolls its layout or tab panel, depending on width.
     scrollToTopSelectors: [
       '[data-scroll-restoration-id="main"]',
       '[data-scroll-restoration-id="properties-layout"]',

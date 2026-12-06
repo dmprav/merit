@@ -156,6 +156,18 @@ export const en = {
       },
       loading: { title: "Loading contacts…" },
     },
+    contact: {
+      unavailable: {
+        title: "Contact could not be loaded",
+        description: "We couldn’t load this contact. Please try again.",
+      },
+      notFound: {
+        title: "Contact not available",
+        description:
+          "This contact isn’t available to your account. It may have been removed or your access may have changed.",
+      },
+      loading: { title: "Loading the contact…" },
+    },
     team: {
       unavailable: {
         title: "Members & access could not be loaded",
@@ -236,6 +248,7 @@ export const en = {
     signIn: "Sign in · Merit",
     workspace: "Workspace · Merit",
     round: "Funding round · Merit",
+    contact: "Contact · Merit",
   },
   context: {
     example: "Example round",

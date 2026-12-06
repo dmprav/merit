@@ -37,9 +37,10 @@ import { Route as appSrcRoutesAssistantRouteImport } from './routes/assistant'
 import { Route as AdminDotorganizationsDotindexRouteImport } from './../../interfaces/admin/src/routes/admin.organizations.index'
 import { Route as AdminDotorganizationsDotorganizationIdRouteImport } from './../../interfaces/admin/src/routes/admin.organizations.$organizationId'
 import { Route as AppWorkspaceSlugActivityRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/activity'
-import { Route as AppWorkspaceSlugContactsRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/contacts'
 import { Route as AppWorkspaceSlugApplicationsIndexRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/applications/index'
 import { Route as AppWorkspaceSlugApplicationsApplicationRefRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/applications/$applicationRef'
+import { Route as AppWorkspaceSlugContactsIndexRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/contacts/index'
+import { Route as AppWorkspaceSlugContactsContactPublicIdRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/contacts/$contactPublicId'
 import { Route as AppWorkspaceSlugRoundsIndexRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/rounds/index'
 import { Route as AppWorkspaceSlugRoundsRoundRefRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/rounds/$roundRef'
 import { Route as AppWorkspaceSlugSettingsIndexRouteImport } from './../../interfaces/product/src/routes/app/$workspaceSlug/settings/index'
@@ -191,12 +192,6 @@ const AppWorkspaceSlugActivityRoute =
     path: '/activity',
     getParentRoute: () => AppWorkspaceSlugRouteRoute,
   } as any)
-const AppWorkspaceSlugContactsRoute =
-  AppWorkspaceSlugContactsRouteImport.update({
-    id: '/contacts',
-    path: '/contacts',
-    getParentRoute: () => AppWorkspaceSlugRouteRoute,
-  } as any)
 const AppWorkspaceSlugApplicationsIndexRoute =
   AppWorkspaceSlugApplicationsIndexRouteImport.update({
     id: '/applications/',
@@ -207,6 +202,18 @@ const AppWorkspaceSlugApplicationsApplicationRefRoute =
   AppWorkspaceSlugApplicationsApplicationRefRouteImport.update({
     id: '/applications/$applicationRef',
     path: '/applications/$applicationRef',
+    getParentRoute: () => AppWorkspaceSlugRouteRoute,
+  } as any)
+const AppWorkspaceSlugContactsIndexRoute =
+  AppWorkspaceSlugContactsIndexRouteImport.update({
+    id: '/contacts/',
+    path: '/contacts/',
+    getParentRoute: () => AppWorkspaceSlugRouteRoute,
+  } as any)
+const AppWorkspaceSlugContactsContactPublicIdRoute =
+  AppWorkspaceSlugContactsContactPublicIdRouteImport.update({
+    id: '/contacts/$contactPublicId',
+    path: '/contacts/$contactPublicId',
     getParentRoute: () => AppWorkspaceSlugRouteRoute,
   } as any)
 const AppWorkspaceSlugRoundsIndexRoute =
@@ -272,13 +279,14 @@ export interface FileRoutesByFullPath {
   '/app/': typeof AppIndexRoute
   '/admin/organizations/$organizationId': typeof AdminDotorganizationsDotorganizationIdRoute
   '/app/$workspaceSlug/activity': typeof AppWorkspaceSlugActivityRoute
-  '/app/$workspaceSlug/contacts': typeof AppWorkspaceSlugContactsRoute
   '/admin/organizations/': typeof AdminDotorganizationsDotindexRoute
   '/app/$workspaceSlug/applications/$applicationRef': typeof AppWorkspaceSlugApplicationsApplicationRefRoute
+  '/app/$workspaceSlug/contacts/$contactPublicId': typeof AppWorkspaceSlugContactsContactPublicIdRoute
   '/app/$workspaceSlug/rounds/$roundRef': typeof AppWorkspaceSlugRoundsRoundRefRoute
   '/app/$workspaceSlug/settings/members': typeof AppWorkspaceSlugSettingsMembersRoute
   '/app/$workspaceSlug/work/$assignmentId': typeof AppWorkspaceSlugWorkAssignmentIdRoute
   '/app/$workspaceSlug/applications/': typeof AppWorkspaceSlugApplicationsIndexRoute
+  '/app/$workspaceSlug/contacts/': typeof AppWorkspaceSlugContactsIndexRoute
   '/app/$workspaceSlug/rounds/': typeof AppWorkspaceSlugRoundsIndexRoute
   '/app/$workspaceSlug/settings/': typeof AppWorkspaceSlugSettingsIndexRoute
   '/app/$workspaceSlug/work/': typeof AppWorkspaceSlugWorkIndexRoute
@@ -309,13 +317,14 @@ export interface FileRoutesByTo {
   '/app': typeof AppIndexRoute
   '/admin/organizations/$organizationId': typeof AdminDotorganizationsDotorganizationIdRoute
   '/app/$workspaceSlug/activity': typeof AppWorkspaceSlugActivityRoute
-  '/app/$workspaceSlug/contacts': typeof AppWorkspaceSlugContactsRoute
   '/admin/organizations': typeof AdminDotorganizationsDotindexRoute
   '/app/$workspaceSlug/applications/$applicationRef': typeof AppWorkspaceSlugApplicationsApplicationRefRoute
+  '/app/$workspaceSlug/contacts/$contactPublicId': typeof AppWorkspaceSlugContactsContactPublicIdRoute
   '/app/$workspaceSlug/rounds/$roundRef': typeof AppWorkspaceSlugRoundsRoundRefRoute
   '/app/$workspaceSlug/settings/members': typeof AppWorkspaceSlugSettingsMembersRoute
   '/app/$workspaceSlug/work/$assignmentId': typeof AppWorkspaceSlugWorkAssignmentIdRoute
   '/app/$workspaceSlug/applications': typeof AppWorkspaceSlugApplicationsIndexRoute
+  '/app/$workspaceSlug/contacts': typeof AppWorkspaceSlugContactsIndexRoute
   '/app/$workspaceSlug/rounds': typeof AppWorkspaceSlugRoundsIndexRoute
   '/app/$workspaceSlug/settings': typeof AppWorkspaceSlugSettingsIndexRoute
   '/app/$workspaceSlug/work': typeof AppWorkspaceSlugWorkIndexRoute
@@ -349,13 +358,14 @@ export interface FileRoutesById {
   '/_product/app/': typeof AppIndexRoute
   '/_administration/admin/organizations/$organizationId': typeof AdminDotorganizationsDotorganizationIdRoute
   '/_product/app/$workspaceSlug/activity': typeof AppWorkspaceSlugActivityRoute
-  '/_product/app/$workspaceSlug/contacts': typeof AppWorkspaceSlugContactsRoute
   '/_administration/admin/organizations/': typeof AdminDotorganizationsDotindexRoute
   '/_product/app/$workspaceSlug/applications/$applicationRef': typeof AppWorkspaceSlugApplicationsApplicationRefRoute
+  '/_product/app/$workspaceSlug/contacts/$contactPublicId': typeof AppWorkspaceSlugContactsContactPublicIdRoute
   '/_product/app/$workspaceSlug/rounds/$roundRef': typeof AppWorkspaceSlugRoundsRoundRefRoute
   '/_product/app/$workspaceSlug/settings/members': typeof AppWorkspaceSlugSettingsMembersRoute
   '/_product/app/$workspaceSlug/work/$assignmentId': typeof AppWorkspaceSlugWorkAssignmentIdRoute
   '/_product/app/$workspaceSlug/applications/': typeof AppWorkspaceSlugApplicationsIndexRoute
+  '/_product/app/$workspaceSlug/contacts/': typeof AppWorkspaceSlugContactsIndexRoute
   '/_product/app/$workspaceSlug/rounds/': typeof AppWorkspaceSlugRoundsIndexRoute
   '/_product/app/$workspaceSlug/settings/': typeof AppWorkspaceSlugSettingsIndexRoute
   '/_product/app/$workspaceSlug/work/': typeof AppWorkspaceSlugWorkIndexRoute
@@ -388,13 +398,14 @@ export interface FileRouteTypes {
     | '/app/'
     | '/admin/organizations/$organizationId'
     | '/app/$workspaceSlug/activity'
-    | '/app/$workspaceSlug/contacts'
     | '/admin/organizations/'
     | '/app/$workspaceSlug/applications/$applicationRef'
+    | '/app/$workspaceSlug/contacts/$contactPublicId'
     | '/app/$workspaceSlug/rounds/$roundRef'
     | '/app/$workspaceSlug/settings/members'
     | '/app/$workspaceSlug/work/$assignmentId'
     | '/app/$workspaceSlug/applications/'
+    | '/app/$workspaceSlug/contacts/'
     | '/app/$workspaceSlug/rounds/'
     | '/app/$workspaceSlug/settings/'
     | '/app/$workspaceSlug/work/'
@@ -425,13 +436,14 @@ export interface FileRouteTypes {
     | '/app'
     | '/admin/organizations/$organizationId'
     | '/app/$workspaceSlug/activity'
-    | '/app/$workspaceSlug/contacts'
     | '/admin/organizations'
     | '/app/$workspaceSlug/applications/$applicationRef'
+    | '/app/$workspaceSlug/contacts/$contactPublicId'
     | '/app/$workspaceSlug/rounds/$roundRef'
     | '/app/$workspaceSlug/settings/members'
     | '/app/$workspaceSlug/work/$assignmentId'
     | '/app/$workspaceSlug/applications'
+    | '/app/$workspaceSlug/contacts'
     | '/app/$workspaceSlug/rounds'
     | '/app/$workspaceSlug/settings'
     | '/app/$workspaceSlug/work'
@@ -464,13 +476,14 @@ export interface FileRouteTypes {
     | '/_product/app/'
     | '/_administration/admin/organizations/$organizationId'
     | '/_product/app/$workspaceSlug/activity'
-    | '/_product/app/$workspaceSlug/contacts'
     | '/_administration/admin/organizations/'
     | '/_product/app/$workspaceSlug/applications/$applicationRef'
+    | '/_product/app/$workspaceSlug/contacts/$contactPublicId'
     | '/_product/app/$workspaceSlug/rounds/$roundRef'
     | '/_product/app/$workspaceSlug/settings/members'
     | '/_product/app/$workspaceSlug/work/$assignmentId'
     | '/_product/app/$workspaceSlug/applications/'
+    | '/_product/app/$workspaceSlug/contacts/'
     | '/_product/app/$workspaceSlug/rounds/'
     | '/_product/app/$workspaceSlug/settings/'
     | '/_product/app/$workspaceSlug/work/'
@@ -694,13 +707,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppWorkspaceSlugActivityRouteImport
       parentRoute: typeof AppWorkspaceSlugRouteRoute
     }
-    '/_product/app/$workspaceSlug/contacts': {
-      id: '/_product/app/$workspaceSlug/contacts'
-      path: '/contacts'
-      fullPath: '/app/$workspaceSlug/contacts'
-      preLoaderRoute: typeof AppWorkspaceSlugContactsRouteImport
-      parentRoute: typeof AppWorkspaceSlugRouteRoute
-    }
     '/_product/app/$workspaceSlug/applications/': {
       id: '/_product/app/$workspaceSlug/applications/'
       path: '/applications'
@@ -713,6 +719,20 @@ declare module '@tanstack/react-router' {
       path: '/applications/$applicationRef'
       fullPath: '/app/$workspaceSlug/applications/$applicationRef'
       preLoaderRoute: typeof AppWorkspaceSlugApplicationsApplicationRefRouteImport
+      parentRoute: typeof AppWorkspaceSlugRouteRoute
+    }
+    '/_product/app/$workspaceSlug/contacts/': {
+      id: '/_product/app/$workspaceSlug/contacts/'
+      path: '/contacts'
+      fullPath: '/app/$workspaceSlug/contacts/'
+      preLoaderRoute: typeof AppWorkspaceSlugContactsIndexRouteImport
+      parentRoute: typeof AppWorkspaceSlugRouteRoute
+    }
+    '/_product/app/$workspaceSlug/contacts/$contactPublicId': {
+      id: '/_product/app/$workspaceSlug/contacts/$contactPublicId'
+      path: '/contacts/$contactPublicId'
+      fullPath: '/app/$workspaceSlug/contacts/$contactPublicId'
+      preLoaderRoute: typeof AppWorkspaceSlugContactsContactPublicIdRouteImport
       parentRoute: typeof AppWorkspaceSlugRouteRoute
     }
     '/_product/app/$workspaceSlug/rounds/': {
@@ -783,12 +803,13 @@ const interfacesAdminSrcAppLayoutRouteWithChildren =
 
 interface AppWorkspaceSlugRouteRouteChildren {
   AppWorkspaceSlugActivityRoute: typeof AppWorkspaceSlugActivityRoute
-  AppWorkspaceSlugContactsRoute: typeof AppWorkspaceSlugContactsRoute
   AppWorkspaceSlugApplicationsApplicationRefRoute: typeof AppWorkspaceSlugApplicationsApplicationRefRoute
+  AppWorkspaceSlugContactsContactPublicIdRoute: typeof AppWorkspaceSlugContactsContactPublicIdRoute
   AppWorkspaceSlugRoundsRoundRefRoute: typeof AppWorkspaceSlugRoundsRoundRefRoute
   AppWorkspaceSlugSettingsMembersRoute: typeof AppWorkspaceSlugSettingsMembersRoute
   AppWorkspaceSlugWorkAssignmentIdRoute: typeof AppWorkspaceSlugWorkAssignmentIdRoute
   AppWorkspaceSlugApplicationsIndexRoute: typeof AppWorkspaceSlugApplicationsIndexRoute
+  AppWorkspaceSlugContactsIndexRoute: typeof AppWorkspaceSlugContactsIndexRoute
   AppWorkspaceSlugRoundsIndexRoute: typeof AppWorkspaceSlugRoundsIndexRoute
   AppWorkspaceSlugSettingsIndexRoute: typeof AppWorkspaceSlugSettingsIndexRoute
   AppWorkspaceSlugWorkIndexRoute: typeof AppWorkspaceSlugWorkIndexRoute
@@ -796,14 +817,16 @@ interface AppWorkspaceSlugRouteRouteChildren {
 
 const AppWorkspaceSlugRouteRouteChildren: AppWorkspaceSlugRouteRouteChildren = {
   AppWorkspaceSlugActivityRoute: AppWorkspaceSlugActivityRoute,
-  AppWorkspaceSlugContactsRoute: AppWorkspaceSlugContactsRoute,
   AppWorkspaceSlugApplicationsApplicationRefRoute:
     AppWorkspaceSlugApplicationsApplicationRefRoute,
+  AppWorkspaceSlugContactsContactPublicIdRoute:
+    AppWorkspaceSlugContactsContactPublicIdRoute,
   AppWorkspaceSlugRoundsRoundRefRoute: AppWorkspaceSlugRoundsRoundRefRoute,
   AppWorkspaceSlugSettingsMembersRoute: AppWorkspaceSlugSettingsMembersRoute,
   AppWorkspaceSlugWorkAssignmentIdRoute: AppWorkspaceSlugWorkAssignmentIdRoute,
   AppWorkspaceSlugApplicationsIndexRoute:
     AppWorkspaceSlugApplicationsIndexRoute,
+  AppWorkspaceSlugContactsIndexRoute: AppWorkspaceSlugContactsIndexRoute,
   AppWorkspaceSlugRoundsIndexRoute: AppWorkspaceSlugRoundsIndexRoute,
   AppWorkspaceSlugSettingsIndexRoute: AppWorkspaceSlugSettingsIndexRoute,
   AppWorkspaceSlugWorkIndexRoute: AppWorkspaceSlugWorkIndexRoute,

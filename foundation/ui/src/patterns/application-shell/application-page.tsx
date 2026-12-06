@@ -53,7 +53,7 @@ export const ApplicationPage = ({
       )}
       {/*
         The page's one scrolling region below the fixed top bar. A contained page keeps it still and
-        scrolls its own regions instead, so its header, tabs, and side panels stay in place.
+        scrolls its own regions instead, so its header, tabs, and panes stay in place.
       */}
       <div
         className={styles.scroller}

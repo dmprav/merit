@@ -208,7 +208,7 @@
 
 /*
  * A short viewport has no room to keep a heading and actions beside a reading space, so the
- * whole centered dialog or side panel scrolls, with its header and footer flowing with the content.
+ * whole centered dialog scrolls, with its header and footer flowing with the content.
  * Surfaces that promise a persistent footer, such as the assistant sheet, do not opt in.
  */
 @media (max-height: 30rem) {

@@ -28,7 +28,8 @@ export const WorkspaceState = ({
     | "activity"
     | "team"
     | "review"
-    | "contacts";
+    | "contacts"
+    | "contact";
   status:
     | "signed_out"
     | "unavailable"

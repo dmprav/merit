@@ -35,14 +35,7 @@
   "DateChoice": ["DateChoice"],
   "DateField": ["DateField"],
   "DescriptionList": ["DescriptionList", "DescriptionListItem"],
-  "Dialog": [
-    "ModalDialog",
-    "SidePanel",
-    "PopoverDialog",
-    "PickerPopover",
-    "DialogContent",
-    "FrameFooter"
-  ],
+  "Dialog": ["ModalDialog", "PopoverDialog", "PickerPopover", "DialogContent", "FrameFooter"],
   "Disclosure": ["Disclosure"],
   "Divider": ["Divider"],
   "EditorLoading": ["EditorLoading", "EditorClose"],

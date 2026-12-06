@@ -66,7 +66,9 @@ before checking a message. The resulting message must contain 1 to 16,000 charac
 - Closing a tab detaches its reader. Stop ends further assistant work, while an
   invitation already handed to delivery can still send. A stopped conversation
   can report the outcome or retry an eligible failed delivery without starting a
-  new model turn. A retry of an email Stop left unconfirmed still only resends the
+  new model turn. Retrying another eligible failed write requires fresh approval
+  and returns the conversation to Stopped after recording the outcome. A retry
+  of an email Stop left unconfirmed still only resends the
   email after a later turn completes. Resending an expired or revoked invitation
   remains unavailable.
   The [email guide](emails.md#ownership-and-delivery) explains delivery states.
@@ -179,8 +181,9 @@ the review run under the preview’s ID. The reviews worker sends the provider
 request and records the outcome; the conversation observes the same run through
 later steps. While the run is outstanding the action is `reviewing`; it ends
 `succeeded` with the saved review, `stopped` or `failed`. If the versions changed
-before acceptance, the action is `stale` and a fresh preview under the same run ID
-awaits approval.
+before acceptance, the action is `stale`. In an active turn, a fresh preview under
+the same run ID awaits approval. For a retry from a stopped conversation, Merit
+records the stale action and returns the conversation to `stopped`.
 
 Stop cancels outstanding review work. If saving won the race, the assistant reports
 the saved review. Closing a watch detaches its reader and leaves the run observable.

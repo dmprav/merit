@@ -47,70 +47,13 @@
   max-width: 36rem;
 }
 
-.sidePanelOverlay {
-  display: flex;
-  align-items: stretch;
-  justify-content: flex-end;
-}
-
-.sidePanel {
-  width: 100%;
-  max-width: 28rem;
-  height: 100dvh;
-  overflow: hidden;
-  border-inline-start: 1px solid var(--border);
-  background: var(--surface);
-  box-shadow: var(--dialog-shadow);
-}
-
 .centeredDialog {
   max-height: calc(100dvh - 2 * var(--frame-margin) - 2px);
-}
-
-.sidePanelDialog {
-  height: 100%;
-  max-height: 100dvh;
 }
 
 @media (max-width: 600px) {
   .centeredOverlay {
     /* Without room for a leading gap, the dialog centers between its margins. */
     --frame-top: 50dvh;
-  }
-
-  .sidePanel {
-    max-width: none;
-    border: 0;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .sidePanel[data-entering]:not([data-exiting]) {
-    animation: slide-in var(--motion-medium) ease-out;
-  }
-
-  .sidePanel[data-exiting] {
-    /* A separate animation lets React Aria wait for exit even if entrance is cancelled. */
-    animation: slide-out var(--motion-medium) ease-out forwards;
-  }
-}
-
-@keyframes slide-in {
-  from {
-    transform: translateX(100%);
-  }
-
-  to {
-    transform: translateX(0);
-  }
-}
-
-@keyframes slide-out {
-  from {
-    transform: translateX(0);
-  }
-
-  to {
-    transform: translateX(100%);
   }
 }

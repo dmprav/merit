@@ -56,14 +56,19 @@
   }
 }
 
-/* A list row as one destination; separating rows belongs to the list. */
+/*
+ * A list row as one destination; separating rows belongs to the list. The row is outdented by its
+ * padding, so its text meets the content edge and only its hover and focus background extend past it.
+ */
 .row {
+  --link-row-inset: var(--space-3);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-1);
   min-height: var(--target-touch);
-  padding: var(--space-3);
+  padding: var(--link-row-inset);
+  margin-inline: calc(-1 * var(--link-row-inset));
   border-radius: calc(var(--control-radius) - 2px);
   color: var(--foreground);
   font-size: var(--text-control);

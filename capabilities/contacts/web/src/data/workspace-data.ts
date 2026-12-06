@@ -1,30 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { Contact, ContactsData } from "../contracts";
-import { contactsOptions } from "./queries";
+import { contactOptions, contactsOptions } from "./queries";
 import { useContactsSource } from "./source";
 
-export const useWorkspaceContacts = (
+/**
+ * Saving and refreshing contacts, with no query observer: the caller supplies the read it shows,
+ * and `currentKey` names it, so a refresh reads only what is on screen.
+ */
+const useContactsCommands = (
   workspaceSlug: string,
-  initial: Contact[] = [],
-): ContactsData => {
+  currentKey: readonly unknown[],
+): Pick<ContactsData, "save" | "refresh" | "refreshCurrent"> => {
   const client = useQueryClient();
   const source = useContactsSource();
-  const options = contactsOptions(workspaceSlug, source);
-  const query = useQuery(options);
+  const directoryKey = contactsOptions(workspaceSlug, source).queryKey;
   const mutation = useMutation({ mutationFn: source.save });
 
   return {
-    contacts:
-      query.data?.status === "ok"
-        ? query.data.contacts.map((contact) => ({
-            ...contact,
-            applicationsSource: source.applications?.(workspaceSlug, contact),
-          }))
-        : initial,
-    readFailed: query.isError,
     refreshCurrent: async () => {
-      await client.invalidateQueries({ queryKey: options.queryKey }, { throwOnError: true });
+      await client.invalidateQueries({ queryKey: currentKey, exact: true }, { throwOnError: true });
     },
     refresh: async () => {
       await client.invalidateQueries(
@@ -35,8 +30,10 @@ export const useWorkspaceContacts = (
     save: async (input) => {
       const result = await mutation.mutateAsync(input);
       if (result.status === "ok") {
-        await client.cancelQueries({ queryKey: options.queryKey });
-        client.setQueryData(options.queryKey, (old) =>
+        // A directory that was never read has nothing to patch; the patch then does nothing. `exact`
+        // leaves the applications lists under the same key prefix to finish loading.
+        await client.cancelQueries({ queryKey: directoryKey, exact: true });
+        client.setQueryData(directoryKey, (old) =>
           old?.status === "ok"
             ? {
                 ...old,
@@ -60,5 +57,38 @@ export const useWorkspaceContacts = (
 
       return result;
     },
+  };
+};
+
+export const useWorkspaceContacts = (
+  workspaceSlug: string,
+  initial: Contact[] = [],
+): ContactsData => {
+  const source = useContactsSource();
+  const options = contactsOptions(workspaceSlug, source);
+  const query = useQuery(options);
+  const commands = useContactsCommands(workspaceSlug, options.queryKey);
+
+  return {
+    ...commands,
+    contacts: query.data?.status === "ok" ? query.data.contacts : initial,
+    readFailed: query.isError,
+  };
+};
+
+/**
+ * The contact page's data: the one contact the route read, never the directory. Saving still
+ * patches a directory that is cached, and refreshing reads the route's contact and applications.
+ */
+export const useWorkspaceContact = (workspaceSlug: string, contact: Contact) => {
+  const source = useContactsSource();
+  const commands = useContactsCommands(
+    workspaceSlug,
+    contactOptions(workspaceSlug, contact.publicId, source).queryKey,
+  );
+
+  return {
+    data: { ...commands, contacts: [contact], readFailed: false } satisfies ContactsData,
+    applicationsSource: source.applications?.(workspaceSlug, contact),
   };
 };

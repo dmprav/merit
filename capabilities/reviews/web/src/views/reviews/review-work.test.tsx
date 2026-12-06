@@ -198,6 +198,7 @@ it.each([
   };
   const source: ContactsSource = {
     scope: (workspace) => [workspace],
+    readContact: vi.fn(),
     read: vi.fn().mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [] }),
     save: vi.fn(),
   };
@@ -239,6 +240,7 @@ it.each(["current", "legacy"] as const)(
   async (format) => {
     const source: ContactsSource = {
       scope: (workspace) => [workspace],
+      readContact: vi.fn(),
       read: vi.fn().mockResolvedValue({
         status: "ok",
         workspaceName: "Alder",
@@ -932,6 +934,7 @@ it.each([
     await seedConflictingReview(mode, assessment.contactId, date);
     const source: ContactsSource = {
       scope: (workspace) => [workspace],
+      readContact: vi.fn(),
       read: vi.fn().mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [] }),
       save: vi.fn(),
     };
@@ -960,12 +963,14 @@ it("keeps a conflicting record draft editable while resolving reviewer details",
   await seedConflictingReview("record", "new-reviewer");
   const source: ContactsSource = {
     scope: (workspace) => [workspace],
+    readContact: vi.fn(),
     read: vi.fn<ContactsSource["read"]>().mockResolvedValue({
       status: "ok",
       workspaceName: "Alder",
       contacts: [
         {
           id: "new-reviewer",
+          publicId: "k7m2p9x4n6rt",
           name: "New Reviewer",
           email: "new@example.test",
           affiliation: "",
@@ -992,6 +997,7 @@ it("keeps a conflicting record draft editable while resolving reviewer details",
 it("requests a review from the Add menu and returns focus to Add when the picker closes", async () => {
   const source: ContactsSource = {
     scope: (workspace) => [workspace],
+    readContact: vi.fn(),
     read: vi.fn().mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [] }),
     save: vi.fn(),
   };
@@ -1013,6 +1019,7 @@ it("requests a review from the Add menu and returns focus to Add when the picker
 it("returns focus to Add after a reviewer is chosen and the request is saved", async () => {
   const source: ContactsSource = {
     scope: (workspace) => [workspace],
+    readContact: vi.fn(),
     read: vi.fn().mockResolvedValue({
       status: "ok",
       workspaceName: "Alder",

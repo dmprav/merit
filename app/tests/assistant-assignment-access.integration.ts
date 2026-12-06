@@ -3,12 +3,20 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
-import { initialState, recordReceipt } from "@merit/assistant/domain";
-import { createAssistantStore } from "@merit/assistant/server/store";
-import { withDatabase, type DatabaseRunner } from "@merit/db";
+import { createAssistantCatalog } from "@merit/assistant-ai";
+import { initialState, newAction, recordReceipt } from "@merit/assistant/domain";
+import type { AssistantDecision } from "@merit/assistant/model";
+import { createAssistantTurns, type AssistantRuntimeCatalog } from "@merit/assistant/server";
+import { bindAssistantTurnStore, createAssistantStore } from "@merit/assistant/server/store";
+import type { AssistantReceipt } from "@merit/assistant/tools";
+import { withDatabase, type Database, type DatabaseRunner } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { actor as manager, workspaceSlug } from "@merit/organizations/testing/workspace";
+import { writeWorkspace } from "@merit/organizations/transactions";
 import { createInlineReviewerService } from "@merit/reviews/testing";
 import { reviewerTest, sam as reviewer } from "@merit/reviews/testing/reviewer";
+
+import { createToolOperations } from "../src/server/services.server";
 
 const reviews = (database: DatabaseRunner) =>
   createInlineReviewerService({
@@ -17,6 +25,42 @@ const reviews = (database: DatabaseRunner) =>
     reviewerUrl: (_slug, id) => id,
     managerUrl: (_slug, id) => id,
   });
+
+const assistantTurns = (
+  run: DatabaseRunner,
+  store: ReturnType<typeof createAssistantStore>,
+  call: Extract<AssistantDecision, { kind: "calls" }>["calls"][number],
+  afterRead?: (tx: Database, receipt: AssistantReceipt) => Promise<void>,
+) => {
+  const catalog = (actor: Actor, workspace: string, tx?: Database): AssistantRuntimeCatalog => {
+    const operations = createToolOperations(
+      { database: tx ? (operation) => operation(tx) : run, startReviewerMessage: async () => true },
+      { linkBase: "https://merit.test", deferReviewerDelivery: true },
+    );
+    const tools = createAssistantCatalog(actor, workspace, {
+      ...operations,
+      readWorkspace: operations.organizations.readWorkspace,
+    });
+    return {
+      ...tools,
+      read: async (name, input) => {
+        const receipt = await tools.read(name, input);
+        if (tx && afterRead) {
+          await afterRead(tx, receipt);
+        }
+        return receipt;
+      },
+      deliver: vi.fn(),
+      retryDelivery: vi.fn(),
+    };
+  };
+
+  return createAssistantTurns({
+    store: bindAssistantTurnStore({ store, catalog }),
+    model: async () => ({ kind: "calls", calls: [call] }),
+    catalog,
+  });
+};
 
 const it = reviewerTest.extend(
   "scenario",
@@ -41,8 +85,12 @@ const it = reviewerTest.extend(
         },
       });
 
-    const manage = (action: "cancel" | "reinstate" | "clear_conflict", expectedRevision: number) =>
-      service.manage(manager, {
+    const manage = (
+      action: "cancel" | "reinstate" | "clear_conflict",
+      expectedRevision: number,
+      runner: DatabaseRunner = run,
+    ) =>
+      reviews(runner).manage(manager, {
         ...address,
         assignmentId,
         action,
@@ -65,7 +113,58 @@ const it = reviewerTest.extend(
         note: action === "report_conflict" ? "I work with the applicant" : "",
       });
 
-    return { store, chat, manage, respond, service, assignmentId };
+    const waitForBlocked = (pid: number) =>
+      vi.waitFor(
+        async () => {
+          const waiting = await database.client.query<{ blocked: boolean }>(
+            `select exists(select 1 from pg_locks where not granted
+             and $1 = any(pg_blocking_pids(pid))) as blocked`,
+            [pid],
+          );
+          expect(waiting.rows[0]?.blocked, `expected a session blocked by backend ${pid}`).toBe(
+            true,
+          );
+        },
+        { timeout: 2500 },
+      );
+
+    const cancelWhileWaiting = async <T>(step: () => Promise<T>) => {
+      let pending: Promise<T> | undefined;
+      try {
+        await run((db) =>
+          writeWorkspace(db, manager.userId, workspaceSlug, async (tx) => {
+            // Start with just the workspace lock so a waiter cannot be blocked on the chat or assignment.
+            const held = await tx.execute<{ pid: number }>(
+              sql`select pg_backend_pid() as pid from organizations where id = ${workspaceSlug} for share`,
+            );
+            const pid = held.rows[0]?.pid;
+            assert(pid);
+            pending = step();
+            void pending.catch(() => undefined);
+            await waitForBlocked(pid);
+            expect(await manage("cancel", 0, (operation) => operation(tx))).toMatchObject({
+              status: "ok",
+              value: { status: "cancelled" },
+            });
+          }),
+        );
+      } finally {
+        await Promise.allSettled([pending]);
+      }
+      return pending;
+    };
+
+    return {
+      run,
+      store,
+      chat,
+      manage,
+      respond,
+      service,
+      assignmentId,
+      waitForBlocked,
+      cancelWhileWaiting,
+    };
   },
 );
 
@@ -136,7 +235,6 @@ it("keeps an evidence chat unavailable after a conflict is cleared and the revie
 });
 
 it("invalidates the chat when revocation races its first saved assignment dependency", async ({
-  database,
   scenario: s,
 }) => {
   const chat = await s.store.create(reviewer, workspaceSlug);
@@ -150,13 +248,7 @@ it("invalidates the chat when revocation races its first saved assignment depend
         assert(pid);
         cancellation = s.manage("cancel", 0);
         // The manager has started revoking this assignment while the first receipt is still private.
-        await vi.waitFor(async () => {
-          const waiting = await database.client.query<{ blocked: boolean }>(
-            "select exists(select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))) as blocked",
-            [pid],
-          );
-          expect(waiting.rows[0]?.blocked).toBe(true);
-        });
+        await s.waitForBlocked(pid);
         return {
           status: "completed",
           state: {
@@ -176,6 +268,124 @@ it("invalidates the chat when revocation races its first saved assignment depend
   expect(await s.store.read(reviewer, workspaceSlug, chat.id)).toMatchObject({
     status: "unavailable",
   });
+});
+
+it("invalidates a chat after a worker step saves its first assignment evidence", async ({
+  scenario: s,
+}) => {
+  expect(await s.respond("accept", 0)).toMatchObject({ status: "ok" });
+  const chat = await s.store.create(reviewer, workspaceSlug);
+  const address = [reviewer, workspaceSlug, chat.id] as const;
+  const read = { name: "get_reviewer_assignment", input: { assignmentId: s.assignmentId } };
+  const dependency = {
+    kind: "assignment",
+    assignmentId: s.assignmentId,
+    active: true,
+    evidence: true,
+  };
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const received = vi.fn<(pid: number) => void>();
+  const turns = assistantTurns(s.run, s.store, read, async (tx, receipt) => {
+    expect(receipt.result.status).toBe("ok");
+    expect(receipt.dependencies).toContainEqual(dependency);
+    const session = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+    const pid = session.rows[0]?.pid;
+    assert(pid);
+    received(pid);
+    await held;
+  });
+  await turns.start(...address, { message: `Read assignment ${s.assignmentId}` });
+  const step = turns.advance(...address);
+  void step.catch(() => undefined);
+  let cancellation: ReturnType<typeof s.manage> | undefined;
+  try {
+    await vi.waitFor(() => expect(received).toHaveBeenCalled(), { timeout: 2500 });
+    const pid = received.mock.calls[0]?.[0];
+    assert(pid);
+    cancellation = s.manage("cancel", 1);
+    void cancellation.catch(() => undefined);
+    await s.waitForBlocked(pid);
+  } finally {
+    release();
+    await Promise.allSettled([step, cancellation]);
+  }
+
+  expect(await step).toBe("progressed");
+  expect(await cancellation).toMatchObject({ status: "ok", value: { status: "cancelled" } });
+  expect(await s.manage("reinstate", 2)).toMatchObject({ status: "ok" });
+  const saved = await s.store.read(...address);
+  expect(saved?.status).toBe("unavailable");
+  expect(saved?.state.dependencies).toContainEqual(dependency);
+  expect(await turns.open(...address)).toBeNull();
+});
+
+const acceptAssignment = (assignmentId: string) => ({
+  name: "respond_to_review",
+  input: { assignmentId, action: "accept", expectedRevision: 0, commandId: randomUUID(), note: "" },
+});
+
+it("waits for revocation before executing the approved assignment response", async ({
+  scenario: s,
+}) => {
+  const call = acceptAssignment(s.assignmentId);
+  const turns = assistantTurns(s.run, s.store, call);
+  const chat = await turns.create(reviewer, workspaceSlug);
+  const address = [reviewer, workspaceSlug, chat.id] as const;
+  await turns.start(...address, { message: "Accept my review assignment" });
+  expect(await turns.advance(...address)).toBe("progressed");
+  const group = (await turns.open(...address))?.groups[0];
+  const action = group?.actions[0];
+  assert(group && action);
+  expect(
+    await turns.approve(...address, { previewId: group.id, actionIds: [action.id] }),
+  ).toMatchObject({ status: "running" });
+
+  expect(await s.cancelWhileWaiting(() => turns.advance(...address))).toBe("waiting");
+  expect(await turns.open(...address)).toBeNull();
+  expect(await s.store.read(...address)).toMatchObject({
+    status: "unavailable",
+    state: { groups: [{ actions: [{ status: "approved" }] }] },
+  });
+  expect(
+    await s.service.read(reviewer, { workspaceSlug, assignmentId: s.assignmentId }),
+  ).toMatchObject({ status: "ok", value: { assignment: { status: "cancelled", revision: 1 } } });
+});
+
+it("waits for revocation before retrying an assignment response preview", async ({
+  scenario: s,
+}) => {
+  const call = acceptAssignment(s.assignmentId);
+  const turns = assistantTurns(s.run, s.store, call);
+  const preview = { ...call, targets: [], effects: [] };
+  const action = { ...newAction(preview), status: "failed" as const, retry: preview };
+  const group = { id: randomUUID(), actions: [action] };
+  const chat = await s.store.create(reviewer, workspaceSlug, {
+    status: "completed",
+    state: {
+      ...initialState(),
+      groups: [group],
+      dependencies: [
+        { kind: "assignment", assignmentId: s.assignmentId, active: true, evidence: false },
+      ],
+    },
+  });
+  const address = [reviewer, workspaceSlug, chat.id] as const;
+
+  const retry = () => turns.retry(...address, { previewId: group.id, actionId: action.id });
+
+  expect(await turns.open(...address)).toMatchObject({
+    status: "completed",
+    groups: [{ actions: [{ status: "failed", canRetry: true }] }],
+  });
+
+  expect(await s.cancelWhileWaiting(retry)).toBeNull();
+  expect(await turns.open(...address)).toBeNull();
+  const saved = await s.store.read(...address);
+  expect(saved?.status).toBe("unavailable");
+  expect(saved?.state.groups).toEqual([group]);
 });
 
 it("commits an authorized conflict report while closing the chat that used assignment evidence", async ({

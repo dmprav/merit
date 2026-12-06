@@ -68,6 +68,7 @@ it.each([
   ["/app/alder/rounds/round-1", "/app/:workspace/rounds/:round"],
   ["/app/alder/applications/app-1?guide=workshop", "/app/:workspace/applications/:application"],
   ["/app/alder/contacts", "/app/:workspace/contacts"],
+  ["/app/alder/contacts/k7m2p9x4n6rt?q=Sam", "/app/:workspace/contacts/:contact"],
   ["/app/alder/settings/members", "/app/:workspace/settings/members"],
   ["/app/alder/work", "/app/:workspace/work"],
   ["/app/alder/work/assign-123", "/app/:workspace/work/:assignment"],
@@ -84,7 +85,7 @@ it.each([
 
 it.each([
   ["/invitations"],
-  ["/app/alder/contacts/contact-7"],
+  ["/app/alder/contacts/k7m2p9x4n6rt/applications"],
   ["/app/alder/unknown"],
   ["/alder-foundation?token=123"],
 ])("records the unrecognized path %s as /*other", (path) => {

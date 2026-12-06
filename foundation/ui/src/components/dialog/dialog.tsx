@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
+import { DialogTrigger } from "react-aria-components/Dialog";
 import { Popover, type PopoverProps } from "react-aria-components/Popover";
 
 import {
@@ -11,7 +11,7 @@ import {
 import { compactQuery, useMediaQuery } from "../../foundations/viewport";
 import { DialogContent, DialogFrameContext } from "./dialog-content";
 import styles from "./dialog.module.css";
-import { FrameHeader, FrameOutlineContext, frameRoot } from "./frame";
+import { FrameHeader, FrameRoot } from "./frame";
 import { FramedDialog, type FramedDialogProps } from "./framed-dialog";
 import { RetainedDialogContent } from "./modal-frame";
 
@@ -23,23 +23,16 @@ export { FrameFooter } from "./frame";
  * choose the frame by what the person needs to do. ModalDialog is a centered dialog for a bounded
  * task, such as reading short information or a submitted record; forms use FormDialog and
  * consequential actions use ConfirmationDialog. Frames have no visual options; a new task gets a
- * new frame, not an option on an existing one. Supply `title`. ModalDialog and SidePanel take a
+ * new frame, not an option on an existing one. Supply `title`. ModalDialog takes a
  * `trigger` or controlled isOpen and onOpenChange; omit `trigger` for a dialog the feature opens
  * itself, and focus returns to where it was. For work within a fixed parent, add `context` and a
- * localized `contextLabel`, such as "Round: Community grants". Inside ModalDialog and SidePanel,
+ * localized `contextLabel`, such as "Round: Community grants". Inside ModalDialog,
  * put the body in DialogContent. The close control is labelled "Close dialog". Backdrop presses
- * never dismiss a modal dialog or side panel; isDismissDisabled guards close, Escape and outside
+ * never dismiss a modal dialog; isDismissDisabled guards close, Escape and outside
  * dismissal together while an operation must stay visible. Modal surfaces use the dialog shadow and
  * the panel radius. Focus is contained and returns to the trigger.
  */
-export const ModalDialog = (props: FramedDialogProps) => <FramedDialog {...props} frame="center" />;
-
-/**
- * Records related to a row, in a full-height panel at the end edge, full screen up to 600px wide.
- * Keep related records as native links. It takes the same `title`, `trigger` or controlled isOpen
- * and onOpenChange, `context` and DialogContent body as ModalDialog.
- */
-export const SidePanel = (props: FramedDialogProps) => <FramedDialog {...props} frame="end" />;
+export const ModalDialog = (props: FramedDialogProps) => <FramedDialog {...props} />;
 
 const pixelAlignedTriggerRect = (target: Element) => {
   const rect = target.getBoundingClientRect();
@@ -91,7 +84,6 @@ const FloatingDialog = ({
   const compact = useMediaQuery(compactQuery);
   const picker = appearance === "picker";
   const [pickerScrollAnchor] = useState(createPickerScrollAnchor);
-  const root = frameRoot("popover", styles.dialog);
 
   return (
     <DialogTrigger
@@ -120,9 +112,11 @@ const FloatingDialog = ({
       >
         {({ isExiting }) => (
           <RetainedDialogContent isOpen={!isExiting}>
-            <Dialog
-              // A picker has no frame anatomy but starts its outline as a popover does.
-              {...(picker ? { className: styles.dialog } : root.rootProps)}
+            <FrameRoot
+              as="dialog"
+              placement={picker ? undefined : "popover"}
+              outlinePlacement="popover"
+              className={styles.dialog}
               aria-label={picker ? title : undefined}
             >
               {({ close }) => {
@@ -130,24 +124,22 @@ const FloatingDialog = ({
 
                 return (
                   <DialogFrameContext value={{ framed: !picker, title }}>
-                    <FrameOutlineContext value={root.outline}>
-                      {picker ? (
-                        content
-                      ) : (
-                        <>
-                          <FrameHeader
-                            title={title}
-                            isDismissDisabled={isDismissDisabled}
-                            close={close}
-                          />
-                          <DialogContent footer={footer}>{content}</DialogContent>
-                        </>
-                      )}
-                    </FrameOutlineContext>
+                    {picker ? (
+                      content
+                    ) : (
+                      <>
+                        <FrameHeader
+                          title={title}
+                          isDismissDisabled={isDismissDisabled}
+                          close={close}
+                        />
+                        <DialogContent footer={footer}>{content}</DialogContent>
+                      </>
+                    )}
                   </DialogFrameContext>
                 );
               }}
-            </Dialog>
+            </FrameRoot>
           </RetainedDialogContent>
         )}
       </Popover>

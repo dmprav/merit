@@ -36,7 +36,7 @@ const revealFocusedControl = (event: FocusEvent<HTMLDivElement>) => {
 
 /**
  * A named, keyboard-scrollable body with optional persistent feedback and actions. Works directly
- * inside ModalDialog or SidePanel, or inside a bounded form; PopoverDialog supplies its own body.
+ * inside ModalDialog, or inside a bounded form; PopoverDialog supplies its own body.
  * `children` scroll, `feedback` stays above the `footer` actions, `reading` sets reading
  * typography, and `label` renames the scroll region. Group content into titled sections with
  * `Sections` and `Section` from `@merit/ui/sections`; the body decides their headings and the

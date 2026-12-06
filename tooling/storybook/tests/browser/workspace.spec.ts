@@ -294,7 +294,7 @@ test(
 );
 
 test(
-  "contact search keeps the toolbar stable and related applications reachable",
+  "contact search keeps the toolbar stable and shows application counts as text",
   { tag: "@cross-browser" },
   async ({ page }, testInfo) => {
     await page.goto("/iframe.html?id=features-contacts-directory--overview&viewMode=story");
@@ -314,17 +314,8 @@ test(
     await expect(search).toHaveValue("");
     await page.keyboard.press("Escape");
     expect((await table.boundingBox())!.y).toBeCloseTo(tableTop, 0);
-    const related = table.getByRole("button", { name: "1 application", exact: true });
-    await related.click();
-    const dialog = page.getByRole("dialog", { name: "Related applications: Leah Martin" });
-    await expect(
-      dialog.getByRole("link", {
-        name: "Neighbour Table Contact for the applicant in Community grants 2026",
-        exact: true,
-      }),
-    ).toHaveAttribute("href", /\/applications\//);
-    await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
-    await expect(related).toBeFocused();
+    await expect(table.getByText("1 application", { exact: true })).toBeVisible();
+    await expect(table.getByRole("button", { name: "1 application", exact: true })).toHaveCount(0);
 
     await checkPage(page);
     await page.screenshot({ path: testInfo.outputPath("contacts-toolbar.png") });
@@ -332,21 +323,16 @@ test(
 );
 
 test(
-  "contact application side panel bounds a long list and keeps the close action reachable",
+  "contact page applications stay within the page and Load more keeps focus",
   { tag: "@cross-browser" },
   async ({ page }) => {
-    // Above 30rem of height only the list scrolls; shorter viewports scroll the whole panel.
-    await page.setViewportSize({ width: page.viewportSize()!.width, height: 520 });
     await page.goto(
-      "/iframe.html?id=features-contacts-directory--many-applications&viewMode=story",
+      "/iframe.html?id=features-contacts-contact-page--many-applications&viewMode=story",
     );
     await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
-    const dialog = page.getByRole("dialog", { name: "Related applications: Leah Martin" });
-    await expect(dialog).toHaveAttribute("data-modal-dialog", "end");
-    const titles = dialog.getByRole("region", { name: "Related applications: Leah Martin" });
-    await expect(dialog.getByRole("listitem")).toHaveCount(30);
-    const links = dialog.getByRole("link");
-    await expect(links).toHaveCount(30);
+    const main = page.getByRole("main");
+    const links = main.getByRole("link", { name: / in / });
+    await expect(links).toHaveCount(20);
     await expect(links.first()).toHaveAccessibleName(
       "Neighbour Table Contact for the applicant in Community grants 2026",
     );
@@ -357,39 +343,27 @@ test(
       "School holiday kitchens Provided an assessment in Stronger communities",
     );
     await expect(links.first()).toHaveAttribute("href", /\/applications\//);
-    await expect
-      .poll(() => titles.evaluate((node) => node.scrollHeight - node.clientHeight))
-      .toBeGreaterThan(0);
-    await expect(
-      dialog.getByRole("button", { name: "Close dialog", exact: true }),
-    ).toBeInViewport();
-    const close = dialog.getByRole("button", { name: "Close dialog", exact: true });
-    const closeTop = (await close.boundingBox())!.y;
+
+    const more = main.getByRole("button", { name: "Load more applications", exact: true });
+    await more.scrollIntoViewIfNeeded();
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await expect(links).toHaveCount(40);
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(links).toHaveCount(45);
+    await expect(more).toHaveCount(0);
+
+    // A long list grows the page, not its width: nothing spills sideways.
     const viewport = page.viewportSize()!;
-    const frame = (await dialog.boundingBox())!;
-    expect(frame.x + frame.width).toBeCloseTo(viewport.width, 0);
-    expect(frame.height).toBeCloseTo(viewport.height, 0);
-    if (viewport.width <= 600) {
-      expect(frame.x).toBe(0);
-    }
-    await titles.focus();
-    await page.keyboard.press("End");
-    await expect.poll(() => titles.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-    expect((await close.boundingBox())!.y).toBeCloseTo(closeTop, 0);
     await expect
-      .poll(() => dialog.evaluate((node) => node.scrollWidth - node.clientWidth))
-      .toBeLessThanOrEqual(1);
-    await links.last().focus();
-    await expect(links.last()).toBeInViewport();
-    await expect(
-      dialog.getByRole("button", { name: "Close dialog", exact: true }),
-    ).toBeInViewport();
-    await page.keyboard.press("Tab");
-    await expect(close).toBeFocused();
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+      .toBeLessThanOrEqual(0);
+    const last = links.last();
+    await last.scrollIntoViewIfNeeded();
+    const box = (await last.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
     await checkPage(page);
-    await page.keyboard.press("Escape");
-    await expect(dialog).not.toBeVisible();
-    await expect(page.getByRole("button", { name: "30 applications", exact: true })).toBeFocused();
   },
 );
 

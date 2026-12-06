@@ -41,7 +41,15 @@ beforeEach(() => {
 const show = (entry: "directory" | "picker") => {
   const data: ContactsData = {
     contacts: [
-      { id: "sam", name: "Saved person", email: "", affiliation: "", archived: false, revision: 3 },
+      {
+        id: "sam",
+        publicId: "k7m2p9x4n6rt",
+        name: "Saved person",
+        email: "",
+        affiliation: "",
+        archived: false,
+        revision: 3,
+      },
     ],
     readFailed: false,
     save: vi.fn().mockResolvedValue({ status: "unavailable" }),
@@ -58,6 +66,11 @@ const show = (entry: "directory" | "picker") => {
             data={data}
             contacts={data.contacts}
             renderApplicationLink={(record) => record.title}
+            renderContactLink={(_contact, children) => children}
+            search=""
+            archived={false}
+            onSearchChange={vi.fn()}
+            onArchivedChange={vi.fn()}
           />
         ) : (
           <ContactPicker

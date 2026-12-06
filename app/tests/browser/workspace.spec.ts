@@ -95,7 +95,7 @@ test("an unvisited workspace page offers recovery offline and retries in the sam
     expect(error).toMatchObject({
       type: "console",
       message: expect.stringMatching(
-        /net::ERR_INTERNET_DISCONNECTED|Failed to fetch dynamically imported module: .*contacts\.tsx|JSHandle@object\s+The above error occurred in the <MatchInnerImpl> component/,
+        /net::ERR_INTERNET_DISCONNECTED|Failed to fetch dynamically imported module: .*contacts(?:\/index)?\.tsx|JSHandle@object\s+The above error occurred in the <MatchInnerImpl> component/,
       ),
     }),
   );

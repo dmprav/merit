@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, mocked, waitFor, within } from "storybook/test";
+import { expect, mocked, spyOn, waitFor, within } from "storybook/test";
 
+import type { AssistantCommand } from "@merit/assistant/wire";
 import { teamFixture } from "@merit/organizations-web/testing";
 import { WorkflowRefreshRetryDelays } from "@merit/query/refresh";
 import { ApplicationPage, ApplicationStage } from "@merit/ui/application-shell";
 
 import { StoryEnvironment } from "../../../tests/storybook";
+import { MeritAiSettings } from "../workspace/merit-ai-settings";
 import {
   readTeam,
   inviteMember,
@@ -148,7 +150,38 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Owner: Story = {};
+export const Owner: Story = {
+  args: { settings: <MeritAiSettings slug="alder" /> },
+  beforeEach: () => {
+    let enabled = false;
+    const original = globalThis.fetch;
+    const mock = spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (input !== "/api/assistant/alder" || typeof init?.body !== "string") {
+        return original(input, init);
+      }
+      const command = JSON.parse(init.body) as AssistantCommand;
+      if (command.action === "set_consent") {
+        enabled = command.enabled;
+      }
+      return Response.json({ configured: true, enabled, provider: "Anthropic", model: null });
+    });
+    return () => mock.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    const settings = within(canvas.getByRole("region", { name: "Merit AI" }));
+    const directory = within(canvas.getByRole("region", { name: "Workspace directory" }));
+    await expect(settings.getByRole("heading", { name: "Merit AI", level: 2 })).toBeVisible();
+    await expect(await settings.findByRole("button", { name: "Enable Merit AI" })).toBeEnabled();
+    await expect(
+      directory.getByRole("heading", { name: "Workspace directory", level: 2 }),
+    ).toBeVisible();
+    await expect(directory.getByRole("tab", { name: /^Members/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(directory.getByRole("tab", { name: /^Invitations/ })).toBeVisible();
+  },
+};
 export const OwnerAccess: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
     const body = within(canvasElement.ownerDocument.body);

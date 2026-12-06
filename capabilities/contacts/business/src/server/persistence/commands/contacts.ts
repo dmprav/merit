@@ -9,11 +9,12 @@ type StoredContact = typeof contacts.$inferSelect;
 export const insertContact = (db: Transaction, values: typeof contacts.$inferInsert) =>
   db.insert(contacts).values(values);
 
+/** Save the profile; the database assigns a new contact's public ID and never changes it. */
 export const saveContactProfile = async (
   db: Transaction,
   before: StoredContact | null,
-  after: StoredContact,
-) => {
+  after: Omit<StoredContact, "publicId">,
+): Promise<StoredContact | null> => {
   if (
     before &&
     before.name === after.name &&
@@ -25,15 +26,19 @@ export const saveContactProfile = async (
   }
 
   if (before) {
-    await db.update(contacts).set(after).where(eq(contacts.id, after.id));
-    return after;
+    const { name, email, affiliation, archived, revision } = after;
+    await db
+      .update(contacts)
+      .set({ name, email, affiliation, archived, revision })
+      .where(eq(contacts.id, after.id));
+    return { ...after, publicId: before.publicId };
   }
 
   // The id is globally unique, so a refused claim means another workspace holds it.
-  const inserted = await db
+  const [inserted] = await db
     .insert(contacts)
     .values(after)
     .onConflictDoNothing({ target: contacts.id })
-    .returning({ id: contacts.id });
-  return inserted.length > 0 ? after : null;
+    .returning();
+  return inserted ?? null;
 };
