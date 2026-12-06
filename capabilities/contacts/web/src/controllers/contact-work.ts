@@ -8,6 +8,28 @@ import { useContactDrafts } from "./drafts";
 /** The element focus returns to; null names no specific contact: a new contact, or one no longer listed. */
 type FocusTarget = (contactId: string | null) => HTMLElement | null;
 
+/** Marks the controls that open contact work, so focus resting on one of them is still ours to move. */
+export const workTrigger = { "data-contact-work-trigger": "" } as const;
+
+const workSurfaces =
+  '[data-contact-work-trigger], [role="menu"], [role="dialog"], [role="alertdialog"]';
+
+/**
+ * Focus is ours to restore when it rests on the page body, on a control that was disabled while
+ * saving or left the page (a browser keeps reporting those until its next frame), or on the
+ * work's own trigger, menu or dialog as they close. Anywhere else a person moved it, and it stays.
+ */
+const focusIsLost = () => {
+  const active = document.activeElement;
+  return (
+    !active ||
+    active === document.body ||
+    !active.isConnected ||
+    active.matches(":disabled") ||
+    active.closest(workSurfaces) !== null
+  );
+};
+
 const useFocusRestore = ({ blocked, target }: { blocked: boolean; target: FocusTarget }) => {
   const [request, setRequest] = useState<{ contactId: string | null } | null>(null);
   const resolve = useEffectEvent(target);
@@ -20,8 +42,7 @@ const useFocusRestore = ({ blocked, target }: { blocked: boolean; target: FocusT
     const frame = requestAnimationFrame(() => {
       setRequest(null);
       // Focus a person moved elsewhere while a slow save ran stays where they put it.
-      const active = document.activeElement;
-      if (!active || active === document.body) {
+      if (focusIsLost()) {
         resolve(request.contactId)?.focus();
       }
     });

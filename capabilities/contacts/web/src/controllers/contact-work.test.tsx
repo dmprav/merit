@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import type { Contact, ContactsData } from "../contracts";
-import { useContactWork } from "./contact-work";
+import { useContactWork, workTrigger } from "./contact-work";
 import { ContactDraftProvider } from "./drafts";
 
 const sam: Contact = {
@@ -142,4 +142,29 @@ it("leaves focus where a person moved it instead of taking it back", async () =>
   expect(elsewhere).toHaveFocus();
   expect(target).not.toHaveFocus();
   expect(focusTarget).not.toHaveBeenCalled();
+});
+
+it("takes focus back from a control that was disabled while saving", async () => {
+  const { result, target, focusTarget } = setup();
+  const disabled = addButton("Disabled");
+  disabled.focus();
+  disabled.disabled = true;
+  expect(disabled).toHaveFocus();
+  act(() => result.current.edit(sam));
+  act(() => result.current.closeEditor());
+
+  await waitFor(() => expect(target).toHaveFocus());
+  expect(focusTarget).toHaveBeenCalledWith("sam");
+});
+
+it("takes focus back from the work's own trigger, which a closing menu leaves it on", async () => {
+  const { result, target, focusTarget } = setup();
+  const trigger = addButton("Trigger");
+  trigger.toggleAttribute(Object.keys(workTrigger)[0]!, true);
+  trigger.focus();
+  act(() => result.current.edit(sam));
+  act(() => result.current.closeEditor());
+
+  await waitFor(() => expect(target).toHaveFocus());
+  expect(focusTarget).toHaveBeenCalledWith("sam");
 });
