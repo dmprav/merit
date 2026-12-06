@@ -259,12 +259,18 @@ test(
 
     const applications = page.getByRole("table", { name: "Applications", exact: true });
 
-    await expect(applications.getByRole("row")).toHaveCount(4);
+    await expect(applications.getByRole("row")).toHaveCount(5);
     await expect(applications.getByRole("row", { name: /Workshop Saturdays/ })).toContainText(
       "1 outdated review, 1 awaiting review",
     );
     await expect(applications.getByRole("row", { name: /Neighbour Table/ })).toContainText(
       "1 current review, 1 outdated review",
+    );
+    await expect(applications.getByRole("row", { name: /Harbour Choir/ })).toContainText(
+      "2 current reviews",
+    );
+    await expect(applications.getByRole("row", { name: /Harbour Choir/ })).toContainText(
+      "No recommendation yet",
     );
     await expect(page.getByText("Remaining if approved", { exact: true })).toBeVisible();
 
@@ -904,7 +910,12 @@ test(
       await expect(proposed).toHaveCSS("text-decoration-line", "underline");
     }
 
-    await expect(names).toHaveText(["Workshop Saturdays", "Neighbour Table", "Ride Together"]);
+    await expect(names).toHaveText([
+      "Workshop Saturdays",
+      "Neighbour Table",
+      "Ride Together",
+      "Harbour Choir",
+    ]);
     await expect(
       applications.getByRole("columnheader", { name: "Proposed", exact: true }),
     ).toHaveAttribute("aria-sort", "ascending");
@@ -918,12 +929,22 @@ test(
       await page.keyboard.press("Space");
     }
 
-    await expect(names).toHaveText(["Ride Together", "Neighbour Table", "Workshop Saturdays"]);
+    await expect(names).toHaveText([
+      "Ride Together",
+      "Neighbour Table",
+      "Workshop Saturdays",
+      "Harbour Choir",
+    ]);
 
     await page.getByRole("tab", { name: "Overview" }).click();
     await page.getByRole("tab", { name: /Applications/ }).click();
 
-    await expect(names).toHaveText(["Ride Together", "Neighbour Table", "Workshop Saturdays"]);
+    await expect(names).toHaveText([
+      "Ride Together",
+      "Neighbour Table",
+      "Workshop Saturdays",
+      "Harbour Choir",
+    ]);
 
     if (mobile) {
       await page.getByRole("button", { name: /Sort applications/ }).click();
@@ -932,7 +953,12 @@ test(
       await page.getByRole("button", { name: "Proposed", exact: true }).click();
     }
 
-    await expect(names).toHaveText(["Neighbour Table", "Ride Together", "Workshop Saturdays"]);
+    await expect(names).toHaveText([
+      "Neighbour Table",
+      "Ride Together",
+      "Workshop Saturdays",
+      "Harbour Choir",
+    ]);
 
     await applications
       .getByRole("row", { name: /Workshop Saturdays/ })
