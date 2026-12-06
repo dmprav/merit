@@ -19,34 +19,27 @@ const member: OrganizationSubject = {
 
 describe("workspace access", () => {
   it("limits reviewer work to the active assigned person, with no staff override", () => {
+    const reviewer = { ...member, userId: "sam", role: "reviewer" } as const;
     const assignment = {
       organizationId: "alder",
       reviewerUserId: "sam",
       reviewStatus: "accepted" as const,
       reviewMembershipCurrent: true,
     };
+    expect(permits(reviewer, "work_on_review", assignment)).toBe(true);
+    expect(permits(reviewer, "work_on_review", { ...assignment, reviewStatus: "submitted" })).toBe(
+      true,
+    );
+    expect(permits({ ...reviewer, active: false }, "work_on_review", assignment)).toBe(false);
     expect(
-      permits({ ...member, userId: "sam", role: "reviewer" }, "work_on_review", assignment),
-    ).toBe(true);
-    expect(
-      permits({ ...member, userId: "sam", role: "reviewer" }, "work_on_review", {
-        ...assignment,
-        reviewStatus: "submitted",
-      }),
-    ).toBe(true);
-    expect(
-      permits(
-        { ...member, userId: "sam", role: "reviewer", active: false },
-        "work_on_review",
-        assignment,
-      ),
+      permits(reviewer, "work_on_review", { ...assignment, reviewMembershipCurrent: false }),
     ).toBe(false);
-    expect(
-      permits({ ...member, userId: "sam", role: "reviewer" }, "work_on_review", {
-        ...assignment,
-        reviewMembershipCurrent: false,
-      }),
-    ).toBe(false);
+    expect(permits(reviewer, "work_on_review", { ...assignment, organizationId: "birch" })).toBe(
+      false,
+    );
+    for (const role of ["member", "committee_reader"] as const) {
+      expect(permits({ ...reviewer, role }, "work_on_review", assignment), role).toBe(false);
+    }
     expect(
       permits(
         { ...member, role: "program_manager", administration: "owner" },
@@ -55,12 +48,7 @@ describe("workspace access", () => {
       ),
     ).toBe(false);
     for (const reviewStatus of ["invited", "conflict", "cancelled", "declined"] as const) {
-      expect(
-        permits({ ...member, userId: "sam", role: "reviewer" }, "work_on_review", {
-          ...assignment,
-          reviewStatus,
-        }),
-      ).toBe(false);
+      expect(permits(reviewer, "work_on_review", { ...assignment, reviewStatus })).toBe(false);
     }
   });
 
