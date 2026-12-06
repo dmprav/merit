@@ -80,10 +80,7 @@ export const Open: StoryObj<typeof meta> = {
     );
     await expect(
       within(dialog).getByRole("link", { name: "Commit within budget" }),
-    ).toHaveAttribute(
-      "href",
-      "/app/demo-example/rounds/local-connections-example?section=applications",
-    );
+    ).toHaveAttribute("href", "/app/demo-example/applications/choir-example?tab=reviews");
     await expect(within(dialog).getByText(/already commits €24,000/)).toBeVisible();
     await expect(within(dialog).getByRole("link", { name: "See the trail" })).toHaveAttribute(
       "href",

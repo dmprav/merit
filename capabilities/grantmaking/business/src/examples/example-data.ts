@@ -2,9 +2,10 @@ import type { Decision } from "@merit/decisions/domain";
 import { fromMinorUnits, encodeMoney } from "@merit/money";
 
 import { fundingRoundOverviewSchema } from "../domain/model";
+import { exampleHarbourChoir } from "./applications/example-harbour-choir";
+import { exampleWorkshopSaturdays } from "./applications/example-workshop-saturdays";
 import { criteria, criteriaVersion1 } from "./example-criteria";
 import { exampleApplications } from "./example-labels";
-import { exampleWorkshopSaturdays } from "./example-workshop-saturdays";
 
 /** The committee meeting the authored example leads up to. */
 export const exampleMeetingDate = "2027-01-26";
@@ -305,6 +306,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
       },
     },
     exampleWorkshopSaturdays,
+    exampleHarbourChoir,
   ],
   criteriaVersion: 2,
   criteriaHistory: [

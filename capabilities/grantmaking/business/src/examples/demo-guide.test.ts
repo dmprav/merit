@@ -5,7 +5,7 @@ import { demoGuideCandidatesFor } from "./demo-guide";
 
 const ids = {
   roundId: "round-id",
-  applications: { A1: "table-id", A2: "ride-id", A3: "workshop-id" },
+  applications: { A1: "table-id", A2: "ride-id", A3: "workshop-id", A4: "choir-id" },
 };
 
 it("names each chapter's record by its example label, in display order", () => {
@@ -27,8 +27,11 @@ it("names each chapter's record by its example label, in display order", () => {
         facts: {},
       },
       commitWithinBudget: {
-        candidate: { kind: "round", roundRef: "round-id", section: "applications" },
-        facts: { committed: { minorUnits: "2400000", currency: "EUR" } },
+        candidate: { kind: "application", applicationRef: "choir-id", tab: "reviews" },
+        facts: {
+          requested: { minorUnits: "3000000", currency: "EUR" },
+          committed: { minorUnits: "2400000", currency: "EUR" },
+        },
       },
       seeTheTrail: { candidate: { kind: "activity" }, facts: {} },
     },
@@ -37,6 +40,9 @@ it("names each chapter's record by its example label, in display order", () => {
 
 it("refuses a workspace whose seed named no record for a chapter's example", () => {
   expect(() =>
-    demoGuideCandidatesFor({ ...ids, applications: { A1: "table-id", A3: "workshop-id" } }),
+    demoGuideCandidatesFor({
+      ...ids,
+      applications: { A1: "table-id", A3: "workshop-id", A4: "choir-id" },
+    }),
   ).toThrow("Missing seeded ID for application: A2");
 });

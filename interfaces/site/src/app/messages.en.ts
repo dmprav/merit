@@ -31,6 +31,7 @@ export const en = {
     application: "Application",
     reviewStatus: "Review status",
     recommendation: "Manager recommendation",
+    noRecommendation: "No recommendation yet",
     budget: "Round budget",
     proposed: "Proposed",
     remaining: "Remaining if approved",

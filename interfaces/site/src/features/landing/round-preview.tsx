@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { useLocaleSettings } from "@merit/i18n";
 import { formatMoney } from "@merit/money";
+import { Text } from "@merit/ui/text";
 
 import type { LandingPreview } from "./landing-preview";
 import { positionKeys } from "./recommendation-labels";
@@ -77,10 +78,20 @@ export const RoundPreview = ({
                   <span className={styles.tableLabel} aria-hidden="true">
                     {t("preview.recommendation")}:
                   </span>
-                  <span>{t(positionKeys[application.recommendation.position])}</span>
+                  {application.recommendation ? (
+                    <span>{t(positionKeys[application.recommendation.position])}</span>
+                  ) : (
+                    <Text variant="missing">{t("preview.noRecommendation")}</Text>
+                  )}
                 </td>
                 <td className={styles.amountCell}>
-                  <span>{formatMoney(application.recommendation.allocation, formatLocale)}</span>
+                  {application.recommendation ? (
+                    <span>{formatMoney(application.recommendation.allocation, formatLocale)}</span>
+                  ) : (
+                    <span role="img" aria-label={t("preview.noRecommendation")}>
+                      <Text variant="missing">—</Text>
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}

@@ -126,14 +126,14 @@ it("creates independent applications with exact amounts and permanent public IDs
   ).rows;
 
   expect(new Set(rounds.map((round) => round.public_id)).size).toBe(2);
-  expect(new Set(applications.map((application) => application.public_id)).size).toBe(6);
+  expect(new Set(applications.map((application) => application.public_id)).size).toBe(8);
 
   for (const row of [...rounds, ...applications]) {
     expect(row.public_id).toMatch(/^[0-9a-hjkmnp-tv-z]{12}$/);
   }
 
   expect(
-    applications.slice(0, 3).every((application) => application.round_id === rounds[0]!.public_id),
+    applications.slice(0, 4).every((application) => application.round_id === rounds[0]!.public_id),
   ).toBe(true);
   original.id = rounds[0]!.public_id;
   for (const [index, application] of original.applications.entries()) {
@@ -146,7 +146,7 @@ it("creates independent applications with exact amounts and permanent public IDs
     )
   ).rows;
 
-  expect(seededContacts).toHaveLength(5);
+  expect(seededContacts).toHaveLength(6);
 
   const contactIds = new Map(seededContacts.map((contact) => [contact.name, contact.id]));
   for (const application of original.applications) {
@@ -201,7 +201,7 @@ it("creates independent applications with exact amounts and permanent public IDs
       source_kind: string;
     }>("SELECT title, source_kind FROM material_versions ORDER BY case_id, version")
   ).rows;
-  expect(material).toHaveLength(8);
+  expect(material).toHaveLength(10);
   for (const row of material) {
     expect(row.title).not.toBe("");
     expect(row.source_kind).toBe("fictional_example");
@@ -224,7 +224,7 @@ it("seeds the current title and applicant of every application for workspace sea
      JOIN material_versions m ON m.case_id = c.id AND m.version = c.material_version`,
   );
 
-  expect(stored.rows).toHaveLength(6);
+  expect(stored.rows).toHaveLength(8);
   for (const row of stored.rows) {
     expect(row.title).not.toBe("");
     expect(row.stored).toBe(true);

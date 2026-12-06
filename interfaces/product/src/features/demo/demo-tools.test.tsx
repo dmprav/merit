@@ -41,9 +41,9 @@ const chapters = {
   },
   commitWithinBudget: {
     link: "Commit within budget",
-    href: "/app/demo-example/rounds/local-connections-example?section=applications",
+    href: "/app/demo-example/applications/choir-example?tab=reviews",
     sentence:
-      "Neighbour Table already commits €24,000. Try a recommendation and watch the budget preview.",
+      "Harbour Choir asks for €30,000, and its reviewers suggest less. Neighbour Table already commits €24,000. Try a recommendation and watch the budget preview.",
   },
   seeTheTrail: {
     link: "See the trail",

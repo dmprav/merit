@@ -6,6 +6,7 @@ export const exampleApplications = {
   neighbourTable: "A1",
   rideTogether: "A2",
   workshopSaturdays: "A3",
+  harbourChoir: "A4",
 } as const;
 
 export type ExampleApplicationLabel =

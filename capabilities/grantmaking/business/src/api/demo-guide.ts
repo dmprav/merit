@@ -16,12 +16,10 @@ export type ApplicationDestination = {
   tab: "reviews";
 };
 
-export type RoundDestination = { kind: "round"; roundRef: string; section: "applications" };
-
 /** The workspace's Activity page. */
 export type ActivityDestination = { kind: "activity" };
 
-export type DemoGuideDestination = ApplicationDestination | RoundDestination | ActivityDestination;
+export type DemoGuideDestination = ApplicationDestination | ActivityDestination;
 
 /** Requires an entry of type `Value` for every chapter, so a new chapter ID fails to typecheck. */
 type EveryChapter<Value, Entries extends Record<DemoGuideChapterId, Value>> = Entries;
@@ -31,7 +29,7 @@ type ChapterDestinations = EveryChapter<
   {
     whatChanged: ApplicationDestination;
     citedAiReading: ApplicationDestination;
-    commitWithinBudget: RoundDestination;
+    commitWithinBudget: ApplicationDestination;
     seeTheTrail: ActivityDestination;
   }
 >;
@@ -42,7 +40,7 @@ type ChapterFacts = EveryChapter<
   {
     whatChanged: { before: MoneyData; after: MoneyData };
     citedAiReading: Record<never, never>;
-    commitWithinBudget: { committed: MoneyData };
+    commitWithinBudget: { requested: MoneyData; committed: MoneyData };
     seeTheTrail: Record<never, never>;
   }
 >;
@@ -54,6 +52,8 @@ export type DemoGuideChapter<K extends DemoGuideChapterId> = {
 };
 
 export type DemoGuide = {
+  /** The example round when it exists in a workspace the actor works on; null otherwise. */
+  roundRef: string | null;
   /** The round's committee meeting as a calendar date; null when the round is unresolved. */
   meetingDate: string | null;
   chapters: { [K in DemoGuideChapterId]: DemoGuideChapter<K> };

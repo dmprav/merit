@@ -1,40 +1,24 @@
-import { aiReviewOutputSchema, type AiReviewOutput } from "@merit/reviews/domain";
+import type { AiReviewOutput } from "@merit/reviews/domain";
 
-import { exampleRound } from "./example-data";
+import {
+  exampleCriterionBudget,
+  exampleCriterionConnection,
+  exampleCriterionDemand,
+  exampleCriterionReadiness,
+  preparedReview,
+} from "./ai-reviews/example-ai-review-support";
+import { exampleHarbourChoirAiReview } from "./ai-reviews/example-harbour-choir-ai-review";
 import { exampleApplications } from "./example-labels";
 
 /** Prepared AI reviews of the fictional applications. The demo never calls a provider. Every quote
  * is verbatim from the matching example material, which the examples test verifies. */
 export const exampleAiReviewProvider = { provider: "Example", model: "Prepared example" } as const;
 
-// The review schema rejects a missing criterion ID when the module loads.
-const [connection, demand, readiness, budget] = exampleRound.criteria.map(({ id }) => id);
-
-const fieldSources = new Set(["title", "applicant", "requested", "projectPeriod", "submittedOn"]);
-
-type PreparedCitation = { source: string; part?: "question" | "response" | null };
-
-type PreparedReview = {
-  criteria: { claims: { citations: PreparedCitation[] }[] }[];
-};
-
-/** Prepared reviews quote an answer's response, and a field citation quotes that field. */
-const review = <T extends PreparedReview>(value: T): AiReviewOutput => {
-  for (const section of value.criteria) {
-    for (const claim of section.claims) {
-      for (const citation of claim.citations) {
-        citation.part = fieldSources.has(citation.source) ? null : "response";
-      }
-    }
-  }
-  return aiReviewOutputSchema.parse(value);
-};
-
 export const exampleAiReviews: Record<string, AiReviewOutput> = {
-  [exampleApplications.neighbourTable]: review({
+  [exampleApplications.neighbourTable]: preparedReview({
     criteria: [
       {
-        criterionId: connection,
+        criterionId: exampleCriterionConnection,
         claims: [
           {
             text: "A weekly shared meal gives residents a regular reason to meet over 24 weeks.",
@@ -65,7 +49,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: demand,
+        criterionId: exampleCriterionDemand,
         claims: [
           {
             text: "The pilot's attendance figure cannot show how many different residents it reached.",
@@ -92,7 +76,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: readiness,
+        criterionId: exampleCriterionReadiness,
         claims: [
           {
             text: "The venue dates are confirmed.",
@@ -119,7 +103,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: budget,
+        criterionId: exampleCriterionBudget,
         claims: [
           {
             text: "The request is itemised and food is the largest line.",
@@ -148,10 +132,10 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
     position: "Fund",
     amount: { minorUnits: "2400000", currency: "EUR" },
   }),
-  [exampleApplications.rideTogether]: review({
+  [exampleApplications.rideTogether]: preparedReview({
     criteria: [
       {
-        criterionId: connection,
+        criterionId: exampleCriterionConnection,
         claims: [
           {
             text: "Shared journeys are meant to build connections as well as reach activities.",
@@ -169,7 +153,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: demand,
+        criterionId: exampleCriterionDemand,
         claims: [
           {
             text: "A survey shows transport is a barrier for most prospective participants.",
@@ -187,7 +171,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: readiness,
+        criterionId: exampleCriterionReadiness,
         claims: [
           {
             text: "The accessible vehicle is not yet secured.",
@@ -205,7 +189,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: ["The transport budget is provisional."],
       },
       {
-        criterionId: budget,
+        criterionId: exampleCriterionBudget,
         claims: [
           {
             text: "Transport is most of the request, and the applicant calls it provisional.",
@@ -237,10 +221,10 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
     position: "Fund with a condition",
     amount: { minorUnits: "2800000", currency: "EUR" },
   }),
-  [exampleApplications.workshopSaturdays]: review({
+  [exampleApplications.workshopSaturdays]: preparedReview({
     criteria: [
       {
-        criterionId: connection,
+        criterionId: exampleCriterionConnection,
         claims: [
           {
             text: "The social element is central to the workshops.",
@@ -258,7 +242,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: demand,
+        criterionId: exampleCriterionDemand,
         claims: [
           {
             text: "Interest is real but not yet confirmed.",
@@ -276,7 +260,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: readiness,
+        criterionId: exampleCriterionReadiness,
         claims: [
           {
             text: "The replacement venue is not booked, so dates are not fixed.",
@@ -294,7 +278,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: ["Bookings cannot open until the venue is confirmed."],
       },
       {
-        criterionId: budget,
+        criterionId: exampleCriterionBudget,
         claims: [
           {
             text: "The request rose by €4,000 for venue hire.",
@@ -322,4 +306,5 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
     position: "Defer",
     amount: { minorUnits: "0", currency: "EUR" },
   }),
+  [exampleApplications.harbourChoir]: exampleHarbourChoirAiReview,
 };

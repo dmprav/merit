@@ -95,7 +95,7 @@ test("creates independent complete examples and resumes concurrent starts", asyn
     { workspaceSlug: first.workspace.slug, publicId: rounds[0]!.publicId, kind: "round" },
   );
 
-  expect(page?.round.applicationCount).toBe(3);
+  expect(page?.round.applicationCount).toBe(4);
   expect(page && encodeMoney(page.round.totals.committed)).toEqual({
     minorUnits: "2400000",
     currency: "EUR",
@@ -167,7 +167,7 @@ test("creates independent complete examples and resumes concurrent starts", asyn
   }
   expect(
     await db.select().from(aiReviews).where(eq(aiReviews.organizationId, first.workspace.id)),
-  ).toHaveLength(3);
+  ).toHaveLength(4);
 
   const contacts = await listWorkspaceContacts(
     db,
@@ -318,14 +318,14 @@ test("web and MCP share the hourly demo allowance across starts and resets", asy
   for (const id of demoGuideChapterIds) {
     expect(state.guide.chapters[id].destination, id).not.toBeNull();
   }
-  // MCP keeps its own result shape, naming the "What changed" and "Commit within budget" records.
+  // MCP keeps its own result shape, naming the "What changed" application and the confirmed round.
   const { guide, ...ready } = state;
   expect(
     await createAccountDemoServices(database, "192.0.2.2").start(actor, { fresh: false }),
   ).toEqual({
     ...ready,
     applicationRef: guide.chapters.whatChanged.destination?.applicationRef,
-    roundRef: guide.chapters.commitWithinBudget.destination?.roundRef,
+    roundRef: guide.roundRef,
   });
 });
 

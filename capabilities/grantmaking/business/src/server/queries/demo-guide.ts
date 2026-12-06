@@ -23,8 +23,6 @@ const confirmedGuide = (
   // Activity needs no seeded record: it opens for anyone who can read the workspace.
   const exists = (destination: DemoGuideDestination) => {
     switch (destination.kind) {
-      case "round":
-        return records?.roundId === destination.roundRef;
       case "application":
         return records?.applicationIds.includes(destination.applicationRef) ?? false;
       case "activity":
@@ -33,6 +31,7 @@ const confirmedGuide = (
   };
 
   return {
+    roundRef: records?.roundId ?? null,
     meetingDate: records?.meetingDate ?? null,
     chapters: mapDemoGuideChapters<"chapter">((id) => {
       const { candidate, facts } = candidates.chapters[id];

@@ -44,7 +44,7 @@ test("demo exposes the workspace applications overview", async ({ page }) => {
   await navigation.getByRole("link", { name: "Applications", exact: true }).click();
   await expect(page).toHaveURL(`${workspace}/applications`);
   await expect(page.getByRole("heading", { name: "Applications", exact: true })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "3 of 3 applications" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "4 of 4 applications" })).toBeVisible();
   await page.getByRole("link", { name: "Workshop Saturdays", exact: true }).click();
   await page.reload();
   await page
@@ -259,12 +259,18 @@ test(
 
     const applications = page.getByRole("table", { name: "Applications", exact: true });
 
-    await expect(applications.getByRole("row")).toHaveCount(4);
+    await expect(applications.getByRole("row")).toHaveCount(5);
     await expect(applications.getByRole("row", { name: /Workshop Saturdays/ })).toContainText(
       "1 outdated review, 1 awaiting review",
     );
     await expect(applications.getByRole("row", { name: /Neighbour Table/ })).toContainText(
       "1 current review, 1 outdated review",
+    );
+    await expect(applications.getByRole("row", { name: /Harbour Choir/ })).toContainText(
+      "2 current reviews",
+    );
+    await expect(applications.getByRole("row", { name: /Harbour Choir/ })).toContainText(
+      "No recommendation yet",
     );
     await expect(page.getByText("Remaining if approved", { exact: true })).toBeVisible();
 
@@ -904,7 +910,12 @@ test(
       await expect(proposed).toHaveCSS("text-decoration-line", "underline");
     }
 
-    await expect(names).toHaveText(["Workshop Saturdays", "Neighbour Table", "Ride Together"]);
+    await expect(names).toHaveText([
+      "Workshop Saturdays",
+      "Neighbour Table",
+      "Ride Together",
+      "Harbour Choir",
+    ]);
     await expect(
       applications.getByRole("columnheader", { name: "Proposed", exact: true }),
     ).toHaveAttribute("aria-sort", "ascending");
@@ -918,12 +929,22 @@ test(
       await page.keyboard.press("Space");
     }
 
-    await expect(names).toHaveText(["Ride Together", "Neighbour Table", "Workshop Saturdays"]);
+    await expect(names).toHaveText([
+      "Ride Together",
+      "Neighbour Table",
+      "Workshop Saturdays",
+      "Harbour Choir",
+    ]);
 
     await page.getByRole("tab", { name: "Overview" }).click();
     await page.getByRole("tab", { name: /Applications/ }).click();
 
-    await expect(names).toHaveText(["Ride Together", "Neighbour Table", "Workshop Saturdays"]);
+    await expect(names).toHaveText([
+      "Ride Together",
+      "Neighbour Table",
+      "Workshop Saturdays",
+      "Harbour Choir",
+    ]);
 
     if (mobile) {
       await page.getByRole("button", { name: /Sort applications/ }).click();
@@ -932,7 +953,12 @@ test(
       await page.getByRole("button", { name: "Proposed", exact: true }).click();
     }
 
-    await expect(names).toHaveText(["Neighbour Table", "Ride Together", "Workshop Saturdays"]);
+    await expect(names).toHaveText([
+      "Neighbour Table",
+      "Ride Together",
+      "Workshop Saturdays",
+      "Harbour Choir",
+    ]);
 
     await applications
       .getByRole("row", { name: /Workshop Saturdays/ })
@@ -1251,14 +1277,12 @@ test("demo guidance returns to its named scenario from another application", asy
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
   await guide.getByRole("link", { name: "Commit within budget" }).click();
 
-  await expect(page).toHaveTitle(`${exampleRoundTitle} · Merit`);
-  await expect(page.getByRole("region", { name: "Round summary", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Applications/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(page).toHaveTitle("Harbour Choir · Merit");
+  await expect(
+    page.getByRole("region", { name: "Reviewer assessments", exact: true }),
+  ).toBeVisible();
   await expect(guide).toHaveCount(0);
-  expect(new URL(page.url()).pathname.split("/rounds/")[0]).toBe(workspacePath);
+  expect(new URL(page.url()).pathname.split("/applications/")[0]).toBe(workspacePath);
   expect(documentRequests).toEqual([]);
   await checkPage(page);
 
