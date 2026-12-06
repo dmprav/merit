@@ -12,7 +12,12 @@ import type {
   ReviewRequest,
   ReviewBaseline,
 } from "../../contracts/reviews";
-import { useReviewDrafts, type ReviewDraft, type ReviewFormValues } from "./drafts";
+import {
+  reviewDraftOpening,
+  useReviewDrafts,
+  type ReviewDraft,
+  type ReviewFormValues,
+} from "./drafts";
 import { reviewCommand } from "./review-command";
 import { valuesFromContent } from "./values";
 
@@ -257,6 +262,7 @@ const newReviewDraft = (
     criteriaVersion,
     ...(mode === "edit" && assessment ? { assessmentVersion: assessment.versions.length } : {}),
     ...(mode === "record" && contactId ? { requestId: request?.id ?? null, previousId } : {}),
+    openingContactId: contactId,
     values: valuesFromContent(content, contactId),
   };
 };
@@ -325,14 +331,10 @@ const useReviewEditing = (
   const [refusedSave, setRefusedSave] = useState(0);
   const hasChangedDraft =
     draft !== undefined &&
-    !sameDraftValue(
-      draft,
-      newReviewDraft(application, criteriaVersion, {
-        mode: draft.mode,
-        id: draft.id,
-        contactId: draft.values.contactId,
-      }),
-    );
+    !sameDraftValue(draft, {
+      ...newReviewDraft(application, criteriaVersion, reviewDraftOpening(draft)),
+      openingContactId: draft.openingContactId,
+    });
 
   const initialize = useCallback(
     (request: ReviewOpening) => {

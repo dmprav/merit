@@ -18,7 +18,7 @@ import { Toasts } from "@merit/ui/toast";
 
 import type { ManagerReviewerData } from "../../contracts/reviewer";
 import type { ReviewData, ReviewProps } from "../../contracts/reviews";
-import { useReviewDrafts } from "../../controllers/reviews/drafts";
+import { reviewDraftSchema, useReviewDrafts } from "../../controllers/reviews/drafts";
 import { makeApplication, makeRound } from "../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
 import { GrantmakingDrafts } from "../../testing/providers";
@@ -233,6 +233,59 @@ it.each([
   );
   expect(reopened.data.save).not.toHaveBeenCalled();
 });
+
+it.each(["current", "legacy"] as const)(
+  "recovers a manually chosen reviewer after close and reload with a %s draft",
+  async (format) => {
+    const source: ContactsSource = {
+      scope: (workspace) => [workspace],
+      read: vi.fn().mockResolvedValue({
+        status: "ok",
+        workspaceName: "Alder",
+        contacts: [
+          {
+            id: "another-reviewer",
+            name: "Pat Reviewer",
+            email: "pat@example.test",
+            affiliation: "",
+            archived: false,
+            revision: 0,
+            applicationTitles: [],
+          },
+        ],
+      }),
+      save: vi.fn(),
+    };
+    const first = renderReview({}, "dana", source);
+    const { user } = first;
+    await user.click(await screen.findByRole("button", { name: "Add" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Record assessment" }));
+    const form = within(await screen.findByRole("form", { name: "Record assessment" }));
+    await user.click(form.getByRole("button", { name: /reviewer/i }));
+    await user.click(await screen.findByRole("option", { name: /Pat Reviewer/ }));
+    await waitFor(async () =>
+      expect(await readDraftStorage("dana", "reviews")).toMatchObject({
+        [draftKey]: { values: { contactId: "another-reviewer" } },
+      }),
+    );
+    await user.click(form.getByRole("button", { name: "Close" }));
+    await waitFor(async () =>
+      expect(await readDraftStorage("dana", "reviews")).toHaveProperty(draftKey),
+    );
+    expect(await screen.findByRole("button", { name: "Resume editing" })).toBeVisible();
+    first.unmount();
+    if (format === "legacy") {
+      const saved = await readDraftStorage("dana", "reviews");
+      const legacy = reviewDraftSchema.omit({ openingContactId: true }).parse(saved[draftKey]);
+      await seedDraftStorage("dana", "reviews", { [draftKey]: legacy });
+    }
+
+    const reopened = renderReview({}, "dana", source);
+    await reopened.user.click(await screen.findByRole("button", { name: "Resume editing" }));
+    const resumed = within(await screen.findByRole("form", { name: "Record assessment" }));
+    expect(resumed.getByRole("button", { name: /Pat Reviewer/ })).toBeVisible();
+  },
+);
 
 it("recovers an untouched correction when its assessment basis changed before reload", async () => {
   const first = renderReview();
