@@ -224,6 +224,14 @@ test.describe("quiet section header heights on a coarse pointer", () => {
       .getByRole("heading", { name: "Before the committee meets" });
 
     expect(await headerRowHeight(heading)).toBe(await tokenLength(page, "--button-height"));
+
+    await open(page, "features-applications-manage-intake--readiness-checks");
+    const detailsRow = page.getByRole("heading", { name: "Application details" }).locator("..");
+    await expect(
+      detailsRow.getByRole("button", { name: "Edit application details" }),
+    ).toBeVisible();
+    // The button's own touch height can keep the row tall even if its minimum is reduced.
+    await expect(detailsRow).toHaveCSS("min-height", `${touchHeight}px`);
   });
 });
 
