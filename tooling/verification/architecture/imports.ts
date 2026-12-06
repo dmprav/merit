@@ -93,6 +93,25 @@ export const imports = {
       rules: { "no-restricted-properties": "off" },
     },
     {
+      files: ["**/capabilities/*/business/src/server/grant-work.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: restrictedImports,
+            paths: [
+              {
+                name: "@merit/db",
+                importNames: ["Transaction"],
+                message:
+                  "Grant-work contracts must use typed Locked* handles for transaction-scoped work.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
       files: ["**/foundation/forms/src/**"],
       rules: {
         "no-restricted-imports": [
