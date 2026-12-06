@@ -3,17 +3,22 @@ import { useTranslation } from "react-i18next";
 
 import type { RoundClosureSummary } from "@merit/grantmaking/api";
 import { useFormat } from "@merit/i18n/format";
-import { decodeMoney } from "@merit/money";
+import { decodeMoney, type Money } from "@merit/money";
+import { Attribution } from "@merit/ui/attribution";
 import { Button } from "@merit/ui/button";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { DialogContent, ModalDialog } from "@merit/ui/dialog";
 import { Inline, Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
+import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
 import type { RoundClosureData } from "../../../contracts/pages";
-import { useRoundClosure } from "../../../controllers/rounds/use-round-closure";
+import {
+  useEndedRoundClosure,
+  useRoundClosure,
+} from "../../../controllers/rounds/use-round-closure";
 
 type Props = {
   data: RoundClosureData;
@@ -87,24 +92,66 @@ export const RoundClosure = ({ data, title, renderApplicationLink }: Props) => {
   );
 };
 
+/**
+ * How an ended round closed, read-only on its overview: when and by whom it ended, what it funded
+ * and declined, what it committed against the budget, and the awards whose conditions were met.
+ */
+export const RoundClosed = ({
+  data,
+  budget,
+  renderApplicationLink,
+}: Pick<Props, "data" | "renderApplicationLink"> & { budget: Money | null }) => {
+  const { t } = useTranslation("fundingRounds");
+  const { summary, failed, retry } = useEndedRoundClosure(data);
+  return (
+    <Section title={t("closure.howItClosed")}>
+      {summary ? (
+        <ClosureSummary
+          summary={summary}
+          budget={budget}
+          renderApplicationLink={renderApplicationLink}
+        />
+      ) : failed ? (
+        <Stack gap={2}>
+          <Notice tone="warning">{t("closure.loadFailed")}</Notice>
+          <div>
+            <Button variant="secondary" onPress={retry}>
+              {t("closure.retry")}
+            </Button>
+          </div>
+        </Stack>
+      ) : (
+        <p role="status">{t("closure.loading")}</p>
+      )}
+    </Section>
+  );
+};
+
 const ClosureSummary = ({
   summary,
+  budget = null,
   renderApplicationLink,
-  pending,
+  pending = false,
   confirmConditions,
 }: Pick<Props, "renderApplicationLink"> & {
   summary: RoundClosureSummary;
-  pending: boolean;
-  confirmConditions: (item: RoundClosureSummary["unresolved"][number]) => Promise<void>;
+  /** Shown beside the committed total once the round has ended. */
+  budget?: Money | null;
+  pending?: boolean;
+  /** Offered for each outstanding condition while the round is open. */
+  confirmConditions?: (item: RoundClosureSummary["unresolved"][number]) => Promise<void>;
 }) => {
   const { t } = useTranslation("fundingRounds");
   const { money } = useFormat();
+  const committed = money(decodeMoney(summary.committed));
   return (
     <Stack gap={4}>
       <DescriptionList layout="figures">
         <DescriptionListItem label={t("closure.funded")}>{summary.funded}</DescriptionListItem>
         <DescriptionListItem label={t("budget.committed")}>
-          {money(decodeMoney(summary.committed))}
+          {summary.endedAt && budget
+            ? t("closure.committedOfBudget", { committed, budget: money(budget) })
+            : committed}
         </DescriptionListItem>
         <DescriptionListItem label={t("closure.declined")}>{summary.declined}</DescriptionListItem>
       </DescriptionList>
@@ -119,7 +166,7 @@ const ClosureSummary = ({
                 <Stack gap={1}>
                   {renderApplicationLink?.({ id: item.publicId, title: item.title }) ?? item.title}
                   <Text variant="supporting">{t(`closure.${item.reason}`)}</Text>
-                  {item.reason === "conditions" && (
+                  {item.reason === "conditions" && confirmConditions && (
                     <>
                       <p>{item.conditions}</p>
                       <div>
@@ -144,7 +191,31 @@ const ClosureSummary = ({
           {t("closure.closingReviews", { count: summary.outstandingReviews })}
         </Notice>
       )}
-      <p>{t(summary.endedAt ? "closure.ended" : "closure.permanent")}</p>
+      {summary.endedAt && summary.conditionsConfirmed.length > 0 && (
+        <Stack as="section" gap={2}>
+          <h3>
+            <Text variant="emphasis">{t("closure.fundedWithConditions")}</Text>
+          </h3>
+          <ul>
+            {summary.conditionsConfirmed.map((item) => (
+              <li key={item.publicId}>
+                <Stack gap={1}>
+                  {renderApplicationLink?.({ id: item.publicId, title: item.title }) ?? item.title}
+                  <Text variant="supporting">{t("closure.conditionsConfirmed")}</Text>
+                </Stack>
+              </li>
+            ))}
+          </ul>
+        </Stack>
+      )}
+      {summary.endedAt ? (
+        <Stack gap={1}>
+          <p>{t("closure.ended")}</p>
+          <Attribution actor={summary.endedBy} recordedAt={summary.endedAt} />
+        </Stack>
+      ) : (
+        <p>{t("closure.permanent")}</p>
+      )}
     </Stack>
   );
 };

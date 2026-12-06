@@ -13,6 +13,7 @@ import { Divider } from "@merit/ui/divider";
 import { Inline, Stack } from "@merit/ui/layout";
 import { PageHeader } from "@merit/ui/page-header";
 import { PropertiesLayout } from "@merit/ui/properties-layout";
+import { Sections } from "@merit/ui/sections";
 import { StatusIndicator, StatusIndicatorSpace } from "@merit/ui/status-indicator";
 import { Tabs } from "@merit/ui/tabs";
 import { Text } from "@merit/ui/text";
@@ -23,7 +24,7 @@ import { ApplicationCollection } from "../application-collection";
 import { ApplicationRecommendationStatus } from "../application-recommendation-status";
 import { ApplicationDecisionStatus } from "./application-decision-status";
 import localStyles from "./funding-round-view.module.css";
-import { RoundClosure } from "./round-closure";
+import { RoundClosed, RoundClosure } from "./round-closure";
 
 type FundingRoundViewProps = {
   closure?: RoundClosureData;
@@ -100,7 +101,19 @@ export const FundingRoundView = ({
                 {
                   id: "overview",
                   label: t("round.overview"),
-                  content: content.overview,
+                  content:
+                    closure && content.roundEnded ? (
+                      <Sections>
+                        <RoundClosed
+                          data={closure}
+                          budget={round.budget}
+                          renderApplicationLink={renderApplicationLink}
+                        />
+                        {content.overview}
+                      </Sections>
+                    ) : (
+                      content.overview
+                    ),
                 },
                 {
                   id: "applications",

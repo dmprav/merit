@@ -14,7 +14,7 @@ import {
   type DemoGuideChapterId,
 } from "../src/api/demo-guide";
 import { exampleNeighbourTableAmendment, exampleRoundChanges } from "../src/examples/example-data";
-import { exampleApplications } from "../src/examples/example-labels";
+import { endedExampleApplications, exampleApplications } from "../src/examples/example-labels";
 import { getExampleRound } from "../src/examples/get-example-round";
 import {
   demoGuideCandidates,
@@ -27,6 +27,7 @@ import {
   getFundingRoundPage,
   listWorkspaceActivity,
   readDemoGuide,
+  readRoundClosure,
   roundBudgetHistory,
 } from "../src/server/index";
 
@@ -138,7 +139,12 @@ const claims: { [K in DemoGuideChapterId]: (db: Database, chapter: Resolved<K>) 
       }
     },
     seeTheTrail: async (db) => {
-      const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+      const ids = await fundingExampleIds(organizationId);
+      // The trail is this year's round; last year's ended round has its own chapter.
+      const activity = await listWorkspaceActivity(db, actor, {
+        workspaceSlug,
+        roundId: ids.roundId,
+      });
       assert(activity.status === "ok");
 
       const by = (action: string) => activity.entries.filter((entry) => entry.action === action);
@@ -153,7 +159,6 @@ const claims: { [K in DemoGuideChapterId]: (db: Database, chapter: Resolved<K>) 
         exampleNeighbourTableAmendment.changeExplanation,
       );
       // The budget cut keeps its reason and both amounts in the round's own history.
-      const ids = await fundingExampleIds(organizationId);
       const budget = await roundBudgetHistory(db, actor, { workspaceSlug, roundId: ids.roundId });
       assert(budget.status === "ok");
       expect(budget.entries).toMatchObject([
@@ -165,6 +170,49 @@ const claims: { [K in DemoGuideChapterId]: (db: Database, chapter: Resolved<K>) 
         },
       ]);
       expect(new Set(activity.entries.map((entry) => entry.actor)).size).toBeGreaterThanOrEqual(2);
+    },
+    howLastRoundClosed: async (db, { destination, facts }) => {
+      const ids = await fundingExampleIds(organizationId);
+      const page = await getFundingRoundPage(db, actor, {
+        workspaceSlug,
+        publicId: destination.roundRef,
+        kind: "round",
+      });
+      const closure = await readRoundClosure(db, actor, {
+        workspaceSlug,
+        publicId: destination.roundRef,
+      });
+      assert(page && closure.status === "ok");
+      const year = Number(getExampleRound(seededAt).title.slice(-4)) - 1;
+
+      expect(page.round.title).toBe(`Local Connections ${year}`);
+      expect(page.round.endedAt).not.toBeNull();
+      expect(page.round.budget && encodeMoney(page.round.budget)).toEqual(facts.budget);
+      expect(encodeMoney(page.round.totals.committed)).toEqual(facts.committed);
+      expect(closure.summary).toMatchObject({
+        endedBy: "Dana Reed",
+        funded: 2,
+        declined: 1,
+        committed: facts.committed,
+        unresolved: [],
+        conditionsConfirmed: [
+          { publicId: ids.applications[endedExampleApplications.walkingFootball] },
+        ],
+      });
+      expect(closure.summary.endedAt! < seededAt.toISOString()).toBe(true);
+
+      const decisions = async (label: string) =>
+        (await applicationPage(db, ids.applications[label]!)).decision.versions.map(
+          ({ decision }) => decision,
+        );
+
+      expect(await decisions(endedExampleApplications.filmNights)).toMatchObject([
+        { outcome: "Decline" },
+      ]);
+      const [funded, deferred] = await decisions(endedExampleApplications.sharedAllotment);
+      expect(deferred).toMatchObject({ outcome: "Defer", recorder: { name: "Dana Reed" } });
+      expect(funded).toMatchObject({ outcome: "Fund", recorder: { name: "Dana Reed" } });
+      expect(funded?.changeExplanation).toMatch(/lease/);
     },
   };
 
@@ -225,5 +273,35 @@ it("leaves only the chapter whose record is missing without a destination", asyn
   expect(resolved.chapters.citedAiReading).toEqual({ destination: null, facts: {} });
   expect(resolved.chapters.whatChanged).toEqual(guide.chapters.whatChanged);
   expect(resolved.chapters.commitWithinBudget).toEqual(guide.chapters.commitWithinBudget);
+  expect(resolved.chapters.howLastRoundClosed).toEqual(guide.chapters.howLastRoundClosed);
   expect(resolved.meetingDate).toBe(guide.meetingDate);
+});
+
+it("leaves the ended round's chapter without a destination when that round is missing", async ({
+  db,
+}) => {
+  const guide = await seedAndResolve(db);
+  const candidates = await demoGuideCandidates(organizationId);
+  const { howLastRoundClosed } = candidates.chapters;
+
+  const resolved = await readDemoGuide(db, actor, {
+    workspaceSlug,
+    candidates: {
+      ...candidates,
+      chapters: {
+        ...candidates.chapters,
+        howLastRoundClosed: {
+          ...howLastRoundClosed,
+          candidate: { ...howLastRoundClosed.candidate, roundRef: "000000000000" },
+        },
+      },
+    },
+  });
+
+  expect(resolved.chapters.howLastRoundClosed).toEqual({
+    destination: null,
+    facts: howLastRoundClosed.facts,
+  });
+  expect(resolved.chapters.seeTheTrail).toEqual(guide.chapters.seeTheTrail);
+  expect(resolved.roundRef).toBe(guide.roundRef);
 });

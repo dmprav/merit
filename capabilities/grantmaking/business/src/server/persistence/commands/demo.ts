@@ -7,12 +7,17 @@ import {
 } from "@merit/applications/server/demo";
 import type { Transaction } from "@merit/db";
 import type { DecisionInput } from "@merit/decisions/domain";
-import { amendPreparedDecision, insertDemoDecision } from "@merit/decisions/server/demo";
+import {
+  amendPreparedDecision,
+  confirmPreparedConditions,
+  insertDemoDecision,
+} from "@merit/decisions/server/demo";
 import { insertDemoRecommendation } from "@merit/recommendations/server/demo";
 import { insertDemoReviews } from "@merit/reviews/server/demo";
-import { deleteDemoRounds } from "@merit/rounds/server/demo";
+import { deleteDemoRounds, endPreparedRound } from "@merit/rounds/server/demo";
 
 import { type encodeApplication, decodeApplication } from "../../../domain/encoding";
+import { readClosureFacts } from "../round-closure";
 
 /** The decision, then its amendment replayed through the decision rules. */
 const insertPreparedDecisions = async (
@@ -124,6 +129,31 @@ export const insertExampleApplication = async (
     );
   }
   return saved;
+};
+
+/**
+ * Confirms a prepared conditional award, then ends its round through the closure rules, each as
+ * the manager on the date given.
+ */
+export const closeExampleRound = async (
+  db: Transaction,
+  value: {
+    organizationId: string;
+    roundId: string;
+    actorUserId: string;
+    confirmed: { caseId: string; confirmedAt: Date };
+    endedAt: Date;
+  },
+) => {
+  const { organizationId, roundId, actorUserId } = value;
+  await confirmPreparedConditions(db, { organizationId, actorUserId, ...value.confirmed });
+  await endPreparedRound(db, {
+    organizationId,
+    roundId,
+    actorUserId,
+    endedAt: value.endedAt,
+    readFacts: (round) => readClosureFacts(db, { ...round, id: roundId, organizationId }),
+  });
 };
 
 export const deleteDemoFunding = async (db: Transaction, organizationId: string) => {

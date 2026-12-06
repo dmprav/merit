@@ -44,7 +44,8 @@ test("demo exposes the workspace applications overview", async ({ page }) => {
   await navigation.getByRole("link", { name: "Applications", exact: true }).click();
   await expect(page).toHaveURL(`${workspace}/applications`);
   await expect(page.getByRole("heading", { name: "Applications", exact: true })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "4 of 4 applications" })).toBeVisible();
+  // The workspace list includes last year's ended round beside this year's four applications.
+  await expect(page.getByRole("status").filter({ hasText: "7 of 7 applications" })).toBeVisible();
   await page.getByRole("link", { name: "Workshop Saturdays", exact: true }).click();
   await page.reload();
   await page
@@ -1179,6 +1180,7 @@ test(
       "A cited AI reading",
       "Commit within budget",
       "See the trail",
+      "How last round closed",
     ]);
     await expect(guide.getByRole("link", { name: "What changed" })).toHaveAttribute(
       "href",
@@ -1292,6 +1294,19 @@ test("demo guidance returns to its named scenario from another application", asy
   await expect(page).toHaveURL(`${workspacePath}/activity`);
   await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
   await expect(page.getByText("Decision amended").first()).toBeVisible();
+  await expect(guide).toHaveCount(0);
+  expect(documentRequests).toEqual([]);
+  await checkPage(page);
+
+  await page.getByRole("button", { name: "Demo guide", exact: true }).click();
+  await guide.getByRole("link", { name: "How last round closed" }).click();
+
+  await expect(page).toHaveTitle(/^Local Connections \d{4} · Merit$/);
+  expect(new URL(page.url()).pathname.split("/rounds/")[0]).toBe(workspacePath);
+  const closed = page.getByRole("region", { name: "How the round closed", exact: true });
+  await expect(closed).toContainText("€26,000 of €40,000");
+  await expect(closed).toContainText("Recorded by Dana Reed");
+  await expect(closed.getByRole("link", { name: "Walking Football" })).toBeVisible();
   await expect(guide).toHaveCount(0);
   expect(documentRequests).toEqual([]);
   await checkPage(page);

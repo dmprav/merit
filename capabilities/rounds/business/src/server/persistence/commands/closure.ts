@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 
+import type { Transaction } from "@merit/db";
 import { actorProvenance, type Actor } from "@merit/identity";
 
 import type { RoundClosureSummary } from "../../../domain/closure";
@@ -24,21 +25,26 @@ export const readRoundForClosure = async ({
   return row;
 };
 
-export const recordRoundClosure = async (
-  { tx, organizationId, roundId }: LockedFundingRound<"update">,
-  {
-    round,
-    summary,
-    actor,
-    name,
-    endedAt,
-  }: {
-    round: { title: string; revision: number };
-    summary: RoundClosureSummary;
-    actor: Actor;
-    name: string | null;
-    endedAt: Date;
-  },
+type AuditActor = Parameters<typeof recordRoundAuditEvent>[1]["actor"];
+
+/** The closure totals the `round.ended` event records. */
+type ClosureTotals = Pick<
+  RoundClosureSummary,
+  "funded" | "declined" | "committed" | "outstandingReviews"
+>;
+
+type ClosureRecord = {
+  round: { title: string; revision: number };
+  summary: ClosureTotals;
+  actor: AuditActor;
+  endedAt: Date;
+};
+
+/** Ends the round and writes its `round.ended` event; the caller has applied the closure rules. */
+const writeRoundClosure = async (
+  tx: Transaction,
+  { organizationId, roundId }: { organizationId: string; roundId: string },
+  { round, summary, actor, endedAt }: ClosureRecord,
 ) => {
   await tx
     .update(fundingRounds)
@@ -46,7 +52,7 @@ export const recordRoundClosure = async (
     .where(and(eq(fundingRounds.organizationId, organizationId), eq(fundingRounds.id, roundId)));
   await recordRoundAuditEvent(tx, {
     organizationId,
-    actor: { userId: actor.userId, name, provenance: actorProvenance(actor) },
+    actor,
     action: roundAuditActions.end,
     target: { type: "round", id: roundId, name: round.title, revision: round.revision + 1 },
     context: { roundId },
@@ -57,5 +63,65 @@ export const recordRoundClosure = async (
       committed: summary.committed,
       closedReviews: summary.outstandingReviews,
     },
+  });
+};
+
+export const recordRoundClosure = (
+  locked: LockedFundingRound<"update">,
+  { actor, name, ...closure }: Omit<ClosureRecord, "actor"> & { actor: Actor; name: string | null },
+) =>
+  writeRoundClosure(locked.tx, locked, {
+    ...closure,
+    actor: { userId: actor.userId, name, provenance: actorProvenance(actor) },
+  });
+
+/**
+ * A dated closure of a prepared demo round, through the rules `endRound` applies: the round is
+ * still open, and its facts show no unsettled application and no outstanding review. The caller
+ * reads the facts, as `RoundClosureWork.readFacts` does for `endRound`. The actor is credited by
+ * their user name.
+ */
+export const endPreparedRound = async (
+  tx: Transaction,
+  value: {
+    organizationId: string;
+    roundId: string;
+    actorUserId: string;
+    endedAt: Date;
+    readFacts: (round: {
+      revision: number;
+      endedAt: Date | null;
+    }) => Promise<{ summary: ClosureTotals & Pick<RoundClosureSummary, "unresolved"> }>;
+  },
+) => {
+  const [round] = await tx
+    .select({
+      title: fundingRounds.title,
+      revision: fundingRounds.revision,
+      endedAt: fundingRounds.endedAt,
+    })
+    .from(fundingRounds)
+    .where(
+      and(
+        eq(fundingRounds.organizationId, value.organizationId),
+        eq(fundingRounds.id, value.roundId),
+      ),
+    )
+    .for("update");
+  if (!round) {
+    throw new Error("Prepared round not found.");
+  }
+  if (round.endedAt) {
+    throw new Error("The prepared round has already ended.");
+  }
+  const { summary } = await value.readFacts(round);
+  if (summary.unresolved.length > 0 || summary.outstandingReviews > 0) {
+    throw new Error("The prepared round has unsettled applications or outstanding reviews.");
+  }
+  await writeRoundClosure(tx, value, {
+    round,
+    summary,
+    actor: { userId: value.actorUserId, provenance: null },
+    endedAt: value.endedAt,
   });
 };

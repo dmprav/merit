@@ -6,6 +6,7 @@ export const demoGuideChapterIds = [
   "citedAiReading",
   "commitWithinBudget",
   "seeTheTrail",
+  "howLastRoundClosed",
 ] as const;
 
 export type DemoGuideChapterId = (typeof demoGuideChapterIds)[number];
@@ -16,10 +17,13 @@ export type ApplicationDestination = {
   tab: "reviews";
 };
 
+/** A round's page, on its overview. */
+export type RoundDestination = { kind: "round"; roundRef: string };
+
 /** The workspace's Activity page. */
 export type ActivityDestination = { kind: "activity" };
 
-export type DemoGuideDestination = ApplicationDestination | ActivityDestination;
+export type DemoGuideDestination = ApplicationDestination | RoundDestination | ActivityDestination;
 
 /** Requires an entry of type `Value` for every chapter, so a new chapter ID fails to typecheck. */
 type EveryChapter<Value, Entries extends Record<DemoGuideChapterId, Value>> = Entries;
@@ -31,6 +35,7 @@ type ChapterDestinations = EveryChapter<
     citedAiReading: ApplicationDestination;
     commitWithinBudget: ApplicationDestination;
     seeTheTrail: ActivityDestination;
+    howLastRoundClosed: RoundDestination;
   }
 >;
 
@@ -42,6 +47,7 @@ type ChapterFacts = EveryChapter<
     citedAiReading: Record<never, never>;
     commitWithinBudget: { requested: MoneyData; committed: MoneyData };
     seeTheTrail: Record<never, never>;
+    howLastRoundClosed: { committed: MoneyData; budget: MoneyData };
   }
 >;
 

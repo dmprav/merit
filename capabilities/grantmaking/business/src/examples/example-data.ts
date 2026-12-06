@@ -5,6 +5,7 @@ import { fundingRoundOverviewSchema } from "../domain/model";
 import { exampleHarbourChoir } from "./applications/example-harbour-choir";
 import { exampleWorkshopSaturdays } from "./applications/example-workshop-saturdays";
 import { criteria, criteriaVersion1 } from "./example-criteria";
+import type { ExampleDecisionAmendment, ExampleDecisionHistory } from "./example-decision-history";
 import { exampleApplications } from "./example-labels";
 
 /** The committee meeting the authored example leads up to. */
@@ -338,9 +339,6 @@ export const exampleRoundChanges = {
 /** The month the earliest example project starts, after the committee meets. */
 export const exampleProjectsStart = "2027-03-01";
 
-/** An amendment to an example decision: a later version of it, recorded by the same recorder. */
-type ExampleDecisionAmendment = Omit<Decision, "recordedAt" | "applicationVersion">;
-
 /**
  * The chair funded Neighbour Table in full from ready material under delegated authority, which
  * commits €24,000 of the €60,000 budget.
@@ -375,23 +373,22 @@ export const exampleNeighbourTableAmendment: ExampleDecisionAmendment = {
 };
 
 /**
- * Decisions recorded before the committee meets, by application: the original decision, then its
- * amendments in the order they were made. A seeded copy moves the decision dates with the rest of
- * the example and records each that afternoon, so the seeded decisions are ones the form accepts.
+ * Decisions recorded before the committee meets. A seeded copy moves the decision dates with the
+ * rest of the example and records each that afternoon, so they are ones the form accepts.
  */
-export const exampleDecisionHistory: Record<
-  string,
-  readonly [Omit<Decision, "recordedAt">, ...ExampleDecisionAmendment[]]
-> = {
+export const exampleDecisionHistory: ExampleDecisionHistory = {
   [exampleApplications.neighbourTable]: [
     exampleNeighbourTableDecision,
     exampleNeighbourTableAmendment,
   ],
 };
 
-/** The decision in force for an application: the last version in its history. */
-export const currentExampleDecision = (applicationId: string) => {
-  const current = exampleDecisionHistory[applicationId]?.at(-1);
+/** The decision in force for an application: the last version in its round's history. */
+export const currentExampleDecision = (
+  applicationId: string,
+  history: ExampleDecisionHistory = exampleDecisionHistory,
+) => {
+  const current = history[applicationId]?.at(-1);
   if (!current) {
     throw new Error(`The example has no decision for application ${applicationId}`);
   }

@@ -87,6 +87,10 @@ export const Open: StoryObj<typeof meta> = {
       "/app/demo-example/activity",
     );
     await expect(within(dialog).getByText(/Every prepared change keeps its author/)).toBeVisible();
+    await expect(
+      within(dialog).getByRole("link", { name: "How last round closed" }),
+    ).toHaveAttribute("href", "/app/demo-example/rounds/ended-round-example");
+    await expect(within(dialog).getByText(/committed €26,000 of €40,000/)).toBeVisible();
     await expect(within(dialog).getByText("Demo expires 25 January 2027")).toBeVisible();
   },
 };

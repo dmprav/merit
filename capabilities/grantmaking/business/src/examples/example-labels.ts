@@ -11,3 +11,10 @@ export const exampleApplications = {
 
 export type ExampleApplicationLabel =
   (typeof exampleApplications)[keyof typeof exampleApplications];
+
+/** Labels of last year's ended round's applications, hashed into record IDs the same way. */
+export const endedExampleApplications = {
+  walkingFootball: "B1",
+  filmNights: "B2",
+  sharedAllotment: "B3",
+} as const;

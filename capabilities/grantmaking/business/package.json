@@ -9,6 +9,7 @@
     "./server": "./src/server/index.ts",
     "./examples": "./src/examples/get-example-round.ts",
     "./examples/local-personas": "./src/examples/local-personas.ts",
+    "./examples/ended-round": "./src/examples/ended-round/example-ended-round.ts",
     "./testing": "./testing/seed-example-rounds.ts",
     "./testing/fixtures": "./tests/fixtures.ts",
     "./testing/rounds": "./tests/round-test.ts",

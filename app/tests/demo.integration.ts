@@ -61,6 +61,10 @@ const users = (db: Database) =>
     { id: "bob", name: "Bob" },
   ]);
 
+/** This year's applications; last year's ended round has its own labels. */
+const currentApplications = (ids: { applications: Record<string, string> }) =>
+  ["A1", "A2", "A3", "A4"].map((label) => ids.applications[label]!);
+
 const emptyStorage = { delete: async () => undefined, async *list() {} };
 
 test("creates independent complete examples and resumes concurrent starts", async ({
@@ -88,11 +92,16 @@ test("creates independent complete examples and resumes concurrent starts", asyn
 
   const listed = await listFundingRounds(db, { userId: "alice" }, first.workspace.slug);
   assert(listed.status === "ok");
-  const rounds = listed.rounds;
+  // This year's open round, and last year's round, which Dana Reed ended.
+  expect(listed.rounds.map((round) => [round.applicationCount, round.endedAt !== null])).toEqual([
+    [3, true],
+    [4, false],
+  ]);
+  const current = listed.rounds.find((round) => round.endedAt === null);
   const page = await getFundingRoundPage(
     db,
     { userId: "alice" },
-    { workspaceSlug: first.workspace.slug, publicId: rounds[0]!.publicId, kind: "round" },
+    { workspaceSlug: first.workspace.slug, publicId: current!.publicId, kind: "round" },
   );
 
   expect(page?.round.applicationCount).toBe(4);
@@ -149,7 +158,7 @@ test("creates independent complete examples and resumes concurrent starts", asyn
   expect(detail?.intake.history[0]?.actor).toBe("Tomás Byrne");
   expect(detail?.application.reviews.requests).toHaveLength(2);
   // Prepared reviews remain readable before the visitor opts into live work.
-  for (const applicationId of Object.values(ids.applications)) {
+  for (const applicationId of currentApplications(ids)) {
     const prepared = await getFundingApplicationPage(
       db,
       { userId: "alice" },
@@ -398,7 +407,7 @@ test("prepares a round history: a budget cut, a criteria revision and two author
     reason: "The trustees moved €10,000 to the winter hardship fund.",
   });
   const submitted = await Promise.all(
-    Object.values(ids.applications).map(async (publicId) => {
+    currentApplications(ids).map(async (publicId) => {
       const page = await getFundingApplicationPage(db, actor, { workspaceSlug, publicId });
       return page!.application.submission!.submittedOn!;
     }),
@@ -417,7 +426,7 @@ test("prepares a round history: a budget cut, a criteria revision and two author
     currency: "EUR",
   });
 
-  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug, roundId: ids.roundId });
   assert(activity.status === "ok");
   expect(
     activity.entries
@@ -586,7 +595,8 @@ test("prepares the Neighbour Table amendment and the audit trail beside it", asy
     currency: "EUR",
   });
 
-  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+  // This year's round; last year's ended round keeps its own trail.
+  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug, roundId: ids.roundId });
   assert(activity.status === "ok");
 
   const trail = (type: string) =>
@@ -609,6 +619,70 @@ test("prepares the Neighbour Table amendment and the audit trail beside it", asy
   expect(new Set(activity.entries.map((entry) => entry.actor))).toEqual(
     new Set(["Dana Reed", "Tomás Byrne"]),
   );
+});
+
+test("ends last year's round after its decisions, the amendment and the confirmation, all by Dana Reed", async ({
+  db,
+}) => {
+  await users(db);
+  const started = await start(db, "alice");
+  assert(started.status === "ready");
+  const actor = { userId: "alice" };
+  const workspaceSlug = started.workspace.slug;
+  const ids = await fundingExampleIds(started.workspace.id);
+
+  const activity = await listWorkspaceActivity(db, actor, {
+    workspaceSlug,
+    roundId: ids.endedRoundId,
+  });
+  assert(activity.status === "ok");
+  const trail = activity.entries
+    .filter((entry) => !entry.action.startsWith("recommendation."))
+    .map((entry) => [entry.action, entry.actor, entry.subject.name]);
+
+  // Newest first: the closure follows every decision it summarises. The committee recorded
+  // its three decisions together, so their order among themselves is not fixed.
+  expect(trail.slice(0, 3)).toEqual([
+    ["round.ended", "Dana Reed", expect.stringMatching(/^Local Connections \d{4}$/)],
+    ["decision.amended", "Dana Reed", "Shared Allotment"],
+    ["decision.conditions_confirmed", "Dana Reed", "Walking Football"],
+  ]);
+  expect(trail.slice(3).toSorted((a, b) => String(a[2]).localeCompare(String(b[2])))).toEqual(
+    ["Film Nights", "Shared Allotment", "Walking Football"].map((name) => [
+      "decision.recorded",
+      "Dana Reed",
+      name,
+    ]),
+  );
+  expect(activity.entries.every((entry) => entry.provenance === null)).toBe(true);
+
+  const round = await getFundingRoundPage(db, actor, {
+    workspaceSlug,
+    publicId: ids.endedRoundId,
+    kind: "round",
+  });
+  expect(round?.round.endedAt).toBe(activity.entries[0]?.recordedAt);
+  expect(round && encodeMoney(round.round.totals.committed)).toEqual({
+    minorUnits: "2600000",
+    currency: "EUR",
+  });
+  // An ended round accepts no further decision.
+  expect(
+    await recordCommitteeDecision(db, actor, {
+      workspaceSlug,
+      publicId: ids.applications.B2!,
+      expectedRevision: 1,
+      decision: {
+        outcome: "Fund",
+        amount: { minorUnits: "100000", currency: "EUR" },
+        conditions: "",
+        reason: "Reconsidered.",
+        decidedBy: "Funding committee",
+        decisionDate: new Date().toISOString().slice(0, 10),
+        changeExplanation: "Trying to change an ended round.",
+      },
+    }),
+  ).not.toMatchObject({ status: "ok" });
 });
 
 // Calendar dates and timestamps anywhere in a read model, except the ones that look ahead.
@@ -683,7 +757,8 @@ test("prepared history has happened by the seed day and the committee meeting is
     activity: activity.entries.filter((entry) => entry.subject.type === "round"),
   });
 
-  expect(roundDates).toHaveLength(3);
+  // The budget cut twice (history and Activity), the criteria revision, and last year's closure.
+  expect(roundDates).toHaveLength(4);
   expect(roundDates.filter((date) => date >= seedDay)).toEqual([]);
 
   // Every audit event and attached PDF is dated too, each before the seed day.
@@ -784,12 +859,12 @@ test("cleanup removes expired guest data while preserving account and sample aut
       isCurrentAssessment,
     ),
   ).toMatchObject({ status: "ok" });
-  // The three prepared recommendations and the visitor's own.
+  // This year's three prepared recommendations and the visitor's own.
   expect(
     (
       await database.client.query(
-        "SELECT id FROM audit_events WHERE organization_id=$1 AND action='recommendation.recorded'",
-        [first.workspace.id],
+        "SELECT id FROM audit_events WHERE organization_id=$1 AND round_id=$2 AND action='recommendation.recorded'",
+        [first.workspace.id, ids.roundId],
       )
     ).rows,
   ).toHaveLength(4);

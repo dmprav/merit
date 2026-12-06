@@ -6,10 +6,14 @@ import { publicIdSchema } from "@merit/public-id";
 export const roundClosureSummarySchema = z.object({
   token: z.hash("sha256"),
   endedAt: z.iso.datetime().nullable(),
+  /** The name recorded with the `round.ended` event; null while the round is open. */
+  endedBy: z.string().nullable(),
   funded: z.number().int().nonnegative(),
   declined: z.number().int().nonnegative(),
   committed: moneyDataSchema,
   outstandingReviews: z.number().int().nonnegative(),
+  /** Applications funded with conditions whose current decision's conditions were confirmed met. */
+  conditionsConfirmed: z.array(z.object({ publicId: publicIdSchema, title: z.string() })),
   unresolved: z.array(
     z.object({
       publicId: publicIdSchema,

@@ -34,7 +34,7 @@ steps or inferred completion. Dismissing it keeps it closed while navigating wit
 that scenario, and visitors can reopen it when needed.
 
 The guide, **Before the committee meets**, explains that Dana Reed prepared the round
-and the visitor takes it to the committee on its meeting date. Four chapters follow,
+and the visitor takes it to the committee on its meeting date. Five chapters follow,
 each a link and one sentence:
 
 - **What changed** opens Workshop Saturdays' reviews, where the request rose after
@@ -46,6 +46,9 @@ each a link and one sentence:
   already commits €24,000; recommending €18,000 shows the budget preview €10,000 over.
 - **See the trail** opens the workspace's Activity page, where every prepared change
   keeps its author and date, and the amended decision keeps its reason.
+- **How last round closed** opens last year's ended round, whose overview shows how it
+  closed: €26,000 committed of its €40,000 budget, and a deferred application funded
+  once its signed lease arrived.
 
 The amounts in the sentences come from the same example data as the seed, and a
 test fails if the seed stops supporting a sentence. Chapters open directly, including
@@ -107,6 +110,13 @@ Workshop Saturdays' revision; Dana made the recommendations, decision and round 
 the prepared work happened in the days before it was created, and the committee meets
 on the day the copy expires. The round title and project periods name the year the funded
 work starts, after that meeting.
+Beside it is last year's round, which Dana Reed ran under the first version of the criteria
+and ended two weeks after its committee met, seven months before this year's meeting. Its
+title names the year before this year's round. The committee funded Walking Football with a
+condition, confirmed met before the round ended; declined Film Nights; and deferred Shared
+Allotment until its lease arrived, funding it ten days later with the reason recorded. The
+round committed €26,000 of its €40,000 budget. It appears under **Ended**, in search and in
+Activity, and the guide's round stays this year's.
 Search finds records and Activity shows the prepared history, credited to its authors and dated, and changes made in this copy:
 the round's budget and criteria changes, Tomás's Workshop Saturdays revision, each recommendation, and the Neighbour Table decision and its amendment. Applications include
 [prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);

@@ -134,9 +134,10 @@ applicant and reviewer associations, including historical review use.
 
 Filter `list_funding_rounds` by `lifecycle` (`in_progress` or `ended`), or omit the filter for all rounds.
 Use `get_funding_round_closure` to see the final totals, unresolved applications,
-and outstanding reviews. For a current conditional award, `confirm_decision_conditions`
-records fulfillment against its `expectedDecisionRevision`. Pass the reviewed
-summary’s token as `expectedToken` to `end_funding_round`. A conflict requires
+and outstanding reviews; for an ended round it also names who ended it and the
+conditional awards whose conditions were confirmed. For a current conditional award,
+`confirm_decision_conditions` records fulfillment against its `expectedDecisionRevision`.
+Pass the reviewed summary’s token as `expectedToken` to `end_funding_round`. A conflict requires
 reading the summary again. [Ending a round](../workflows/record-decisions.md#end-a-funding-round)
 permanently closes outstanding requests and freezes the round.
 

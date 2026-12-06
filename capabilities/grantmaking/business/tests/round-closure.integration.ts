@@ -95,13 +95,17 @@ it("records permanent closure of an empty round once, with actor, time and total
     outstandingReviews: 0,
     unresolved: [],
     endedAt: null,
+    endedBy: null,
+    conditionsConfirmed: [],
   });
   expect(await closure.end(preview.token, { userId: "birch-manager" })).toEqual({
     status: "not_found",
   });
   expect(await closure.end(preview.token)).toEqual({ status: "ok" });
   expect(await closure.end(preview.token)).toEqual({ status: "ended" });
-  expect((await closure.preview()).endedAt).toBeTruthy();
+  const ended = await closure.preview();
+  expect(ended.endedAt).toBeTruthy();
+  expect(ended.endedBy).toBe("Dana Reed");
   const activity = await listWorkspaceActivity(db, actor, {
     workspaceSlug: closure.address.workspaceSlug,
     roundId: closure.address.publicId,
@@ -174,6 +178,9 @@ it("requires decisions only for participating applications and confirms conditio
   ).toEqual({ status: "ok" });
   const confirmed = await closure.preview();
   expect(confirmed.unresolved).toEqual([]);
+  expect(confirmed.conditionsConfirmed).toEqual([
+    { publicId: application.publicId, title: "Conditional grant" },
+  ]);
   expect(await record(2, { ...conditional, conditions: "Receive revised permit" })).toMatchObject({
     status: "ok",
   });
@@ -192,7 +199,10 @@ it("requires decisions only for participating applications and confirms conditio
     revision: 2,
     conditionsConfirmedAt: history[1]?.conditionsConfirmedAt,
   });
-  expect((await closure.preview()).unresolved).toMatchObject([{ decisionRevision: 3 }]);
+  expect(await closure.preview()).toMatchObject({
+    unresolved: [{ decisionRevision: 3 }],
+    conditionsConfirmed: [],
+  });
 });
 
 it("rechecks outstanding requests at confirmation and rolls back their closure when auditing fails", async ({

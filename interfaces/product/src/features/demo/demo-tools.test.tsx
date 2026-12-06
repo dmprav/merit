@@ -51,6 +51,12 @@ const chapters = {
     sentence:
       "Every prepared change keeps its author and date: the budget cut, the revised criteria and the amended Neighbour Table decision with its reason.",
   },
+  howLastRoundClosed: {
+    link: "How last round closed",
+    href: "/app/demo-example/rounds/ended-round-example",
+    sentence:
+      "Last year’s round committed €26,000 of €40,000. One deferred application was funded once its signed lease arrived.",
+  },
 };
 
 beforeEach(() => {

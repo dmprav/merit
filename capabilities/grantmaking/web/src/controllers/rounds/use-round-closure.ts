@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { RoundClosureSummary } from "@merit/grantmaking/api";
 import { useWorkflowRefresh } from "@merit/query/refresh";
@@ -92,4 +92,32 @@ export const useRoundClosure = (data: RoundClosureData) => {
     save,
     retryRefresh: () => refresh(refreshError ?? "saved"),
   };
+};
+
+/** An ended round's closing summary, read once the section shows; `retry` reads it again. */
+export const useEndedRoundClosure = (data: RoundClosureData) => {
+  const [attempt, setAttempt] = useState(0);
+  const [read, setRead] = useState<{ summary?: RoundClosureSummary; failed: boolean }>({
+    failed: false,
+  });
+
+  useEffect(() => {
+    let current = true;
+    setRead({ failed: false });
+    void data
+      .read()
+      .catch(() => ({ status: "unavailable" }) as const)
+      .then((result) => {
+        if (current) {
+          setRead(
+            result.status === "ok" ? { summary: result.summary, failed: false } : { failed: true },
+          );
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [data, attempt]);
+
+  return { ...read, retry: () => setAttempt((count) => count + 1) };
 };

@@ -54,6 +54,8 @@ const setup = (withoutDraft = false) => {
       outstandingReviews: 2,
       unresolved: [],
       endedAt: null,
+      endedBy: null,
+      conditionsConfirmed: [],
     },
   });
   vi.mocked(ops.grantmaking.readApplication, partial).mockResolvedValue({
