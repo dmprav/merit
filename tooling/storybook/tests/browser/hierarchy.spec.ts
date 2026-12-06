@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "@merit/test-support/browser";
 
@@ -45,8 +45,9 @@ test("headings step down by level and stay larger than the prose they introduce"
 });
 
 test("quiet pane headings read in the foreground colour", async ({ page }) => {
-  await open(page, "patterns-panel-section--side-panel");
+  await open(page, "patterns-sections--work-pane");
   const colours = await page
+    .locator("[data-section] [data-emphasis='quiet']")
     .getByRole("heading")
     .evaluateAll((headings) => headings.map((heading) => getComputedStyle(heading).color));
   expect(colours.length).toBeGreaterThan(1);
@@ -127,6 +128,30 @@ test("subsection headings in a reference pane stay as large as the answers under
   }
 });
 
+test("headings in a reading body stay as large as the reading text under them", async ({
+  page,
+}) => {
+  await open(page, "patterns-sections--reading-dialog");
+  const sizes = await page.evaluate(() => {
+    const size = (node: Element) => Number.parseFloat(getComputedStyle(node).fontSize);
+
+    const body = document.querySelector("[data-frame-body][data-reading]")!;
+    return {
+      text: size(body.querySelector("p")!),
+      headings: [...body.querySelectorAll("h3, h4, h5")].map((heading) => ({
+        name: `${heading.tagName} ${heading.textContent}`,
+        size: size(heading),
+      })),
+    };
+  });
+  expect(sizes.headings.map(({ name }) => name.slice(0, 2))).toEqual(
+    expect.arrayContaining(["H3", "H4"]),
+  );
+  for (const heading of sizes.headings) {
+    expect(heading.size, heading.name).toBeGreaterThanOrEqual(sizes.text);
+  }
+});
+
 test("no subsection heading in a work pane or dialog body outsizes the frame title", async ({
   page,
 }) => {
@@ -140,11 +165,17 @@ test("no subsection heading in a work pane or dialog body outsizes the frame tit
       const size = (node: Element) => Number.parseFloat(getComputedStyle(node).fontSize);
 
       const titles = [...document.querySelectorAll("[data-dialog-header] h2")].map(size);
+      // Reference and reading bodies keep the scale of their material instead.
       const bodies = [
         ...document.querySelectorAll(
-          "[data-frame-body]:not([data-reference-body]) :is(h3, h4, h5)",
+          "[data-frame-body]:not([data-reference-body], [data-reading]) :is(h3, h4, h5)",
         ),
-      ].map((heading) => ({ name: heading.textContent, size: size(heading) }));
+      ]
+        .filter(
+          (heading) =>
+            !heading.closest("[data-frame-body]:is([data-reading], [data-reference-body])"),
+        )
+        .map((heading) => ({ name: heading.textContent, size: size(heading) }));
       return { title: Math.min(...titles), bodies };
     });
     for (const heading of sizes.bodies) {
@@ -157,47 +188,114 @@ test("no subsection heading in a work pane or dialog body outsizes the frame tit
   expect(checked).toBeGreaterThan(0);
 });
 
-test("consecutive sections are separated by the section spacing", async ({ page }) => {
-  const sectionSpace = async () =>
-    page.evaluate(() => {
-      const element = document.createElement("div");
-      element.style.height = "var(--space-section)";
-      document.body.append(element);
-      const height = element.getBoundingClientRect().height;
-      element.remove();
-      return height;
-    });
+/** The rendered length of a spacing token. */
+const tokenLength = (page: Page, token: string) =>
+  page.evaluate((name) => {
+    const element = document.createElement("div");
+    element.style.height = `var(${name})`;
+    document.body.append(element);
+    const height = element.getBoundingClientRect().height;
+    element.remove();
+    return height;
+  }, token);
 
-  await open(page, "patterns-panel-section--side-panel");
-  const regions = page.getByRole("region");
-  const gaps = await regions.evaluateAll((nodes) =>
-    nodes
-      .slice(1)
-      .map(
-        (node, index) =>
-          node.getBoundingClientRect().top - nodes[index]!.getBoundingClientRect().bottom,
-      ),
-  );
-  const space = await sectionSpace();
-  expect(gaps.length).toBeGreaterThan(1);
-  for (const gap of gaps) {
-    expect(gap).toBeCloseTo(space, 0);
+/** Each boundary between sibling sections in a Sections container, and the space above its footer. */
+const boundaries = (container: Locator) =>
+  container.evaluate((node) => {
+    const children = [...node.children];
+    const sections = children.filter((child) => child.matches("[data-section]"));
+    const footer = children.find((child) => child.matches("[data-sections-footer]"));
+    const last = sections[sections.length - 1]!;
+    return {
+      boundary: node.getAttribute("data-boundary"),
+      separations: sections.slice(1).map((section, index) => {
+        const style = getComputedStyle(section);
+        return {
+          above:
+            section.getBoundingClientRect().top - sections[index]!.getBoundingClientRect().bottom,
+          rule: Number.parseFloat(style.borderTopWidth),
+          below: Number.parseFloat(style.paddingTop),
+        };
+      }),
+      footer: footer
+        ? {
+            above: footer.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+            rule: Number.parseFloat(getComputedStyle(footer).borderTopWidth),
+          }
+        : null,
+    };
+  });
+
+test("consecutive sections are separated by the section spacing", async ({ page }) => {
+  const containers: Record<string, (page: Page) => Locator> = {
+    "patterns-sections--page": (page) => page.locator("#storybook-root [data-sections]").first(),
+    "patterns-sections--reference-pane": (page) =>
+      page.getByRole("group", { name: "Submission" }).locator("[data-sections]").first(),
+    "patterns-sections--reading-dialog": (page) =>
+      page.getByRole("dialog").locator("[data-sections]").first(),
+    "patterns-sections--work-pane": (page) =>
+      page.getByRole("complementary", { name: "Application work" }).locator("[data-sections]"),
+    "patterns-sections--side-panel": (page) => page.getByRole("dialog").locator("[data-sections]"),
+    "patterns-sections--dialog": (page) => page.getByRole("dialog").locator("[data-sections]"),
+  };
+  // One story per boundary kind carries a footer, so its spacing is always checked.
+  const withFooter = new Set(["patterns-sections--work-pane", "patterns-sections--page"]);
+
+  // Compact frames, whose quiet headings share the size of the entries inside a section, centre a
+  // rule in the boundary, and the whole separation exceeds the section spacing.
+  for (const story of [
+    "patterns-sections--work-pane",
+    "patterns-sections--side-panel",
+    "patterns-sections--dialog",
+  ]) {
+    await open(page, story);
+    const space = await tokenLength(page, "--space-section");
+    const { boundary, separations, footer } = await boundaries(containers[story]!(page));
+    expect(boundary, story).toBe("rule");
+    expect(separations.length, story).toBeGreaterThan(1);
+    for (const { above, rule, below } of separations) {
+      expect(rule, story).toBeGreaterThan(0);
+      expect(above, story).toBeCloseTo(below, 0);
+      expect(above + rule + below, story).toBeGreaterThan(space);
+    }
+
+    expect(footer !== null, story).toBe(withFooter.has(story));
+    if (footer) {
+      // The footer is not a section: no rule, and the frame's spacing above it.
+      expect(footer.rule, story).toBe(0);
+      expect(footer.above, story).toBeCloseTo(await tokenLength(page, "--space-6"), 0);
+    }
   }
 
-  // The page's sections follow the token: moving it moves them.
-  await open(page, "patterns-page-composition--standard");
+  // Pages, reference panes and reading bodies separate sections by the token alone: moving it
+  // moves them.
+  for (const story of [
+    "patterns-sections--page",
+    "patterns-sections--reference-pane",
+    "patterns-sections--reading-dialog",
+  ]) {
+    await open(page, story);
+    for (const length of [await tokenLength(page, "--space-section"), 40]) {
+      if (length === 40) {
+        await page.addStyleTag({ content: ":root { --space-section: 40px; }" });
+      }
 
-  const pageGap = async () => {
-    const [purpose, applications] = await Promise.all([
-      page.getByRole("region", { name: "Purpose", exact: true }).boundingBox(),
-      page.getByRole("region", { name: "Applications 3", exact: true }).boundingBox(),
-    ]);
-    return applications!.y - (purpose!.y + purpose!.height);
-  };
+      const { boundary, separations, footer } = await boundaries(containers[story]!(page));
+      expect(boundary, story).toBe("space");
+      expect(separations.length, story).toBeGreaterThan(1);
+      for (const { above, rule, below } of separations) {
+        expect(rule, story).toBe(0);
+        expect(below, story).toBe(0);
+        expect(above, story).toBeCloseTo(length, 0);
+      }
 
-  expect(await pageGap()).toBeCloseTo(space, 0);
-  await page.addStyleTag({ content: ":root { --space-section: 40px; }" });
-  expect(await pageGap()).toBeCloseTo(40, 0);
+      expect(footer !== null, story).toBe(withFooter.has(story));
+      if (footer) {
+        expect(footer.rule, story).toBe(0);
+        expect(footer.above, story).toBeCloseTo(length, 0);
+      }
+    }
+  }
 });
 
 /** Centres of the title's first line and of the actions, and their gap below the description. */

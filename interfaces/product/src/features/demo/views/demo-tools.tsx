@@ -11,9 +11,10 @@ import { useLocaleSettings } from "@merit/i18n";
 import { decodeMoney, formatMoney, type MoneyData } from "@merit/money";
 import { Button } from "@merit/ui/button";
 import { ConfirmationDialog } from "@merit/ui/confirmation-dialog";
-import { DialogSection, PopoverDialog } from "@merit/ui/dialog";
+import { PopoverDialog } from "@merit/ui/dialog";
 import { Icon } from "@merit/ui/icon";
 import { Inline, Stack } from "@merit/ui/layout";
+import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
 import { RoutedLink } from "../../../shared/routed-link";
@@ -193,57 +194,62 @@ const DemoGuide = ({
           </Text>
         </div>
       )}
-      <p>{t("demoWorkspace.introduction.role")}</p>
-      <DialogSection title={t("fundingRounds:demoGuide.title")}>
-        <p>
-          {guide?.meetingDate
-            ? t("fundingRounds:demoGuide.opening", {
-                meetingDate: formatCalendarDate(guide.meetingDate, formatLocale),
-              })
-            : t("fundingRounds:demoGuide.openingUndated")}
-        </p>
-        <div className={styles.tasks}>
-          {loading ? (
-            <p role="status">{t("demoWorkspace.loadingTasks")}</p>
-          ) : guide ? (
-            <Stack gap={2}>
-              <Stack as="ul" gap={2}>
-                {demoGuideChapterIds.map((id) => (
-                  <DemoGuideChapter
-                    key={id}
-                    id={id}
-                    workspaceSlug={workspace.slug}
-                    chapter={guide.chapters[id]}
-                    close={close}
-                  />
-                ))}
-              </Stack>
-              {missing && (
+      {/* The introduction leads into the guide's one section, a popover step below it. */}
+      <Stack gap={6}>
+        <p>{t("demoWorkspace.introduction.role")}</p>
+        <Sections>
+          <Section title={t("fundingRounds:demoGuide.title")}>
+            <p>
+              {guide?.meetingDate
+                ? t("fundingRounds:demoGuide.opening", {
+                    meetingDate: formatCalendarDate(guide.meetingDate, formatLocale),
+                  })
+                : t("fundingRounds:demoGuide.openingUndated")}
+            </p>
+            <div className={styles.tasks}>
+              {loading ? (
+                <p role="status">{t("demoWorkspace.loadingTasks")}</p>
+              ) : guide ? (
+                <Stack gap={2}>
+                  <Stack as="ul" gap={2}>
+                    {demoGuideChapterIds.map((id) => (
+                      <DemoGuideChapter
+                        key={id}
+                        id={id}
+                        workspaceSlug={workspace.slug}
+                        chapter={guide.chapters[id]}
+                        close={close}
+                      />
+                    ))}
+                  </Stack>
+                  {missing && (
+                    <Stack gap={1}>
+                      <p>{t("demoWorkspace.missingTasks")}</p>
+                      <RoutedLink
+                        variant="standalone"
+                        to="/app/$workspaceSlug/rounds"
+                        params={{ workspaceSlug: workspace.slug }}
+                        onClick={close}
+                      >
+                        {t("demoWorkspace.exploreRounds")}
+                      </RoutedLink>
+                    </Stack>
+                  )}
+                </Stack>
+              ) : (
                 <Stack gap={1}>
-                  <p>{t("demoWorkspace.missingTasks")}</p>
-                  <RoutedLink
-                    variant="standalone"
-                    to="/app/$workspaceSlug/rounds"
-                    params={{ workspaceSlug: workspace.slug }}
-                    onClick={close}
-                  >
-                    {t("demoWorkspace.exploreRounds")}
-                  </RoutedLink>
+                  <p role="status">{t("demoWorkspace.tasksError")}</p>
+                  <Inline>
+                    <Button variant="secondary" onPress={retry}>
+                      {t("common:tryAgain")}
+                    </Button>
+                  </Inline>
                 </Stack>
               )}
-            </Stack>
-          ) : (
-            <Stack gap={1}>
-              <p role="status">{t("demoWorkspace.tasksError")}</p>
-              <Inline>
-                <Button variant="secondary" onPress={retry}>
-                  {t("common:tryAgain")}
-                </Button>
-              </Inline>
-            </Stack>
-          )}
-        </div>
-      </DialogSection>
+            </div>
+          </Section>
+        </Sections>
+      </Stack>
     </div>
   );
 };

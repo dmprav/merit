@@ -3,7 +3,7 @@ import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
 import { Modal, ModalOverlay, type ModalOverlayProps } from "react-aria-components/Modal";
 
 import motion from "../../foundations/motion.module.css";
-import { frameRoot, type FramePlacement } from "./frame";
+import { FrameOutlineContext, frameRoot, type FramePlacement } from "./frame";
 import styles from "./modal-frame.module.css";
 
 export type ModalFrameProps = Omit<ModalOverlayProps, "children" | "className" | "style"> & {
@@ -29,17 +29,25 @@ export const RetainedDialogContent = ({
   return isOpen ? children : content;
 };
 
-/** The dialog element's props: the shared frame anatomy for titled frames, otherwise a plain class. */
-const dialogProps = (
+/**
+ * The dialog element's props, with the shared frame anatomy for titled frames, and the outline its
+ * content starts from. Untitled frames, such as search, start their outline as a centered dialog
+ * does but keep a plain class.
+ */
+const dialogRoot = (
   frame: Extract<FramePlacement, "center" | "end"> | undefined,
   className: string | undefined,
   scrollsWhole: boolean,
 ) => {
   const dialogClassName = `${styles.dialog} ${className ?? ""}`;
+  const root = frameRoot(frame ?? "center", dialogClassName);
   return {
-    ...(frame ? frameRoot(frame, dialogClassName) : { className: dialogClassName }),
-    "data-frame-scrolls": scrollsWhole || undefined,
-    "data-modal-dialog": frame,
+    props: {
+      ...(frame ? root.rootProps : { className: dialogClassName }),
+      "data-frame-scrolls": scrollsWhole || undefined,
+      "data-modal-dialog": frame,
+    },
+    outline: root.outline,
   };
 };
 
@@ -78,6 +86,7 @@ export const ModalFrame = ({
     }
   };
 
+  const root = dialogRoot(frame, classNames.dialog, scrollsWhole);
   const overlayState =
     trigger == null ? { isOpen, defaultOpen, onOpenChange: handleOpenChange } : {};
   const overlay = (
@@ -91,12 +100,10 @@ export const ModalFrame = ({
       {({ state }) => (
         <RetainedDialogContent isOpen={state.isOpen}>
           <Modal className={classNames.modal}>
-            <Dialog
-              {...dialogProps(frame, classNames.dialog, scrollsWhole)}
-              aria-label={ariaLabel}
-              aria-describedby={descriptionId}
-            >
-              {({ close }) => children(close)}
+            <Dialog {...root.props} aria-label={ariaLabel} aria-describedby={descriptionId}>
+              {({ close }) => (
+                <FrameOutlineContext value={root.outline}>{children(close)}</FrameOutlineContext>
+              )}
             </Dialog>
           </Modal>
         </RetainedDialogContent>

@@ -18,6 +18,7 @@ import { ApplicationPage } from "../application-shell/application-shell";
 import { ConfirmationDialog } from "../confirmation-dialog/confirmation-dialog";
 import { PageHeader } from "../page-header/page-header";
 import { SectionHeader } from "../section-header/section-header";
+import { Section, Sections } from "../sections/sections";
 import styles from "./page-composition.stories.module.css";
 import { PropertiesLayout } from "./properties-layout";
 
@@ -36,7 +37,7 @@ type PageCompositionStoryArgs = React.ComponentProps<typeof PageHeader> &
 const meta = {
   title: "Patterns/Page composition",
   component: PageHeader,
-  subcomponents: { SectionHeader, PropertiesLayout },
+  subcomponents: { SectionHeader, Sections, Section, PropertiesLayout },
   decorators: [
     (Story) => (
       <MessagesProvider messages={{}}>
@@ -84,46 +85,35 @@ export const SectionHeaders: Story = {
   render: () => (
     <div className={styles.preview}>
       <PageHeader title="Section headers" />
-      <section className={styles.section} aria-labelledby="purpose-title">
-        <SectionHeader id="purpose-title" title="Purpose" />
-        <p className={styles.description}>Support projects that bring neighbours together.</p>
-      </section>
-      <section className={styles.section} aria-labelledby="applications-title">
-        <SectionHeader id="applications-title" title="Applications" count={3} />
-        <p className={styles.description}>Compare the applications in this round.</p>
-      </section>
-      <section className={styles.section} aria-labelledby="reviews-title">
-        <SectionHeader
-          id="reviews-title"
-          title="Reviewer assessments"
-          aside={<span className={styles.description}>2 submitted</span>}
-        />
-        <p className={styles.description}>
-          Keep qualified counts outside the heading so their meaning stays clear.
-        </p>
-      </section>
-      <section className={styles.section} aria-labelledby="criteria-title">
-        <SectionHeader id="criteria-title" title="Assessment criteria" />
-        <div className={styles.subsection}>
-          <SectionHeader level={3} title="Community need" />
-          <Reading as="p">How clearly the proposal shows who it serves.</Reading>
-        </div>
-        <div className={styles.subsection}>
-          <SectionHeader level={4} title="Evidence" />
-          <p className={styles.description}>Survey results and letters of support.</p>
-        </div>
-      </section>
-      <section
-        className={`${styles.section} ${styles.narrow}`}
-        aria-labelledby="recommendation-title"
-      >
-        <SectionHeader
-          id="recommendation-title"
+      <Sections>
+        <Section title="Purpose">
+          <p className={styles.description}>Support projects that bring neighbours together.</p>
+        </Section>
+        <Section title="Applications" count={3} meta="2 submitted, 1 in preparation">
+          <p className={styles.description}>Compare the applications in this round.</p>
+        </Section>
+        <Section title="Assessment criteria">
+          <Sections>
+            <Section title="Community need">
+              <Stack>
+                <Reading as="p">How clearly the proposal shows who it serves.</Reading>
+                <Section title="Evidence">
+                  <p className={styles.description}>Survey results and letters of support.</p>
+                </Section>
+              </Stack>
+            </Section>
+            <Section title="Deliverability">
+              <Reading as="p">Whether the plan, people and budget can deliver the work.</Reading>
+            </Section>
+          </Sections>
+        </Section>
+        <Section
           title="Manager recommendation for Local Connections 2027"
-          aside={<Button variant="secondary">Edit recommendation</Button>}
-        />
-        <p className={styles.description}>Long headings and actions wrap within a narrow pane.</p>
-      </section>
+          actions={<Button variant="secondary">Edit recommendation</Button>}
+        >
+          <p className={styles.description}>Long headings and actions wrap at narrow widths.</p>
+        </Section>
+      </Sections>
     </div>
   ),
 };
@@ -131,28 +121,25 @@ export const SectionHeaders: Story = {
 export const SectionHeaderQuietActions: Story = {
   render: () => (
     <div className={styles.preview}>
-      <section className={styles.section} aria-labelledby="contacts-title">
-        <SectionHeader
-          id="contacts-title"
-          title="Contacts"
-          aside={<Button variant="quiet">View all</Button>}
-        />
-        <p className={styles.description}>A trailing quiet text action ends on the content edge.</p>
-      </section>
-      <section className={styles.section} aria-labelledby="notes-title">
-        <SectionHeader
-          id="notes-title"
+      <Sections>
+        <Section title="Contacts" actions={<Button variant="quiet">View all</Button>}>
+          <p className={styles.description}>
+            A trailing quiet text action ends on the content edge.
+          </p>
+        </Section>
+        <Section
           title="Notes"
-          aside={
+          actions={
             <Button variant="quiet" iconOnly aria-label="Edit notes">
               <Icon name="edit" />
             </Button>
           }
-        />
-        <p className={styles.description}>
-          A trailing icon action ends with its glyph on the edge.
-        </p>
-      </section>
+        >
+          <p className={styles.description}>
+            A trailing icon action ends with its glyph on the edge.
+          </p>
+        </Section>
+      </Sections>
     </div>
   ),
 };
@@ -197,23 +184,21 @@ const renderPageLayout = ({
         </>
       }
     />
-    <Stack gap="section">
-      <section aria-labelledby="purpose">
-        <SectionHeader id="purpose" title="Purpose" />
+    <Sections>
+      <Section title="Purpose">
         <Reading as="p">
           Support local projects that bring neighbours together and make community spaces more
           accessible. Read each proposal alongside its supporting evidence before preparing a
           recommendation, keeping the applicant’s account distinct from reviewer judgments.
         </Reading>
-      </section>
-      <section aria-labelledby="applications">
-        <SectionHeader id="applications" title="Applications" count={3} />
+      </Section>
+      <Section title="Applications" count={3}>
         <Notice tone="warning">
           One application has changed since review. Compare the revised evidence before recording a
           recommendation.
         </Notice>
-      </section>
-    </Stack>
+      </Section>
+    </Sections>
   </ApplicationPage>
 );
 
@@ -288,32 +273,33 @@ const AwardAmendmentExample = () => {
         description="Fictional design exploration of a future workflow; no award is changed."
       />
       <div className={styles.decisionLayout}>
-        <article className={styles.reading} aria-labelledby="amendment-proposal">
-          <SectionHeader id="amendment-proposal" title="The proposed amendment" />
-          <p>
-            The community centre can no longer provide a room free of charge. The team proposes
-            moving all twelve workshops to an accessible venue nearby, with the same dates and group
-            size. An additional €4,000 would cover the venue hire.
-          </p>
-          <section aria-labelledby="amendment-evidence">
-            <SectionHeader id="amendment-evidence" title="Basis for the decision" />
-            <blockquote>
-              “The room is available on all twelve dates. Step-free access, accessible toilets, and
-              storage are included in the quoted price.”
-            </blockquote>
-            <p className={styles.source}>
-              Quote from Riverside Community Rooms, received 8 November
-            </p>
-          </section>
-          <section aria-labelledby="amendment-reason">
-            <SectionHeader id="amendment-reason" title="Reason for approval" />
-            <p>
-              The additional funding preserves the planned programme. The confirmed quote covers the
-              full venue requirement, so the team can deliver the sessions without reducing capacity
-              or changing the schedule.
-            </p>
-            <p className={styles.source}>Prepared by Dana Reed, program manager, on 9 November</p>
-          </section>
+        <article className={styles.reading} aria-label="Proposed amendment">
+          <Sections>
+            <Section title="The proposed amendment">
+              <p>
+                The community centre can no longer provide a room free of charge. The team proposes
+                moving all twelve workshops to an accessible venue nearby, with the same dates and
+                group size. An additional €4,000 would cover the venue hire.
+              </p>
+            </Section>
+            <Section title="Basis for the decision">
+              <blockquote>
+                “The room is available on all twelve dates. Step-free access, accessible toilets,
+                and storage are included in the quoted price.”
+              </blockquote>
+              <p className={styles.source}>
+                Quote from Riverside Community Rooms, received 8 November
+              </p>
+            </Section>
+            <Section title="Reason for approval">
+              <p>
+                The additional funding preserves the planned programme. The confirmed quote covers
+                the full venue requirement, so the team can deliver the sessions without reducing
+                capacity or changing the schedule.
+              </p>
+              <p className={styles.source}>Prepared by Dana Reed, program manager, on 9 November</p>
+            </Section>
+          </Sections>
         </article>
         <aside className={styles.consequences} aria-labelledby="amendment-effect">
           <SectionHeader id="amendment-effect" title="Effect of approval" />

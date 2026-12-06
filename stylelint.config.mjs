@@ -51,6 +51,9 @@ const uiSpacing =
   "/^((padding|margin|inset|gap|row-gap|column-gap|top|right|bottom|left)(-(top|right|bottom|left|block|inline)(-(start|end))?)?|--[a-z-]*(gap|gutter|inset|outdent|spacing|padding|margin))$/";
 const literalLength = /(?<![\w.])(?!(?:1|0?\.5)px\b)(?:\d*\.\d+|[1-9]\d*)(?:px|rem|em|ch|pt)\b/;
 const literalTime = /(?<![\w.])\d*\.?\d+m?s\b/;
+// Declarations that space sections apart, which only Sections may do with the section token.
+const sectionSpacing =
+  "/^((margin|padding)(-(top|right|bottom|left|block|inline)(-(start|end))?)?|gap|row-gap)$/";
 const uiRadius =
   "/^(border((-(top|bottom))?-(left|right|start|end))?(-(start|end))?-radius|--[a-z-]*-radius)$/";
 // Any local custom property is held to this: a time literal in one is only ever a duration.
@@ -131,13 +134,21 @@ export default {
           { message: (property) => `Use @merit/ui components for "${property}" in feature styles` },
         ],
         // An outdent that lines text up with an edge belongs to a shared component's alignment option.
+        // The space between sections belongs to Sections, which chooses it for the frame; a feature
+        // that sets the section token by hand separates sections in a way Sections cannot see.
         "declaration-property-value-disallowed-list": [
           {
             "/^margin-(inline(-(start|end))?|left|right)$/": [negativeValue(0), negativeValue(1)],
             // The shorthand's second and fourth values are its inline sides.
             "/^margin$/": [negativeEverywhere, negativeValue(1), negativeValue(3)],
+            [sectionSpacing]: [/--space-section\b/],
           },
-          { message: () => "Use a shared alignment option instead of a negative inline margin" },
+          {
+            message: (property, value) =>
+              /--space-section\b/.test(String(value))
+                ? `Mark sections with Sections from @merit/ui/sections instead of setting "--space-section" on "${property}"`
+                : "Use a shared alignment option instead of a negative inline margin",
+          },
         ],
         // Shared components own their states and internals; features select their own elements.
         "selector-disallowed-list": [

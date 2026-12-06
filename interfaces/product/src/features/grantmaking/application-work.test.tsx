@@ -279,7 +279,7 @@ it("shows the committee decision above the recommendation and opens its own edit
   renderApplication(data);
 
   const sections = screen
-    .getAllByRole("heading", { level: 2 })
+    .getAllByRole("heading", { level: 3 })
     .map((heading) => heading.textContent);
   expect(sections.indexOf("Committee decision")).toBeLessThan(
     sections.indexOf("Manager recommendation"),

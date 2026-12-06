@@ -121,8 +121,12 @@ implementing another scroll container or footer.
 **Let the frame set the type and give each part one role.** Dialogs render outside
 the application shell, so every frame sets the body text size; content inherits it
 rather than choosing its own. The title in the header is the only heading at the
-frame's level. Group content with `DialogSection`. Use `reading` on `DialogContent` for sustained prose, muted text for supporting
-detail, and the caption size only for metadata such as context or timestamps.
+frame's level. Group content into titled parts with
+[Sections](?path=/docs/patterns-sections--docs): the dialog gives them `h3` headings,
+unnamed groups rather than a landmark each, and a subtle rule between them, or
+reading-size headings and section spacing in a `reading` body. Use `reading` on
+`DialogContent` for sustained prose, muted text for supporting detail, and the
+caption size only for metadata such as context or timestamps.
 
 A state that replaces the whole body, such as `EditorLoading` while an editor recovers
 its draft, sits centered in a stable space and appears after a short delay, so quick

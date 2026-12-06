@@ -1,0 +1,80 @@
+import { ArgTypes, Canvas, Meta } from "@storybook/addon-docs/blocks";
+import * as Sections from "./sections.stories";
+
+<Meta of={Sections} />
+
+# Mark sibling sections
+
+Use `Sections` and `Section` from `@merit/ui/sections` for the titled parts of a page,
+pane, side panel, or dialog, such as an application's details, staff summary, and
+reviews, or the answers in a submitted application. Features mark what is a section
+and what it is called; the frame around the sections decides how they look, so a
+boundary between sections reads the same wherever a feature renders them.
+
+<Canvas of={Sections.WorkPane} />
+
+## The frame decides
+
+| Where the sections render                         | Heading | Emphasis | Each section is                  | Between sibling sections                       |
+| ------------------------------------------------- | ------- | -------- | -------------------------------- | ---------------------------------------------- |
+| A page, outside any frame                         | `h2`    | default  | a region named by its heading    | the section spacing                            |
+| A reference pane                                  | `h3`    | default  | a region named by its heading    | the section spacing                            |
+| A work pane or companion panel                    | `h3`    | quiet    | a region named by its heading    | a subtle rule with equal space above and below |
+| A dialog, side panel, or popover                  | `h3`    | quiet    | an unnamed group, not a landmark | a subtle rule with equal space above and below |
+| A `reading` body, such as `DialogContent reading` | `h3`    | default  | as its pane or dialog decides    | the section spacing                            |
+
+Compact frames use quiet headings that share the size of the entries inside a
+section, such as two reviews, so the rule keeps sections distinct from those entries.
+Pages, reference panes, and reading bodies keep headings larger than the text under
+them, which carries the separation with space alone. In a reading body, headings stay
+at least as large as the reading text; weight and space carry each step down.
+
+`Section` takes no level, emphasis, class, or style. Do not add margins, padding,
+or dividers between sections in feature styles, and do not start a section with a
+[Divider](?path=/docs/components-divider--docs): `Sections` owns the boundary.
+
+<Canvas of={Sections.Page} />
+
+<Canvas of={Sections.ReadingDialog} />
+
+## Compose a section
+
+- **The header row** holds the `title`, an optional `count`, and quiet or secondary
+  `actions` at the end, such as an edit button, an **Add** menu, or a link to the full
+  list. In compact frames the row stays one control tall with or without actions.
+- **A supporting line** under the header, such as a status summary of the content,
+  goes in `meta`.
+- **Content** starts flush with the heading. Only a person's row, such as a
+  `Judgment`, indents its body under the avatar.
+- **`headingRef`** lets a feature return focus to the heading after navigation
+  within the page.
+
+A lone `Section` outside `Sections`, such as one settings section under a page's
+title, is valid and has no boundary of its own.
+
+## Trailing actions
+
+Put an action for the whole set, such as **Start recommendation**, in the
+`footer` of `Sections`. It follows the last section with the frame's spacing and is
+never ruled or announced as a section. Every other child of `Sections` should be a
+`Section`; anything else gets no boundary, and pattern and component stories fail
+when one appears.
+
+## Nesting
+
+A `Section` inside another renders its heading one level lower, down to `h5`, with
+the same emphasis and naming. Group nested siblings in their own `Sections`. A frame
+body inside a section, such as `DialogContent` in a bounded form, continues the
+outline below the section rather than starting again.
+
+<Canvas of={Sections.Nesting} />
+
+## Stable markup
+
+Tests and checks rely on these attributes: `Sections` has `data-sections` and
+`data-boundary="rule"` or `"space"`, each `Section` has `data-section`, and the
+footer has `data-sections-footer`.
+
+## API
+
+<ArgTypes of={Sections} />
