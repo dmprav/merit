@@ -10,7 +10,8 @@
     "./drafts": "./src/drafts.tsx",
     "./messages": "./src/messages.tsx",
     "./data": "./src/data/queries.ts",
-    "./provider": "./src/provider.tsx"
+    "./provider": "./src/provider.tsx",
+    "./testing": "./src/testing/directory-filters.ts"
   },
   "dependencies": {
     "@merit/contacts": "workspace:*",

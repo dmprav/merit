@@ -201,12 +201,13 @@ describe("workspace MCP contracts", () => {
       await client.close();
     }
   });
-  it("publishes contact results without internal organization identifiers", async () => {
+  it("publishes contact results without internal organization identifiers or page IDs", async () => {
     const operations = testOperations();
     vi.mocked(operations.contacts.changeContact).mockResolvedValue({
       status: "ok",
       contact: {
         id: contactId,
+        publicId: "k7m2p9x4n6rt",
         organizationId: "private",
         name: "Sam",
         email: "",
@@ -234,6 +235,7 @@ describe("workspace MCP contracts", () => {
         },
       });
       expect(JSON.stringify(result)).not.toContain("private");
+      expect(JSON.stringify(result)).not.toContain("k7m2p9x4n6rt");
     } finally {
       await client.close();
     }

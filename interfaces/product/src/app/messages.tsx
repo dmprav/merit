@@ -25,7 +25,7 @@ export const grantWorkPageHead = (
   locale: LocaleSettings,
   page:
     | { navigation: "navigation.activity" | "navigation.applications" }
-    | { title: string | undefined; fallback: "page.workspace" | "page.round" },
+    | { title: string | undefined; fallback: "page.workspace" | "page.round" | "page.contact" },
 ) => {
   const t = webTranslator(locale);
 

@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
@@ -10,10 +11,12 @@ import { Toasts } from "@merit/ui/toast";
 import type { Contact, ContactApplication, ContactsData } from "../contracts";
 import { ContactDrafts } from "../drafts";
 import { ContactsMessagesProvider } from "../messages";
+import { useDirectoryFilters } from "../testing/directory-filters";
 import { ContactsDirectory } from "./contacts-directory";
 
 const leah: Contact = {
   id: "leah",
+  publicId: "k7m2p9x4n6rt",
   name: "Leah",
   email: "leah@example.test",
   affiliation: "Kitchen",
@@ -23,12 +26,27 @@ const leah: Contact = {
 };
 const sam: Contact = {
   id: "sam",
+  publicId: "m7m2p9x4n6rt",
   name: "Sam",
   email: "",
   affiliation: "",
   archived: true,
   revision: 0,
 };
+
+const Directory = (props: Pick<ComponentProps<typeof ContactsDirectory>, "data" | "contacts">) => (
+  <ContactsDirectory
+    {...props}
+    {...useDirectoryFilters()}
+    workspaceSlug="alder"
+    renderApplicationLink={(item, children) => (
+      <a href={`/applications/${item.publicId}`}>{children}</a>
+    )}
+    renderContactLink={(contact, children) => (
+      <a href={`/contacts/${contact.publicId}`}>{children}</a>
+    )}
+  />
+);
 
 const show = (contacts: Contact[] = [leah, sam]) => {
   const data: ContactsData = {
@@ -45,14 +63,7 @@ const show = (contacts: Contact[] = [leah, sam]) => {
     <QueryClientProvider client={client}>
       <ContactsMessagesProvider>
         <ContactDrafts>
-          <ContactsDirectory
-            workspaceSlug="alder"
-            data={data}
-            contacts={contacts}
-            renderApplicationLink={(item, children) => (
-              <a href={`/applications/${item.publicId}`}>{children}</a>
-            )}
-          />
+          <Directory data={data} contacts={contacts} />
         </ContactDrafts>
         <Toasts />
       </ContactsMessagesProvider>
@@ -60,6 +71,35 @@ const show = (contacts: Contact[] = [leah, sam]) => {
   );
   return data;
 };
+
+it("links each contact's name to its own page", async () => {
+  show();
+  const user = userEvent.setup();
+
+  expect(screen.getByRole("link", { name: "Leah" })).toHaveAttribute(
+    "href",
+    "/contacts/k7m2p9x4n6rt",
+  );
+  await user.click(screen.getByRole("button", { name: "Filter" }));
+  await user.click(screen.getByRole("button", { name: /Status/ }));
+  await user.click(screen.getByRole("option", { name: "Archived" }));
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("link", { name: "Sam" })).toHaveAttribute(
+    "href",
+    "/contacts/m7m2p9x4n6rt",
+  );
+});
+
+it("keeps typed spaces while searching for a full name", async () => {
+  show();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Filter" }));
+  await user.type(screen.getByRole("searchbox", { name: "Find a contact" }), " Leah  ");
+
+  expect(screen.getByRole("searchbox", { name: "Find a contact" })).toHaveValue(" Leah  ");
+  await user.keyboard("{Escape}");
+  expect(screen.getByText("1 contact")).toBeVisible();
+});
 
 it("keeps names-only application counts noninteractive while preserving title search", async () => {
   show();
@@ -216,6 +256,7 @@ it("finds same-name contacts by application, switches status, and returns focus 
   const data = show([
     {
       id: "sam-workshop",
+      publicId: "b8q3w5j7c2df",
       name: "Sam Morgan",
       email: "sam@example.test",
       affiliation: "Community group",
@@ -225,6 +266,7 @@ it("finds same-name contacts by application, switches status, and returns focus 
     },
     {
       id: "sam-rides",
+      publicId: "c8q3w5j7c2df",
       name: "Sam Morgan",
       email: "",
       affiliation: "",

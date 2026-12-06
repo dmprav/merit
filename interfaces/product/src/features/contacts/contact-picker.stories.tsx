@@ -76,6 +76,7 @@ export const SameNameContacts: Story = {
       {
         ...directory.args.contacts[0]!,
         id: "60000000-0000-4000-8000-000000000004",
+        publicId: "f7r2t5z8a4eg",
         email: "leah@arts.example.test",
         affiliation: "Community Arts",
         applicationTitles: ["Open Studios"],

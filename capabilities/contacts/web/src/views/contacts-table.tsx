@@ -21,20 +21,29 @@ export type RenderApplicationLink = (
   link: { variant: "inline" | "row"; tab?: "reviews" },
 ) => ReactNode;
 
+/** Opens the contact's own page; children name the contact. */
+export type RenderContactLink = (
+  contact: Pick<Contact, "publicId">,
+  children: ReactNode,
+) => ReactNode;
+
 type ContactRow = {
   contact: Contact;
   directoryId: string;
   saving: boolean;
   hasDraft: boolean;
   renderApplicationLink: RenderApplicationLink;
+  renderContactLink: RenderContactLink;
   onEdit: (contact: Contact) => void;
   onArchive: (contact: Contact) => void;
 };
 
 // Stable cells keep dialogs and their focus targets mounted during directory updates.
-const ContactIdentityCell = ({ contact }: Pick<ContactRow, "contact">) => (
-  <PersonIdentity name={contact.name || contact.email} />
-);
+const ContactIdentityCell = ({
+  contact,
+  renderContactLink,
+}: Pick<ContactRow, "contact" | "renderContactLink">) =>
+  renderContactLink(contact, <PersonIdentity name={contact.name || contact.email} />);
 
 const ContactApplicationsCell = ({
   contact,
@@ -177,7 +186,7 @@ export const ContactsTable = ({
     {
       id: "name",
       header: t("name"),
-      layout: { width: "28%" },
+      layout: { width: "28%", primary: true },
       cell: (record) => <ContactIdentityCell {...record} />,
     },
     {

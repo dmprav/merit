@@ -58,6 +58,7 @@ it("translates form and email validation, preserves input, and saves after corre
 it("saves contact updates directly without revision conflict blocking even when revision advances", async () => {
   const contact: Contact = {
     id: "sam",
+    publicId: "k7m2p9x4n6rt",
     name: "Sam",
     email: "",
     affiliation: "",
@@ -114,6 +115,7 @@ it("restores only locally edited fields against the updated contact on reopening
   const contact: Contact = {
     ...baseline,
     id: "sam",
+    publicId: "k7m2p9x4n6rt",
     email: "current@example.test",
     revision: 3,
     archived: false,
@@ -157,6 +159,7 @@ it("restores only locally edited fields against the updated contact on reopening
 it("shows RetainedDraftNotice with copy/discard when the contact disappears before saving", async () => {
   const contact: Contact = {
     id: "sam",
+    publicId: "k7m2p9x4n6rt",
     name: "Sam",
     email: "sam@example.test",
     affiliation: "Alder",

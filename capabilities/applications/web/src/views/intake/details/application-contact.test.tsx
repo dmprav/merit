@@ -18,6 +18,7 @@ import { ApplicationIntake } from "../intake-content";
 
 const contactsSource: ContactsSource = {
   scope: (workspaceSlug) => [workspaceSlug],
+  readContact: vi.fn(),
   save: vi.fn(),
   read: async () => ({
     status: "ok",
@@ -25,6 +26,7 @@ const contactsSource: ContactsSource = {
     contacts: [
       {
         id: "sam",
+        publicId: "k7m2p9x4n6rt",
         name: "Sam Morgan",
         email: "sam@example.test",
         affiliation: "",

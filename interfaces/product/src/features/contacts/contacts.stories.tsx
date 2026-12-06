@@ -1,57 +1,34 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ComponentProps } from "react";
 import { expect, waitFor, within } from "storybook/test";
 
 import type { ContactApplication } from "@merit/contacts-web/contracts";
+import { useDirectoryFilters } from "@merit/contacts-web/testing";
 import { ApplicationPage, ApplicationStage } from "@merit/ui/application-shell";
 
 import { StoryEnvironment } from "../../../tests/storybook";
 import { ContactsDirectory } from "./contacts";
-import { configureContacts, contactApplicationsSource } from "./contacts.story-fixtures";
+import {
+  configureContacts,
+  contactApplicationsSource,
+  emailOnlyContact,
+  leah,
+  longContact,
+} from "./contacts.story-fixtures";
 
-const leah = {
-  id: "60000000-0000-4000-8000-000000000001",
-  name: "Leah Martin",
-  email: "leah@example.test",
-  affiliation: "Neighbourhood Kitchen",
-  archived: false,
-  revision: 0,
-  applicationTitles: ["Neighbour Table"],
-  applicationsSource: contactApplicationsSource("leah", [
-    {
-      publicId: "k7m2p9x4n6rt",
-      title: "Neighbour Table",
-      roundTitle: "Community grants 2026",
-      relationships: ["applicant_contact"],
-    },
-  ]),
-};
+/** The directory route keeps search and the archived filter in its address. */
+const DirectoryExample = (
+  props: Pick<ComponentProps<typeof ContactsDirectory>, "workspaceSlug" | "contacts">,
+) => <ContactsDirectory {...props} {...useDirectoryFilters()} />;
 
 const meta = {
   title: "Features/Contacts/Directory",
   tags: ["!autodocs"],
-  component: ContactsDirectory,
+  component: DirectoryExample,
   parameters: { layout: "fullscreen", controls: { disable: true } },
   args: {
     workspaceSlug: "alder",
-    contacts: [
-      leah,
-      {
-        id: "60000000-0000-4000-8000-000000000002",
-        name: "Alexandria Montgomery-Worthington",
-        email: "alexandria@example.test",
-        affiliation: "Community partnerships",
-        archived: false,
-        revision: 0,
-      },
-      {
-        id: "60000000-0000-4000-8000-000000000003",
-        name: "",
-        email: "office@example.test",
-        affiliation: "",
-        archived: false,
-        revision: 0,
-      },
-    ],
+    contacts: [leah, longContact, emailOnlyContact],
   },
   decorators: [
     (Story) => (
@@ -70,13 +47,20 @@ const meta = {
     ),
   ],
   beforeEach: ({ args }) => configureContacts(args.contacts),
-} satisfies Meta<typeof ContactsDirectory>;
+} satisfies Meta<typeof DirectoryExample>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Overview: Story = {};
+export const Overview: Story = {
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("link", { name: "Leah Martin" })).toHaveAttribute(
+      "href",
+      "/app/alder/contacts/c4n7q2w9x5bd",
+    );
+  },
+};
 
 export const Empty: Story = {
   args: { contacts: [] },

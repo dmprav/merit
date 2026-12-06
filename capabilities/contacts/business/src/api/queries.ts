@@ -1,13 +1,17 @@
 import { z } from "zod";
 
 import { workspaceSlugSchema } from "@merit/organizations/api";
+import { publicIdSchema } from "@merit/public-id";
 
 import { contactAddress } from "./identifiers";
 import type { ContactRecord } from "./records";
 
 export const contactsRequestSchema = z.strictObject({ workspaceSlug: workspaceSlugSchema });
 
-export type DirectoryContact = Omit<ContactRecord, "organizationId"> & {
+/** A contact as its workspace's managers see it, addressed by its URL-facing public ID. */
+export type ContactProfile = Omit<ContactRecord, "organizationId">;
+
+export type DirectoryContact = ContactProfile & {
   applicationTitles: string[];
 };
 
@@ -24,8 +28,16 @@ export const contactListInput = z.strictObject({
   archived: z.boolean().optional(),
 });
 export const contactReadInput = z.strictObject(contactAddress);
+export const contactProfileInput = z.strictObject({
+  workspaceSlug: workspaceSlugSchema,
+  publicId: publicIdSchema,
+});
 
-export type ContactSummary = Omit<ContactRecord, "id" | "organizationId" | "revision"> & {
+// MCP addresses contacts by contactId; the public ID stays out of its inputs and outputs.
+export type ContactSummary = Omit<
+  ContactRecord,
+  "id" | "publicId" | "organizationId" | "revision"
+> & {
   contactId: string;
   contactRevision: number;
 };

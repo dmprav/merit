@@ -38,6 +38,7 @@ export const original = neighbourTable;
 export const contacts = [
   {
     id: "60000000-0000-4000-8000-000000000001",
+    publicId: "c4n7q2w9x5bd",
     name: "Leah Martin",
     email: "leah@example.test",
     affiliation: "Neighbourhood Kitchen",
@@ -47,6 +48,7 @@ export const contacts = [
   },
   {
     id: "60000000-0000-4000-8000-000000000002",
+    publicId: "d5p8r3x6y2ce",
     name: "Sam Morgan",
     email: "sam@example.test",
     affiliation: "",

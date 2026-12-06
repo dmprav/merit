@@ -8,18 +8,20 @@ import { createQueryClient } from "@merit/query";
 import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
-import { ContactPicker, ContactsDirectory } from "./contacts";
+import { ContactPicker, ContactsDirectory as ConnectedDirectory } from "./contacts";
 import type { ContactsSource } from "./contracts";
-import { contactsOptions } from "./data/queries";
+import { contactOptions, contactsOptions } from "./data/queries";
 import { ContactDrafts } from "./drafts";
 import { ContactsMessagesProvider } from "./messages";
 import { ContactsProvider } from "./provider";
+import { useDirectoryFilters } from "./testing/directory-filters";
 
 const read = vi.fn<ContactsSource["read"]>();
 const save = vi.fn<ContactsSource["save"]>();
 const source: ContactsSource = {
   scope: (workspaceSlug) => ["grant-work", workspaceSlug],
   read,
+  readContact: vi.fn(),
   save,
 };
 
@@ -29,6 +31,21 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+const ContactsDirectory = (
+  props: Pick<
+    ComponentProps<typeof ConnectedDirectory>,
+    "workspaceSlug" | "contacts" | "renderApplicationLink"
+  >,
+) => (
+  <ConnectedDirectory
+    {...props}
+    {...useDirectoryFilters()}
+    renderContactLink={(contact, children) => (
+      <a href={`/contacts/${contact.publicId}`}>{children}</a>
+    )}
+  />
+);
 
 const renderApplicationLink: ComponentProps<typeof ContactsDirectory>["renderApplicationLink"] = (
   item,
@@ -52,6 +69,7 @@ const show = (ui: ReactNode, client = createQueryClient()) => {
 
 const sam = (archived = false) => ({
   id: "sam",
+  publicId: "k7m2p9x4n6rt",
   name: "Sam Morgan",
   email: "sam@example.test",
   affiliation: "",
@@ -298,6 +316,7 @@ it("keeps the parent picker protected while creating a contact and releases it o
     status: "ok",
     contact: {
       id: "leah",
+      publicId: "m7m2p9x4n6rt",
       organizationId: "alder",
       name: "Leah Martin",
       email: "leah@example.test",
@@ -437,4 +456,32 @@ it("resumes an edited contact from its row and blocks dismissal while it saves",
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sam Taylor");
+});
+
+it("marks an open contact page for refresh when the directory saves a contact", async () => {
+  const contact = sam();
+  const saved = { ...contact, organizationId: "alder", archived: true, revision: 1 };
+  read.mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [contact] });
+  save.mockResolvedValue({ status: "ok", contact: saved });
+  const client = createQueryClient();
+  const page = contactOptions("alder", contact.publicId, source).queryKey;
+  const otherWorkspace = contactOptions("birch", contact.publicId, source).queryKey;
+  const opened: Awaited<ReturnType<ContactsSource["readContact"]>> = { status: "ok", contact };
+  client.setQueryData(page, opened);
+  client.setQueryData(otherWorkspace, { status: "not_found" });
+  const user = userEvent.setup();
+  show(
+    <ContactsDirectory
+      workspaceSlug="alder"
+      contacts={[contact]}
+      renderApplicationLink={renderApplicationLink}
+    />,
+    client,
+  );
+  await user.click(screen.getByRole("button", { name: "Actions for Sam Morgan" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+  await waitFor(() => expect(client.getQueryState(page)?.isInvalidated).toBe(true));
+  expect(client.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
+  client.clear();
 });
