@@ -263,6 +263,9 @@ test(
     await expect(applications.getByRole("row", { name: /Workshop Saturdays/ })).toContainText(
       "1 outdated review, 1 awaiting review",
     );
+    await expect(applications.getByRole("row", { name: /Neighbour Table/ })).toContainText(
+      "1 current review, 1 outdated review",
+    );
     await expect(page.getByText("Remaining if approved", { exact: true })).toBeVisible();
 
     const evidence = page.getByRole("region", { name: "Keep evidence and judgments connected." });

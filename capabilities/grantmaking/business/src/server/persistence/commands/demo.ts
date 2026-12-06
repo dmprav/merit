@@ -17,6 +17,8 @@ export const insertExampleApplication = async (
   value: Parameters<typeof insertIntakeApplication>[1] & {
     snapshot: ReturnType<typeof encodeApplication>;
     decision?: unknown;
+    /** Credited with the recommendation and decision; `recordedByUserId` is credited with intake. */
+    preparedByUserId: string;
     earlierMaterial?: {
       content: ReturnType<typeof encodeApplicationMaterial>;
       reason: string;
@@ -52,14 +54,14 @@ export const insertExampleApplication = async (
       caseId: saved.id,
       applicationVersion: application.managerRecommendation.recorded?.applicationVersion,
       content: value.snapshot.managerRecommendation,
-      actorUserId: value.recordedByUserId,
+      actorUserId: value.preparedByUserId,
     });
   }
   if (value.decision !== undefined) {
     await insertDemoDecision(db, {
       caseId: saved.id,
       content: value.decision,
-      actorUserId: value.recordedByUserId,
+      actorUserId: value.preparedByUserId,
     });
   }
   return saved;
