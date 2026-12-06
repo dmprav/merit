@@ -7,6 +7,7 @@ import { ProviderSpendLimitError } from "@merit/organizations/domain/provider-at
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
+import type { ReviewRunOutcome } from "../../api/ai-review-workflow";
 import type { AiReviewRunWork } from "../../api/commands/ai-reviews";
 import {
   claimAiReviewRun,
@@ -39,8 +40,8 @@ const claimRun = async (
       if (access?.organizationId !== work.organizationId) {
         return;
       }
-      const run = await transitionRun(tx, work, ["queued"], "running");
-      if (!run) {
+      const run = await lockRun(tx, work);
+      if (run?.state !== "queued") {
         return;
       }
       const claimed = await withSpan("ai_review.claim", async (span) => {
@@ -57,11 +58,16 @@ const claimRun = async (
         });
         return result;
       });
-      if (claimed.status === "in_progress") {
-        return;
+      if (claimed.status === "rate_limited" && claimed.reason === "in_flight") {
+        return "waiting" as const;
       }
+      await transitionRun(
+        tx,
+        work,
+        ["queued"],
+        claimed.status === "rate_limited" ? "failed" : "running",
+      );
       if (claimed.status !== "claimed") {
-        await transitionRun(tx, work, ["running"], "failed");
         return;
       }
       const actor: Actor = {
@@ -110,7 +116,7 @@ const reviewLeaseDeadline = (remainingMs: number, signal?: AbortSignal) => {
 const sendClaimedRun = async (
   database: DatabaseRunner,
   work: AiReviewRunWork,
-  claim: NonNullable<Awaited<ReturnType<typeof claimRun>>>,
+  claim: Exclude<Awaited<ReturnType<typeof claimRun>>, "waiting" | undefined>,
   reviewer: AiReviewDependencies["reviewer"],
   signal?: AbortSignal,
 ) => {
@@ -185,10 +191,10 @@ export const executeAiReviewRun = async (
   work: AiReviewRunWork,
   deps: AiReviewDependencies,
   signal?: AbortSignal,
-) => {
+): Promise<ReviewRunOutcome> => {
   const claim = await claimRun(database, work, deps, signal);
-  if (!claim) {
-    return;
+  if (!claim || claim === "waiting") {
+    return claim;
   }
 
   const release = () =>
@@ -257,8 +263,8 @@ export const executeAiReviewRun = async (
   }
 };
 
-/** Called only after the executing activity has failed or expired. A stale worker that later
- * returns cannot commit its response once this transition wins the application lock. */
+/** Fence any unsettled run when its workflow ends. A stale worker that later returns cannot
+ * commit its response once this transition wins the application lock. */
 export const settleInterruptedAiReviewRun = async (
   database: DatabaseRunner,
   work: AiReviewRunWork,

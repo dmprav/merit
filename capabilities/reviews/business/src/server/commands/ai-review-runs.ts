@@ -64,7 +64,8 @@ const reviewBudget = async (
     return "too_large" as const;
   }
   // The size check takes no admission lock. An oversized review waits on nothing but its case.
-  if (await reviewAdmissionRefusal(tx, organizationId)) {
+  const refusal = await reviewAdmissionRefusal(tx, organizationId);
+  if (refusal === "hourly" || refusal === "daily") {
     return "rate_limited" as const;
   }
   return null;

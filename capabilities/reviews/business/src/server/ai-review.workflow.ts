@@ -5,6 +5,7 @@ import {
   isCancellation,
   proxyActivities,
   setHandler,
+  sleep,
 } from "@temporalio/workflow";
 
 import {
@@ -32,7 +33,11 @@ export const aiReviewRun = async ({ work, turnTaskQueue }: AiReviewRunInput) => 
   const attempt = new CancellationScope({ cancellable: true });
   setHandler(cancel, () => attempt.cancel());
   try {
-    await attempt.run(() => executeReviewRun(work));
+    await attempt.run(async () => {
+      while ((await executeReviewRun(work)) === "waiting") {
+        await sleep("5 seconds");
+      }
+    });
   } catch (error) {
     // A signalled run already committed its cancellation. End its workflow normally.
     if (

@@ -5,8 +5,11 @@ export type AiReviewRunInput = {
   turnTaskQueue: string;
 };
 
+/** Waiting means the run is still queued and no provider call was made. */
+export type ReviewRunOutcome = "waiting" | void;
+
 export type ReviewRunActivities = {
-  executeReviewRun: (work: AiReviewRunInput["work"]) => Promise<void>;
+  executeReviewRun: (work: AiReviewRunInput["work"]) => Promise<ReviewRunOutcome>;
   settleInterruptedReviewRun: (work: AiReviewRunWork) => Promise<void>;
 };
 
