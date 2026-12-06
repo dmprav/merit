@@ -1,0 +1,489 @@
+import { render as renderBase, screen, within } from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
+
+import { MessagesProvider } from "@merit/i18n";
+
+import { Button } from "../../components/button/button";
+import {
+  DialogContent,
+  ModalDialog,
+  PickerPopover,
+  PopoverDialog,
+  SidePanel,
+} from "../../components/dialog/dialog";
+import { CompanionPanel } from "../application-shell/companion-panel";
+import {
+  ReferencePane,
+  ReferenceWorkspace,
+  WorkPane,
+} from "../reference-workspace/reference-workspace";
+import { Section, Sections, type SectionProps } from "./sections";
+
+const render = (ui: ReactElement) =>
+  renderBase(ui, {
+    wrapper: ({ children }) => <MessagesProvider messages={{}}>{children}</MessagesProvider>,
+  });
+
+let pushed = false;
+
+beforeEach(() => {
+  pushed = false;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: pushed && query.includes("min-width"),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** Two sibling sections, as a feature composes them. */
+const Pair = () => (
+  <Sections>
+    <Section title="Application details">
+      <p>Saturday Repair Collective</p>
+    </Section>
+    <Section title="Staff summary">
+      <p>12 group repair workshops.</p>
+    </Section>
+  </Sections>
+);
+
+const workspace = (children: ReactNode) => (
+  <ReferenceWorkspace>
+    <ReferencePane label="Submission">
+      <p>Answers</p>
+    </ReferencePane>
+    <WorkPane label="Application work">{children}</WorkPane>
+  </ReferenceWorkspace>
+);
+
+const modal = (children: ReactNode) => (
+  <ModalDialog title="Current submission" trigger={null} isOpen>
+    {children}
+  </ModalDialog>
+);
+
+const popover = (children: ReactNode) => (
+  <PopoverDialog title="Demo guide" trigger={<Button>Guide</Button>} isOpen>
+    {children}
+  </PopoverDialog>
+);
+
+const companion = () => (
+  <CompanionPanel
+    label="Merit AI"
+    isOpen
+    onClose={() => {}}
+    closeLabel="Close Merit AI"
+    resizeLabel="Resize Merit AI"
+  >
+    <Pair />
+  </CompanionPanel>
+);
+
+const nested = (children: ReactNode) => (
+  <Section title="Outer">
+    <Section title="Inner">{children}</Section>
+  </Section>
+);
+
+type Frame = {
+  heading: 2 | 3 | 4 | 5;
+  emphasis: "default" | "quiet";
+  named: boolean;
+  boundary: "rule" | "space" | null;
+  capped: boolean;
+  reading: boolean;
+};
+
+const page: Frame = {
+  heading: 2,
+  emphasis: "default",
+  named: true,
+  boundary: "space",
+  capped: false,
+  reading: false,
+};
+const pane: Frame = { ...page, heading: 3, emphasis: "quiet", boundary: "rule", capped: true };
+const dialog: Frame = { ...pane, named: false };
+const reference: Frame = { ...page, heading: 3 };
+const readingDialog: Frame = { ...reference, named: false, reading: true };
+
+/** The section holding `title`, read from the heading the person finds. */
+const sectionOf = (title: string) =>
+  screen.getByRole("heading", { name: title }).closest("section")!;
+
+/** What a person and the section's styles get from the frame, for the section headed `title`. */
+const frameOf = (title: string): Frame & { level: string | null; section: boolean } => {
+  const heading = screen.getByRole("heading", { name: title });
+  const section = heading.closest("section")!;
+  const header = heading.closest("[data-level]")!;
+  const region = screen.queryByRole("region", { name: heading.textContent! });
+
+  return {
+    heading: Number(heading.tagName.slice(1)) as Frame["heading"],
+    level: header.getAttribute("data-level"),
+    section: section.hasAttribute("data-section"),
+    emphasis: header.getAttribute("data-emphasis") as Frame["emphasis"],
+    named: region === section && section.hasAttribute("aria-labelledby"),
+    boundary: (section.closest("[data-sections]")?.getAttribute("data-boundary") ??
+      null) as Frame["boundary"],
+    capped: header.hasAttribute("data-capped"),
+    reading: header.getAttribute("data-scale") === "reading",
+  };
+};
+
+const expected = (frame: Frame) => ({ ...frame, level: String(frame.heading), section: true });
+
+/**
+ * The cap and boundary the section's outline gave it, beside what the frame body's own
+ * attributes say they should be.
+ */
+const agreementOf = (title: string) => {
+  const header = screen.getByRole("heading", { name: title }).closest("[data-level]")!;
+  const body = header.closest("[data-frame-body]");
+  const sections = header.closest("[data-sections]");
+  const reading = body?.hasAttribute("data-reading") ?? false;
+  const referenceBody = body?.hasAttribute("data-reference-body") ?? false;
+  // Content in a frame or overlay but outside a body, such as a picker's options, is compact.
+  const compact = body
+    ? !reading && !referenceBody
+    : Boolean(header.closest("[data-frame], [role=dialog]"));
+
+  return {
+    outline: {
+      reading: header.getAttribute("data-scale") === "reading",
+      capped: header.hasAttribute("data-capped"),
+      boundary: sections?.getAttribute("data-boundary"),
+    },
+    body: {
+      reading,
+      capped: compact,
+      boundary: sections ? (compact ? "rule" : "space") : undefined,
+    },
+  };
+};
+
+describe("the frame decides each section's heading, emphasis, naming and boundary", () => {
+  it.each<{ name: string; ui: () => ReactElement; frame: Frame; pushPanel?: boolean }>([
+    { name: "a page", ui: () => <Pair />, frame: page },
+    { name: "a work pane", ui: () => workspace(<Pair />), frame: pane },
+    {
+      name: "a task form filling the work pane",
+      ui: () => (
+        <ReferenceWorkspace>
+          <WorkPane label="Application work" fill>
+            <DialogContent footer={<button>Save</button>}>
+              <Pair />
+            </DialogContent>
+          </WorkPane>
+        </ReferenceWorkspace>
+      ),
+      frame: pane,
+    },
+    {
+      name: "a reference pane",
+      ui: () => (
+        <ReferenceWorkspace>
+          <ReferencePane label="Submission">
+            <Pair />
+          </ReferencePane>
+          <WorkPane label="Application work">
+            <p>Notes</p>
+          </WorkPane>
+        </ReferenceWorkspace>
+      ),
+      frame: reference,
+    },
+    // Opened from deep in a page's outline, so only the companion's own reset gives it h3.
+    {
+      name: "a companion panel beside the page, opened from a nested section",
+      pushPanel: true,
+      ui: () => nested(companion()),
+      frame: pane,
+    },
+    {
+      name: "a companion sheet below 1400 pixels, opened from a nested section",
+      ui: () => nested(companion()),
+      frame: pane,
+    },
+    {
+      name: "a modal dialog",
+      ui: () =>
+        modal(
+          <DialogContent>
+            <Pair />
+          </DialogContent>,
+        ),
+      frame: dialog,
+    },
+    {
+      name: "a side panel",
+      ui: () => (
+        <SidePanel title="Related records" trigger={null} isOpen>
+          <DialogContent>
+            <Pair />
+          </DialogContent>
+        </SidePanel>
+      ),
+      frame: dialog,
+    },
+    { name: "a popover dialog", ui: () => popover(<Pair />), frame: dialog },
+    {
+      name: "a modal whose children are not wrapped in DialogContent",
+      ui: () => modal(<Pair />),
+      frame: dialog,
+    },
+    {
+      name: "a picker popover",
+      ui: () => (
+        <PickerPopover title="Choose reviewers" trigger={<Button>Reviewers</Button>} isOpen>
+          <Pair />
+        </PickerPopover>
+      ),
+      frame: dialog,
+    },
+    {
+      name: "a reading dialog",
+      ui: () =>
+        modal(
+          <DialogContent reading>
+            <Pair />
+          </DialogContent>,
+        ),
+      frame: readingDialog,
+    },
+    {
+      name: "a reading body in the work pane",
+      ui: () => (
+        <ReferenceWorkspace>
+          <WorkPane label="Application work" fill>
+            <DialogContent reading>
+              <Pair />
+            </DialogContent>
+          </WorkPane>
+        </ReferenceWorkspace>
+      ),
+      frame: { ...readingDialog, named: true },
+    },
+  ])("in $name", ({ ui, frame, pushPanel }) => {
+    pushed = pushPanel ?? false;
+    render(ui());
+
+    for (const title of ["Application details", "Staff summary"]) {
+      expect(frameOf(title), title).toEqual(expected(frame));
+      const { outline, body } = agreementOf(title);
+      expect(outline, title).toEqual(body);
+    }
+  });
+
+  const overlays = [
+    {
+      overlay: "a modal dialog",
+      ui: () =>
+        modal(
+          <DialogContent>
+            <Sections>
+              <Section title="In the overlay">
+                <p>Overlay content</p>
+              </Section>
+            </Sections>
+          </DialogContent>,
+        ),
+    },
+    {
+      overlay: "a popover dialog",
+      ui: () =>
+        popover(
+          <Sections>
+            <Section title="In the overlay">
+              <p>Overlay content</p>
+            </Section>
+          </Sections>,
+        ),
+    },
+  ];
+  const triggers = [
+    { from: "a page", wrap: (children: ReactNode) => children },
+    { from: "a section nested in a page", wrap: nested },
+    { from: "a work pane", wrap: workspace },
+  ];
+
+  it.each(triggers.flatMap((trigger) => overlays.map((overlay) => ({ ...trigger, ...overlay }))))(
+    "in $overlay opened from $from, never inheriting the trigger's frame",
+    ({ wrap, ui }) => {
+      render(<>{wrap(ui())}</>);
+
+      expect(frameOf("In the overlay")).toEqual(expected(dialog));
+      const { outline, body } = agreementOf("In the overlay");
+      expect(outline).toEqual(body);
+    },
+  );
+});
+
+describe("nesting", () => {
+  it("steps a nested section's heading down one level, to h5 at most, with the frame's rules", () => {
+    render(
+      <Section title="Assessment criteria">
+        <Section title="Community need">
+          <Section title="Evidence">
+            <Section title="Survey">
+              <Section title="Responses">
+                <p>42 responses.</p>
+              </Section>
+            </Section>
+          </Section>
+        </Section>
+      </Section>,
+    );
+
+    expect(
+      ["Assessment criteria", "Community need", "Evidence", "Survey", "Responses"].map(
+        (title) => screen.getByRole("heading", { name: title }).tagName,
+      ),
+    ).toEqual(["H2", "H3", "H4", "H5", "H5"]);
+    expect(frameOf("Evidence")).toEqual(expected({ ...page, boundary: null, heading: 4 }));
+  });
+
+  it("keeps quiet emphasis and unnamed groups for sections nested in a dialog", () => {
+    render(
+      modal(
+        <DialogContent>
+          <Section title="Answers">
+            <Section title="Community need">
+              <p>Answer</p>
+            </Section>
+          </Section>
+        </DialogContent>,
+      ),
+    );
+
+    expect(frameOf("Community need")).toEqual(expected({ ...dialog, boundary: null, heading: 4 }));
+  });
+
+  it("starts a frame body inside a section below the section, never at a duplicate level", () => {
+    render(
+      <Section title="Application">
+        <DialogContent label="Answers">
+          <Section title="Community need">
+            <p>Answer</p>
+          </Section>
+        </DialogContent>
+        <Section title="Budget">
+          <DialogContent label="Lines">
+            <Section title="Venue hire">
+              <p>€4,000</p>
+            </Section>
+          </DialogContent>
+        </Section>
+      </Section>,
+    );
+
+    expect(frameOf("Community need")).toEqual(expected({ ...pane, boundary: null, heading: 3 }));
+    expect(frameOf("Venue hire")).toEqual(expected({ ...pane, boundary: null, heading: 4 }));
+    const { outline, body } = agreementOf("Venue hire");
+    expect(outline).toEqual(body);
+  });
+});
+
+describe("Sections", () => {
+  it("renders a footer after the last section, outside every section", () => {
+    render(
+      <Sections footer={<Button variant="secondary">Start recommendation</Button>}>
+        <Section title="Application details">
+          <p>Details</p>
+        </Section>
+        <Section title="Review">
+          <p>Reviews</p>
+        </Section>
+      </Sections>,
+    );
+    const action = screen.getByRole("button", { name: "Start recommendation" });
+    const footer = action.closest("[data-sections-footer]")!;
+    const sections = footer.parentElement!;
+
+    expect(sections).toHaveAttribute("data-sections");
+    expect(sections.lastElementChild).toBe(footer);
+    expect(footer).not.toHaveAttribute("data-section");
+    expect(action.closest("section")).toBeNull();
+    expect(footer.previousElementSibling).toBe(sectionOf("Review"));
+  });
+
+  it("leaves out conditional children and the footer when there is none", () => {
+    const hidden = false as boolean;
+    const { rerender } = render(
+      <Sections>
+        <Section title="Application details">
+          <p>Details</p>
+        </Section>
+        {hidden && <Section title="Review" />}
+      </Sections>,
+    );
+    rerender(
+      <Sections footer={hidden && <Button>Start recommendation</Button>}>
+        <Section title="Application details">
+          <p>Details</p>
+        </Section>
+        {hidden && <Section title="Review" />}
+      </Sections>,
+    );
+    const sections = sectionOf("Application details").parentElement!;
+
+    expect(sections.children).toHaveLength(1);
+    expect(sections.querySelector("[data-sections-footer]")).toBeNull();
+  });
+
+  it("accepts a lone section outside Sections, with no boundary of its own", () => {
+    render(
+      <Section
+        title="Merit AI"
+        count={2}
+        meta="On for this workspace"
+        actions={<Button variant="quiet">Change</Button>}
+      >
+        <p>Merit AI can read applications.</p>
+      </Section>,
+    );
+    const section = screen.getByRole("region", { name: "Merit AI 2" });
+
+    expect(section.closest("[data-sections]")).toBeNull();
+    expect(within(section).getByText("On for this workspace")).toBeVisible();
+    expect(
+      within(section).getByRole("button", { name: "Change" }).closest("[data-header-actions]"),
+    ).not.toBeNull();
+  });
+
+  it("lets a feature return focus to a section's heading", () => {
+    const headingRef = { current: null as HTMLHeadingElement | null };
+    render(
+      <Section title="Review" headingRef={headingRef}>
+        <p>Reviews</p>
+      </Section>,
+    );
+
+    expect(headingRef.current).toBe(screen.getByRole("heading", { name: "Review" }));
+    expect(headingRef.current).toHaveAttribute("tabindex", "-1");
+  });
+});
+
+it("leaves heading level, emphasis and presentation to the frame", () => {
+  expectTypeOf<SectionProps>().not.toHaveProperty("level");
+  expectTypeOf<SectionProps>().not.toHaveProperty("emphasis");
+  expectTypeOf<SectionProps>().not.toHaveProperty("className");
+  expectTypeOf<SectionProps>().not.toHaveProperty("style");
+  expectTypeOf<SectionProps>().not.toHaveProperty("as");
+  expectTypeOf<SectionProps>().not.toHaveProperty("landmark");
+  expectTypeOf<SectionProps>().not.toHaveProperty("gap");
+  // @ts-expect-error -- the frame decides the heading level.
+  <Section title="Review" level={3} />;
+  // @ts-expect-error -- the frame decides the emphasis.
+  <Section title="Review" emphasis="quiet" />;
+  // @ts-expect-error -- shared components take no class names.
+  <Section title="Review" className="review" />;
+  // @ts-expect-error -- shared components take no inline styles.
+  <Section title="Review" style={{}} />;
+});

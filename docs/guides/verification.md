@@ -33,6 +33,12 @@ Pull requests must pass the [required branch checks](repository-maintenance.md#b
 including `verify`, which runs the `ready` checks selected for each change. Pushes to
 `main` run full verification, including all suites and coverage thresholds.
 
+The measured change-risk job blocks PRs that add or change a production function
+with 0% measured statement coverage, even below the CRAP threshold. Use the
+reported file, line, and function name to add a test that executes the function.
+The [coverage enforcement guide](verification-tooling.md#check-lint-and-coverage-enforcement)
+describes how the job identifies changed functions.
+
 For a full run, start the Compose services (PostgreSQL, Mailpit, file storage, and Temporal) with `vp run services:start`
 ([local setup](development.md#start-and-seed-postgresql) explains how it starts
 Docker in agent environments).

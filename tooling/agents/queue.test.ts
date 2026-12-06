@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 
 import { AGENT_LABELS, isAgentAuthored } from "../verification/agent-policy.ts";
 import type { ChangedFile } from "../verification/verification-record.ts";
@@ -67,7 +67,11 @@ describe("runQueueCommand", () => {
     ]);
     const dispatchedAt = new Date(NOW).toISOString();
 
-    expect(takePr(client, 121, NOW, "t")).toEqual({ status: "taken", number: 121, dispatchedAt });
+    expect(takePr(client, 121, NOW, { token: "t" })).toEqual({
+      status: "taken",
+      number: 121,
+      dispatchedAt,
+    });
     const read: unknown = JSON.parse(
       runQueueCommand(parseQueueArgs(["issue", "121"]), deps(client)),
     );
@@ -162,6 +166,40 @@ describe("runQueueCommand", () => {
     const dispatchedAt = /dispatched at (\S+)$/.exec(output.sessions[0]?.prompt ?? "")?.[1];
     expect(dispatchedAt).toBeDefined();
     expect(marker).toContain(dispatchedAt);
+  });
+
+  test("a delayed check cannot take over after another check took and answered the same PR", () => {
+    const { client, writes } = fakeRepository(
+      [
+        {
+          number: 121,
+          isPullRequest: true,
+          labels: [AGENT_LABELS.pr],
+          comments: [
+            dispatchComment(4),
+            commentAgo(3.5, agentText("Fixed and clean.")),
+            commentAgo(3, "One more thing: please rename this."),
+          ],
+        },
+      ],
+      { 121: { committedAt: hoursAgo(16) } },
+    );
+    const delayed = guarded({
+      ...client,
+      listCommitChecks: vi.fn(client.listCommitChecks).mockImplementationOnce((sha) => {
+        // This check already read the comments when the rival takes over and answers.
+        expect(takePr(client, 121, NOW - 1_000, { token: "rival" }).status).toBe("taken");
+        client.postIssueComment(121, agentText("Renamed."));
+        return client.listCommitChecks(sha);
+      }),
+    });
+
+    const output: unknown = JSON.parse(
+      runQueueCommand(parseQueueArgs(["check", "--apply"]), deps(delayed)),
+    );
+
+    expect(output).toMatchObject({ sessions: [] });
+    expect(writes.filter((write) => write.startsWith("comment 121 "))).toHaveLength(2);
   });
 
   describe("auto-merge step", () => {

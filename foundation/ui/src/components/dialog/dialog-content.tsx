@@ -1,6 +1,5 @@
 import { createContext, useContext, type FocusEvent, type ReactNode } from "react";
 
-import styles from "./dialog-content.module.css";
 import { FrameBody, FrameContent, FrameFooter } from "./frame";
 
 const unframed = { framed: false };
@@ -39,8 +38,10 @@ const revealFocusedControl = (event: FocusEvent<HTMLDivElement>) => {
  * A named, keyboard-scrollable body with optional persistent feedback and actions. Works directly
  * inside ModalDialog or SidePanel, or inside a bounded form; PopoverDialog supplies its own body.
  * `children` scroll, `feedback` stays above the `footer` actions, `reading` sets reading
- * typography, and `label` renames the scroll region. Group content with DialogSection. Dialogs,
- * popovers and the assistant panel get their FrameFooter through DialogContent.
+ * typography, and `label` renames the scroll region. Group content into titled sections with
+ * `Sections` and `Section` from `@merit/ui/sections`; the body decides their headings and the
+ * boundary between them. Dialogs, popovers and the assistant panel get their FrameFooter through
+ * DialogContent.
  */
 export const DialogContent = ({
   label,
@@ -72,15 +73,3 @@ export const DialogContent = ({
     </FrameContent>
   );
 };
-
-/**
- * A titled group inside dialog content. Its heading matches the size of the text it
- * introduces and is set apart by weight and space; consecutive sections share one rhythm.
- * The section stays unnamed so headings give structure without a landmark per group.
- */
-export const DialogSection = ({ title, children }: { title: ReactNode; children: ReactNode }) => (
-  <section className={styles.section}>
-    <h3 className={styles.sectionTitle}>{title}</h3>
-    {children}
-  </section>
-);

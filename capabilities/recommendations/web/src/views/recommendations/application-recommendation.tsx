@@ -6,7 +6,7 @@ import { ActionProvenance } from "@merit/ui/action-provenance";
 import { Button } from "@merit/ui/button";
 import { Judgment } from "@merit/ui/judgment";
 import { Reading, Stack } from "@merit/ui/layout";
-import { PanelSection } from "@merit/ui/panel-section";
+import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 import { CalendarDate } from "@merit/ui/timestamp";
 import { useEventToast } from "@merit/ui/toast";
@@ -83,7 +83,7 @@ export const ApplicationRecommendationSummary = ({
   }
 
   return (
-    <PanelSection title={t("applications.recommendation")}>
+    <Section title={t("applications.recommendation")}>
       <Stack gap={1}>
         <Judgment
           author={recommendation?.author?.name ?? manager}
@@ -143,6 +143,6 @@ export const ApplicationRecommendationSummary = ({
           </Text>
         )}
       </Stack>
-    </PanelSection>
+    </Section>
   );
 };

@@ -186,7 +186,8 @@ app on the dev server and publishes its own result. Each job connects to its own
 PostgreSQL service through `TEST_DATABASE_URL`. Workspace browser tests use the
 local-workspace dev server and one worker per isolated database.
 Storybook and workspace distribute stable test IDs across shards to mix browser engines.
-Storybook also spreads the action-wrap sweep across shards at each viewport.
+Storybook also spreads the story sweep, which checks header action wrapping and section
+boundaries, across shards at each viewport.
 Ordinary pull requests run Chromium (`desktop` and `mobile`, plus `ui-verify` for
 tooling) across smaller shard matrices (`4` Storybook, `2` demo, `4` workspace) to
 keep feedback fast and preserve runner concurrency across parallel agent pull requests.

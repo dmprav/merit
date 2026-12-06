@@ -214,16 +214,20 @@ export const LongText: StoryObj<typeof meta> = {
 export const McpProvenance: StoryObj<typeof meta> = {
   args: {
     entries: [
-      entry(1, { provenance: { interface: "mcp", clientId: "grant-assistant" } }),
+      entry(1, {
+        action: "decision.amended",
+        reason: "Moved with the committee.",
+        provenance: { interface: "mcp", clientId: "grant-assistant" },
+      }),
       ...recent.slice(1, 3),
     ],
   },
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getAllByRole("button", { name: /view event details/ })[0]!,
-    );
-    const page = within(canvasElement.ownerDocument.body);
-    await expect(page.getByRole("dialog")).toHaveTextContent("via MCP client grant-assistant");
+    const row = within(within(canvasElement).getAllByRole("listitem")[0]!);
+    await userEvent.click(row.getByRole("button", { name: /^Details: Decision amended/ }));
+    await expect(
+      within(row.getByRole("group")).getByText("Moved with the committee."),
+    ).toBeVisible();
   },
 };
 
@@ -241,13 +245,31 @@ export const MissingTarget: StoryObj<typeof meta> = {
         subject: { ...entry(2).subject, name: null },
       }),
       entry(3, { actor: null }),
+      // A removed record whose name was remembered, recorded before interfaces were.
+      entry(30, {
+        action: "application.deleted",
+        record: null,
+        provenance: null,
+        subject: { ...entry(30).subject, name: "Riverside allotment shed" },
+      }),
       ...recent.slice(3, 4),
     ],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getAllByText("No longer available", { selector: "span" })).toHaveLength(2);
+    const [deleted, unknown] = canvas.getAllByRole("listitem");
+    for (const row of [deleted!, unknown!]) {
+      await expect(
+        within(row).getByText("No longer available", { selector: "span" }),
+      ).toBeVisible();
+    }
     await expect(canvas.getByText("Changed")).toBeVisible();
+    const remembered = within(canvas.getAllByRole("listitem")[3]!);
+    await userEvent.click(remembered.getByRole("button", { name: /^Details:/ }));
+    const details = within(remembered.getByRole("group"));
+    await expect(details.getByText("Riverside allotment shed")).toBeVisible();
+    await expect(details.getByText("No longer available")).toBeVisible();
+    await expect(details.getByText("Interface not recorded")).toBeVisible();
   },
 };
 
@@ -280,12 +302,10 @@ export const InitialLoading: StoryObj<typeof meta> = {
 
 export const EventDetails: StoryObj<typeof meta> = {
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /Application withdrawn:/ }),
-    );
-    const page = within(canvasElement.ownerDocument.body);
-    await expect(page.getByRole("dialog", { name: "Application withdrawn" })).toHaveTextContent(
-      "The residents secured funding through the parks partnership",
-    );
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /^Details: Application withdrawn/ }));
+    await expect(
+      within(canvas.getByRole("group")).getByText(/The residents secured funding/),
+    ).toBeVisible();
   },
 };

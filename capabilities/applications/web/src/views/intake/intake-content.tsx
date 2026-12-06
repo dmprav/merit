@@ -6,8 +6,8 @@ import { parseMoney } from "@merit/money";
 import { Attribution } from "@merit/ui/attribution";
 import { Disclosure } from "@merit/ui/disclosure";
 import { Reading, Stack } from "@merit/ui/layout";
-import { PanelSection } from "@merit/ui/panel-section";
 import { SectionHeader } from "@merit/ui/section-header";
+import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
 import type { IntakeActivity, IntakeData } from "../../contracts/intake";
@@ -227,7 +227,7 @@ const IntakeMetadata = ({ application, intakeEditing, onClose, triggerRef }: Sec
       isDisabled={Boolean(intakeEditing?.pending)}
     />
   ) : (
-    <PanelSection
+    <Section
       title={t("workspace.details")}
       actions={
         intakeEditing && (
@@ -245,7 +245,7 @@ const IntakeMetadata = ({ application, intakeEditing, onClose, triggerRef }: Sec
       ) : (
         <ApplicationDetails application={application} />
       )}
-    </PanelSection>
+    </Section>
   );
 };
 
@@ -257,7 +257,7 @@ const StaffSummary = ({ application, intakeEditing, onClose, triggerRef }: Secti
       <IntakeForm editor={intakeEditing.editor} onClose={onClose} />
     </section>
   ) : application.summary ? (
-    <PanelSection
+    <Section
       title={t("intake.staffSummary")}
       actions={
         intakeEditing && (
@@ -276,7 +276,7 @@ const StaffSummary = ({ application, intakeEditing, onClose, triggerRef }: Secti
         </Reading>
         {application.summaryAuthor && <Attribution actor={application.summaryAuthor.name} />}
       </Stack>
-    </PanelSection>
+    </Section>
   ) : (
     intakeEditing && (
       <IntakeSectionEditButton

@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
+import { isolateGitEnv, scratchDiff } from "../scratch-repo.ts";
 import { collectRisk, compareRisk, resolvedRisk } from "./crap.ts";
 import { mergeCoverage } from "./merge.ts";
 
@@ -148,6 +149,92 @@ test("detects measured score growth without relying on changed production lines"
   expect(unmatched).toEqual([`${path}:25 unmatched`]);
 });
 
+test("reports zero measured coverage only in production functions changed by the PR", () => {
+  const modified = "app/src/modified.ts";
+  const added = "app/src/added.ts";
+  const testFile = "app/src/modified.test.ts";
+  const renamed = "app/src/renamed.ts";
+  const promoted = "app/src/promoted.ts";
+  const oldRenamed = "app/src/original.ts";
+  const oldPromoted = "app/src/promoted.test.ts";
+  const body = `function touched(input: boolean) {
+  return input ? 1 : 0;
+}
+function untouched(input: boolean) {
+  return input ? 1 : 0;
+}
+function partial(input: boolean) {
+  return input ? 3 : 0;
+}
+function shortened(input: boolean) {
+  console.log(input);
+  return input ? 1 : 0;
+}
+`;
+  const renamedFunction = "function original(input: boolean) { return input ? 'yes' : 'no'; }\n";
+  const promotedFunction = "function promoted(input: boolean) { return input ? 'up' : 'down'; }\n";
+  const { dir: root, range: prRange } = scratchDiff(
+    {
+      [modified]: body
+        .replace("? 1 : 0", "? 2 : 0")
+        .replace("? 3 : 0", "? 4 : 0")
+        .replace("  console.log(input);\n", ""),
+      [added]: "function added(input: boolean) { return input ? 1 : 0; }\n",
+      [testFile]: "function testOnly(input: boolean) { return input ? 5 : 6; }\n",
+      [renamed]: renamedFunction,
+      [promoted]: promotedFunction,
+    },
+    {
+      base: { [modified]: body, [oldRenamed]: renamedFunction, [oldPromoted]: promotedFunction },
+      remove: [oldRenamed, oldPromoted],
+    },
+  );
+
+  try {
+    isolateGitEnv();
+    const finding = {
+      col: 1,
+      cyclomatic: 2,
+      crap: 6,
+      coverage_source: "istanbul",
+      coverage_pct: 0,
+    };
+    const report = {
+      findings: [
+        { ...finding, path: modified, line: 1, line_count: 3, name: "touched" },
+        { ...finding, path: modified, line: 4, line_count: 3, name: "untouched" },
+        {
+          ...finding,
+          path: modified,
+          line: 7,
+          line_count: 3,
+          name: "partial",
+          coverage_pct: 60,
+          crap: 2.3,
+        },
+        { ...finding, path: modified, line: 10, line_count: 3, name: "shortened" },
+        { ...finding, path: join(root, added), line: 1, line_count: 1, name: "added" },
+        { ...finding, path: testFile, line: 1, line_count: 1, name: "testOnly" },
+        { ...finding, path: renamed, line: 1, line_count: 1, name: "original" },
+        { ...finding, path: promoted, line: 1, line_count: 1, name: "promoted" },
+      ],
+    };
+    const files = new Set([modified, added, renamed, promoted]);
+    expect(collectRisk(root, files, report, { prRange })).toMatchObject({
+      uncovered: [
+        `${added}:1 added`,
+        `${modified}:1 touched`,
+        `${modified}:10 shortened`,
+        `${promoted}:1 promoted`,
+      ],
+    });
+    expect(collectRisk(root, files, report)).toMatchObject({ uncovered: [] });
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test("a new same-name function cannot use the existing function's baseline", () => {
   const path = "app/src/server.ts";
   const finding = {
@@ -167,7 +254,7 @@ test("a new same-name function cannot use the existing function's baseline", () 
       {
         findings: lines.map((line) => ({ ...finding, line })),
       },
-      () => source,
+      { readSource: () => source },
     ).risk;
 
   const original = collect("one\ntwo", [1, 2]);
@@ -197,7 +284,7 @@ test("an identical callback retains its baseline when a sibling improves", () =>
           { ...finding, line: 2, crap: 42 },
         ],
       },
-      () => "same\nsame",
+      { readSource: () => "same\nsame" },
     ).risk;
 
   const original = collect(30);

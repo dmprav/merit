@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@merit/ui/button";
 import { Stack } from "@merit/ui/layout";
-import { PanelSection } from "@merit/ui/panel-section";
+import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
 import { meritAiSettingsOptions, setMeritAiConsent } from "./data/merit-ai-settings";
@@ -33,7 +33,7 @@ export const MeritAiSettings = ({ slug }: { slug: string }) => {
     </Text>
   );
   return (
-    <PanelSection title={t("aiSettings.title")}>
+    <Section title={t("aiSettings.title")}>
       <Stack gap={3}>
         <Text as="p" variant="supporting">
           {t("aiSettings.disclosure")}
@@ -56,6 +56,6 @@ export const MeritAiSettings = ({ slug }: { slug: string }) => {
         )}
         {consent.isError && <p role="alert">{t("aiSettings.saveError")}</p>}
       </Stack>
-    </PanelSection>
+    </Section>
   );
 };

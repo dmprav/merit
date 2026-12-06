@@ -8,7 +8,13 @@ import {
   type ReactNode,
 } from "react";
 
-import { FrameBody, FrameFooter, FrameHeader, frameRoot } from "../../components/dialog/frame";
+import {
+  FrameBody,
+  FrameFooter,
+  FrameHeader,
+  FrameOutlineContext,
+  frameRoot,
+} from "../../components/dialog/frame";
 import framedStyles from "../../components/dialog/framed-dialog.module.css";
 import { ModalFrame } from "../../components/dialog/modal-frame";
 import { pushQuery, useMediaQuery } from "../../foundations/viewport";
@@ -144,13 +150,14 @@ const CompanionSheet = ({
     frame="end"
   >
     {(close) => (
-      <>
+      // The sheet is the same companion at a narrower width, so its sections stay named regions.
+      <FrameOutlineContext value={frameRoot("companion").outline}>
         <ReturnFocusWhenSheetUnmounts opener={opener} />
         <FrameHeader title={label} closeLabel={closeLabel} close={close} actions={headerActions} />
         <PanelBody label={label} footer={footer}>
           {children}
         </PanelBody>
-      </>
+      </FrameOutlineContext>
     )}
   </ModalFrame>
 );
@@ -205,6 +212,8 @@ export const CompanionPanel = ({
     return null;
   }
 
+  const root = frameRoot("companion", styles.panel);
+
   return push ? (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape bubbles from the controls inside; the region itself is not a control.
     <aside
@@ -212,7 +221,7 @@ export const CompanionPanel = ({
       id={panelId}
       aria-labelledby={titleId}
       tabIndex={-1}
-      {...frameRoot("companion", styles.panel)}
+      {...root.rootProps}
       // The shell opens the panel's column with it.
       data-companion-panel=""
       data-opening={opening}
@@ -225,14 +234,16 @@ export const CompanionPanel = ({
         onResize={setWidth}
         onCommit={(committed) => onWidthChange?.(committed)}
       />
-      <FrameHeader
-        title={label}
-        titleId={titleId}
-        closeLabel={closeLabel}
-        close={onClose}
-        actions={content.headerActions}
-      />
-      <PanelBody label={label} {...content} />
+      <FrameOutlineContext value={root.outline}>
+        <FrameHeader
+          title={label}
+          titleId={titleId}
+          closeLabel={closeLabel}
+          close={onClose}
+          actions={content.headerActions}
+        />
+        <PanelBody label={label} {...content} />
+      </FrameOutlineContext>
     </aside>
   ) : (
     <CompanionSheet

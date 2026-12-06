@@ -13,6 +13,7 @@ import { ButtonBase } from "../../components/button/button-base";
 import { IconBase } from "../../components/icon/icon-base";
 import { LoadingIconBase } from "../../components/icon/loading-icon-base";
 import { VisuallyHidden } from "../../components/visually-hidden/visually-hidden";
+import { isComposing } from "../../foundations/is-composing";
 import { useToastWhile } from "../toast/toast";
 import styles from "./inline-name.module.css";
 
@@ -302,7 +303,7 @@ const handleNameKey = (
   event: KeyboardEvent<HTMLTextAreaElement>,
   actions: { revert: () => void; save: () => void },
 ) => {
-  if (event.nativeEvent.isComposing) {
+  if (isComposing(event.nativeEvent)) {
     return;
   }
   if (event.key === "Escape") {

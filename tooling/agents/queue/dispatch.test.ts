@@ -7,19 +7,23 @@ import {
   DISPATCH_TIMEOUT_HOURS,
   formatDispatchComment,
   MAX_OPEN_AGENT_PRS,
+  readIssue,
 } from "./dispatch-state.ts";
 import { isDispatchable, selectDispatchableIssues, takeIssues, takePr } from "./dispatch.ts";
 import {
   NOW,
   HOUR,
   proposalBody,
+  agentText,
   commentAgo,
   dispatchComment,
   fakeRepository,
   guarded,
+  hoursAgo,
   ready,
   type FakeItem,
 } from "./fixtures/repository.ts";
+import { findStalePrs } from "./stale.ts";
 
 type Item = Parameters<typeof selectDispatchableIssues>[0]["ready"][number];
 
@@ -450,7 +454,7 @@ describe("takePr", () => {
   test("reserves a stale pull request for one takeover session", () => {
     const { client, writes } = fakeRepository([pr()]);
 
-    expect(takePr(client, 121, NOW, "t")).toEqual({
+    expect(takePr(client, 121, NOW, { token: "t" })).toEqual({
       status: "taken",
       number: 121,
       dispatchedAt: new Date(NOW).toISOString(),
@@ -458,32 +462,47 @@ describe("takePr", () => {
     expect(writes).toEqual([`comment 121 ${formatDispatchComment(NOW, "t")}`]);
   });
 
-  test("of two checks taking the same pull request, only the first marker's starts a session", () => {
-    const { client } = fakeRepository([pr()]);
+  const pull = { 121: { committedAt: hoursAgo(16) } };
+
+  const answeredTakeover = () => [
+    dispatchComment(4),
+    commentAgo(3.5, agentText("Fixed and clean.")),
+    commentAgo(3, "One more thing: please rename this."),
+  ];
+
+  test("retakes a pull request stale lists after the previous takeover answered", () => {
+    const { client } = fakeRepository([pr(answeredTakeover())], pull);
+
+    expect(findStalePrs(client, NOW).map(({ number }) => number)).toEqual([121]);
+    expect(takePr(client, 121, NOW, { token: "t" })).toMatchObject({ status: "taken" });
+    expect(readIssue(client, 121).dispatchedAt).toBe(new Date(NOW).toISOString());
+  });
+
+  test.each([
+    { previous: "no takeover", comments: () => [] },
+    { previous: "an answered takeover", comments: answeredTakeover },
+  ])("starts only one of two rival takeovers after $previous", ({ comments }) => {
+    const { client } = fakeRepository([pr(comments())], pull);
     let rival: ReturnType<typeof takePr> | undefined;
     const late = {
       ...client,
       postIssueComment: (number: number, body: string) => {
-        rival ??= takePr(client, number, NOW, "rival");
+        rival ??= takePr(client, number, NOW, { token: "rival" });
         return client.postIssueComment(number, body);
       },
     };
 
-    expect(takePr(late, 121, NOW, "mine")).toMatchObject({ status: "skipped" });
+    expect(takePr(late, 121, NOW, { token: "mine" })).toMatchObject({ status: "skipped" });
     expect(rival).toMatchObject({ status: "taken" });
   });
 
   test("skips a pull request a takeover younger than the timeout holds, and retakes an older one", () => {
-    expect(takePr(fakeRepository([pr([dispatchComment(1)])]).client, 121, NOW, "t")).toMatchObject({
-      status: "skipped",
-    });
+    const { client } = fakeRepository([pr([dispatchComment(1)])], pull);
+    expect(takePr(client, 121, NOW, { token: "t" })).toMatchObject({ status: "skipped" });
     expect(
-      takePr(
-        fakeRepository([pr([dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)])]).client,
-        121,
-        NOW,
-        "t",
-      ),
+      takePr(fakeRepository([pr([dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)])]).client, 121, NOW, {
+        token: "t",
+      }),
     ).toMatchObject({ status: "taken" });
   });
 });

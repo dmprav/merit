@@ -417,6 +417,96 @@ it.each([
   ]);
 });
 
+const changedAt = "2026-12-01T10:00:00.000Z";
+const membership = {
+  organizationId: workspace.id,
+  active: true,
+  administration: "none",
+  role: "member",
+  email: null,
+} as const;
+
+it.each([
+  {
+    name: "list_application_history",
+    input: { applicationId, history: "intake" },
+    arrange: ({ grantmaking }: AssistantOperations) => {
+      vi.mocked(grantmaking.applicationHistory).mockResolvedValue({
+        status: "ok",
+        entries: [
+          { revision: 1, action: "application.created", recordedAt: changedAt },
+          { revision: 2, action: "application.content_changed", recordedAt: changedAt },
+        ],
+        nextRevision: null,
+      });
+    },
+    citations: [
+      { kind: "intake", recordId: applicationId, label: "application.created", version: "1" },
+      {
+        kind: "intake",
+        recordId: applicationId,
+        label: "application.content_changed",
+        version: "2",
+      },
+    ],
+  },
+  {
+    name: "list_funding_round_history",
+    input: { roundId: applicationId },
+    arrange: ({ grantmaking }: AssistantOperations) => {
+      vi.mocked(grantmaking.roundHistory).mockResolvedValue({
+        status: "ok",
+        entries: [
+          { revision: 1, action: "round.created", recordedAt: changedAt, budgetChange: null },
+          {
+            revision: 2,
+            action: "round.details_changed",
+            recordedAt: changedAt,
+            budgetChange: null,
+          },
+        ],
+        nextRevision: null,
+      });
+    },
+    citations: [
+      { kind: "round_preparation", recordId: applicationId, label: "round.created", version: "1" },
+      {
+        kind: "round_preparation",
+        recordId: applicationId,
+        label: "round.details_changed",
+        version: "2",
+      },
+    ],
+  },
+  {
+    name: "list_team_members",
+    input: {},
+    arrange: ({ organizations }: AssistantOperations) => {
+      vi.mocked(organizations.membersPage).mockResolvedValue({
+        status: "ok",
+        value: {
+          members: [
+            { ...membership, membershipId: requestId, userId: "jo", name: "Jo", version: 3 },
+            { ...membership, membershipId: commandId, userId: "kai", name: "Kai", version: 4 },
+          ],
+          nextCursor: null,
+        },
+      });
+    },
+    citations: [
+      { kind: "member", recordId: requestId, label: "Jo", version: "3" },
+      { kind: "member", recordId: commandId, label: "Kai", version: "4" },
+    ],
+  },
+])("cites the source versions returned by $name", async ({ name, input, arrange, citations }) => {
+  const { ops, catalog } = setup();
+  arrange(ops);
+
+  const receipt = await catalog.read(name, input);
+
+  expect(receipt.citations.filter(({ kind }) => kind !== "observation")).toEqual(citations);
+});
+
 const invitationSetup = () => {
   const { ops, catalog } = setup();
   vi.mocked(ops.grantmaking.readApplication).mockImplementation(

@@ -5,12 +5,12 @@ import { expect, waitFor, within } from "storybook/test";
 import { MessagesProvider } from "@merit/i18n";
 
 import { ChoiceList } from "../../patterns/editing/choice-list";
+import { Section, Sections } from "../../patterns/sections/sections";
 import { Button } from "../button/button";
 import { Inline } from "../layout/layout";
 import { Text } from "../text/text";
 import {
   DialogContent,
-  DialogSection,
   FrameFooter,
   ModalDialog,
   PickerPopover,
@@ -51,7 +51,6 @@ const meta = {
     PopoverDialog,
     PickerPopover,
     DialogContent,
-    DialogSection,
     FrameFooter,
   },
   decorators: [
@@ -103,7 +102,7 @@ export const CenteredWithActions: Story = {
 };
 
 const EvidenceSections = () => (
-  <div>
+  <Sections>
     {[
       [
         "Understand the request",
@@ -130,11 +129,11 @@ const EvidenceSections = () => (
         "Write down missing information and questions deliberately left for discussion. Keep these separate from completed checks so people can see what is ready and what still needs attention.",
       ],
     ].map(([title, description]) => (
-      <DialogSection key={title} title={title}>
+      <Section key={title} title={title}>
         <p>{description}</p>
-      </DialogSection>
+      </Section>
     ))}
-  </div>
+  </Sections>
 );
 
 /** Sustained reading: `reading` content with sections, a persistent title, and actions. */

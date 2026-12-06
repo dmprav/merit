@@ -41,7 +41,6 @@
     "PopoverDialog",
     "PickerPopover",
     "DialogContent",
-    "DialogSection",
     "FrameFooter"
   ],
   "Disclosure": ["Disclosure"],
@@ -67,7 +66,6 @@
     "PagedContentState"
   ],
   "Panel": ["Panel"],
-  "PanelSection": ["PanelSections", "PanelSection"],
   "PersonIdentity": ["PersonIdentity"],
   "PropertiesLayout": ["PropertiesLayout"],
   "PropertyButton": ["PropertyButton"],
@@ -89,6 +87,7 @@
     "SearchPaletteLinkProps"
   ],
   "SectionHeader": ["SectionHeader"],
+  "Sections": ["Sections", "Section", "SectionsProps", "SectionProps"],
   "Select": ["Select", "SelectProps"],
   "SortButton": ["SortButton"],
   "StateMessage": ["StateMessage"],

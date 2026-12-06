@@ -198,34 +198,43 @@ it("continues independent invitations and retries only a failed email after reop
   );
 });
 
-it("rejects an unknown preview without approving any action", async () => {
-  const ctx = await fixture();
-  ctx.model.mockResolvedValueOnce(calls("invite", "reviewer"));
-  await ctx.run();
-  const pending = await ctx.open();
-  expect(pending?.status).toBe("awaiting_approval");
-  const action = pending?.groups[0]?.actions[0];
-  assert.isDefined(action);
-  await expect(
-    ctx.turns.approve(...address, { previewId: "old", actionIds: [action.id] }),
-  ).rejects.toThrow(AssistantTurnConflict);
-  expect(await ctx.open()).toEqual(pending);
-  expect(ctx.catalog.execute).not.toHaveBeenCalled();
-});
+it.each([
+  [
+    "unknown preview",
+    (_previewId: string, actionId: string) => ({
+      previewId: "old",
+      actionIds: [actionId],
+    }),
+  ],
+  ["unknown action", (previewId: string) => ({ previewId, actionIds: ["missing"] })],
+  ["empty selection", (previewId: string) => ({ previewId, actionIds: [] })],
+  [
+    "duplicate action",
+    (previewId: string, actionId: string) => ({
+      previewId,
+      actionIds: [actionId, actionId],
+    }),
+  ],
+] as const)(
+  "rejects an approval with %s without changing the conversation",
+  async (_, approval) => {
+    const ctx = await fixture();
+    ctx.model.mockResolvedValueOnce(calls("invite", "first", "second"));
+    await ctx.run();
+    const pending = await ctx.open();
+    expect(pending?.status).toBe("awaiting_approval");
+    const group = pending?.groups[0];
+    const action = group?.actions[0];
+    assert.isDefined(group);
+    assert.isDefined(action);
 
-it("rejects an unknown action in a waiting preview without changing the conversation", async () => {
-  const ctx = await fixture();
-  ctx.model.mockResolvedValueOnce(calls("invite", "reviewer"));
-  await ctx.run();
-  const pending = await ctx.open();
-  const group = pending?.groups[0];
-  assert.isDefined(group);
-  await expect(
-    ctx.turns.approve(...address, { previewId: group.id, actionIds: ["missing"] }),
-  ).rejects.toThrow(AssistantTurnConflict);
-  expect(await ctx.open()).toEqual(pending);
-  expect(ctx.catalog.execute).not.toHaveBeenCalled();
-});
+    await expect(ctx.turns.approve(...address, approval(group.id, action.id))).rejects.toThrow(
+      AssistantTurnConflict,
+    );
+    expect(await ctx.open()).toEqual(pending);
+    expect(ctx.catalog.execute).not.toHaveBeenCalled();
+  },
+);
 
 it("requires a fresh approval after a revision changes and keeps the turn's tools", async () => {
   const ctx = await fixture();
@@ -866,6 +875,35 @@ it("retries a delivery Stop left unconfirmed after the new turn completes withou
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
+it("rejects a delivery retry that Reviews refused to reset and leaves the conversation as it was", async () => {
+  const ctx = await fixture();
+  const delivery = { kind: "invitation", assignmentId: "A", messageId: "only" } as const;
+  ctx.model.mockResolvedValueOnce(calls("invite", "only")).mockResolvedValue(answer("Done."));
+  ctx.catalog.execute.mockResolvedValue({ ...ok, kind: "delivering", delivery });
+  ctx.catalog.deliver.mockResolvedValue("failed");
+  await ctx.run();
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  await approve(ctx, group.id);
+  await ctx.run();
+  const before = await ctx.open();
+  expect(before?.status).toBe("completed");
+  const action = before?.groups[0]?.actions[0];
+  assert.isDefined(action);
+  expect(action).toMatchObject({ status: "failed", canRetry: true });
+  const modelCalls = ctx.model.mock.calls.length;
+
+  ctx.catalog.retryDelivery.mockResolvedValue(false);
+  await expect(
+    ctx.turns.retry(...address, { previewId: group.id, actionId: action.id }),
+  ).rejects.toBeInstanceOf(AssistantTurnConflict);
+
+  expect(ctx.catalog.retryDelivery).toHaveBeenCalledExactlyOnceWith(delivery);
+  expect(await ctx.open()).toEqual(before);
+  await ctx.run();
+  expect(ctx.model).toHaveBeenCalledTimes(modelCalls);
+});
+
 it("advances the new turn from the saved chat when settling a stopped delivery only saved a read error", async () => {
   const ctx = await fixture();
   ctx.model.mockResolvedValueOnce(calls("invite", "only")).mockResolvedValueOnce(answer("Done."));
@@ -1372,6 +1410,57 @@ it("reads records from the new question and its attached page without approval",
     ["get_application", { applicationId: onPage }],
   ]);
   expect(await ctx.open()).toMatchObject({ status: "completed", groups: [] });
+});
+
+it.each(["direct", "approved"] as const)(
+  "records the turn cap on the %s read path",
+  async (path) => {
+    const ctx = await fixture();
+    const name = "get_application";
+    const input = { applicationId: "abcdefgh1234" };
+    ctx.model.mockResolvedValueOnce({ kind: "calls", calls: [{ name, input }] });
+    if (path === "approved") {
+      await ctx.run();
+      const group = (await ctx.open())?.groups[0];
+      assert.isDefined(group);
+      await approve(ctx, group.id);
+    }
+
+    const pending = await ctx.store.read(...address);
+    assert.isNotNull(pending);
+    assert.isNotNull(
+      await ctx.store.save(...address, {
+        revision: pending.revision,
+        checkpoint: {
+          status: pending.status,
+          state: { ...pending.state, scope: [input.applicationId], bodyReads: 32 },
+        },
+      }),
+    );
+
+    await ctx.run();
+    const result =
+      path === "approved" ? { phase: "execution", status: "read_limit" } : { status: "read_limit" };
+    expect((await ctx.store.read(...address))?.state.messages).toContainEqual(
+      expect.objectContaining({ role: "tool", name, input, result }),
+    );
+    expect(ctx.catalog.read).not.toHaveBeenCalled();
+  },
+);
+
+it("records an unavailable result for an unoffered model tool", async () => {
+  const ctx = await fixture();
+  const name = "unknown_tool";
+  const input = {};
+  ctx.model.mockResolvedValueOnce({ kind: "calls", calls: [{ name, input }] });
+
+  await ctx.run();
+
+  expect((await ctx.store.read(...address))?.state.messages).toContainEqual(
+    expect.objectContaining({ role: "tool", name, input, result: { status: "unavailable_tool" } }),
+  );
+  expect(ctx.catalog.read).not.toHaveBeenCalled();
+  expect(ctx.catalog.preview).not.toHaveBeenCalled();
 });
 
 it("lets a new turn read after the previous turn exhausted its body-read allowance", async () => {

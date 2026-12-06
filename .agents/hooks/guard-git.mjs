@@ -1,11 +1,28 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 
-import { parseGitInvocation } from "./git-invocation.mjs";
+import { isHooksPathKey, writesHooksPath } from "./git-hooks-config.mjs";
+import { isOption, parseGitInvocation } from "./git-invocation.mjs";
 import { readHookInput } from "./hook-input.mjs";
 import { tokenizeSegments } from "./shell-command.mjs";
 
 const PUSH_VALUE_FLAGS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
+const COMMIT_VALUE_FLAGS = [
+  "--author",
+  "--cleanup",
+  "--date",
+  "--file",
+  "--fixup",
+  "--inter-hunk-context",
+  "--message",
+  "--pathspec-from-file",
+  "--reedit-message",
+  "--reuse-message",
+  "--squash",
+  "--template",
+  "--trailer",
+  "--unified",
+];
 
 /** @param {string} cwd */
 const currentBranch = (cwd) => {
@@ -34,16 +51,56 @@ const checkoutKey = (cwd) => {
   }
 };
 
-/**
- * Whether `token` is `full` or a long-option abbreviation of at least `minLength` characters,
- * which git's option parser resolves to `full` when no other option shares the prefix.
- * @param {string} token
- * @param {string} full
- * @param {number} minLength
- */
-const isOption = (token, full, minLength) => {
-  const name = token.split("=")[0] ?? "";
-  return name.length >= minLength && full.startsWith(name) && name.startsWith("--");
+/** @param {string} token */
+const isCommitNoVerify = (token) =>
+  // These short options take a value, so the rest of their cluster is an argument.
+  /^-[^-FcCmtUSu]*n/.test(token);
+
+/** @param {string} token @param {string} subcommand */
+const takesNextArgument = (token, subcommand) => {
+  if (subcommand === "commit") {
+    return (
+      /^-[^-FcCmtUSu]*[FcCmtU]$/.test(token) ||
+      (!token.includes("=") && COMMIT_VALUE_FLAGS.some((flag) => isOption(token, flag, 3)))
+    );
+  }
+  return (
+    /^-[^-o]*o$/.test(token) ||
+    (!token.includes("=") &&
+      [...PUSH_VALUE_FLAGS, "--recurse-submodules"].some((flag) => isOption(token, flag, 3)))
+  );
+};
+
+/** @param {string} subcommand @param {string[]} args */
+const bypassesHooks = (subcommand, args) => {
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i] ?? "";
+    if (token === "--") {
+      break;
+    }
+    // Both commands also have --no-verbose, so --no-veri is the first unique prefix.
+    if (isOption(token, "--no-verify", 9) || (subcommand === "commit" && isCommitNoVerify(token))) {
+      return true;
+    }
+    if (takesNextArgument(token, subcommand)) {
+      i += 1;
+    }
+  }
+  return false;
+};
+
+/** @param {string} subcommand @param {string[]} args @param {string[]} configKeys */
+const checkHookOptions = (subcommand, args, configKeys) => {
+  if (subcommand === "config" && writesHooksPath(args)) {
+    return "git config core.hooksPath";
+  }
+  if (subcommand !== "commit" && subcommand !== "push") {
+    return null;
+  }
+  if (configKeys.some(isHooksPathKey)) {
+    return `git ${subcommand} with core.hooksPath override`;
+  }
+  return bypassesHooks(subcommand, args) ? `git ${subcommand} --no-verify` : null;
 };
 
 /** @param {string[]} tokens */
@@ -224,10 +281,13 @@ const checkSegment = (tokens, cwd, mayBeOnMain) => {
   if (!parsed) {
     return null;
   }
-  const { subcommand, subArgs, targetCwd } = parsed;
-  const repoKey = checkoutKey(targetCwd);
+  const { subcommand, subArgs, configKeys, targetCwd } = parsed;
+  const blockedHookOption = checkHookOptions(subcommand, subArgs, configKeys);
+  if (blockedHookOption) {
+    return blockedHookOption;
+  }
   if (extractSwitchedBranch(subcommand, subArgs) === "main") {
-    mayBeOnMain.add(repoKey);
+    mayBeOnMain.add(checkoutKey(targetCwd));
   }
   if (subcommand === "reset" && subArgs.some((arg) => isOption(arg, "--hard", 3))) {
     return "git reset --hard";
@@ -235,7 +295,14 @@ const checkSegment = (tokens, cwd, mayBeOnMain) => {
   if (subcommand === "clean" && hasCleanForceAndDir(subArgs)) {
     return "git clean -fd";
   }
-  if (subcommand === "push" && isForcedPushToMain(subArgs, targetCwd, mayBeOnMain.has(repoKey))) {
+  if (
+    subcommand === "push" &&
+    isForcedPushToMain(
+      subArgs,
+      targetCwd,
+      mayBeOnMain.size > 0 && mayBeOnMain.has(checkoutKey(targetCwd)),
+    )
+  ) {
     return "git push --force to main";
   }
   return null;

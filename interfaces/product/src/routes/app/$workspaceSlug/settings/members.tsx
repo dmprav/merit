@@ -30,11 +30,16 @@ const TeamPage = () => {
 
   return (
     <AppPage width="full" breadcrumb={[t("web:navigation.settings"), t("title")]}>
-      {(result.value.subject.administration === "owner" ||
-        result.value.subject.administration === "administrator") && (
-        <MeritAiSettings slug={params.workspaceSlug} />
-      )}
-      <TeamView key={result.value.organization.id} initial={result.value} />
+      <TeamView
+        key={result.value.organization.id}
+        initial={result.value}
+        settings={
+          (result.value.subject.administration === "owner" ||
+            result.value.subject.administration === "administrator") && (
+            <MeritAiSettings slug={params.workspaceSlug} />
+          )
+        }
+      />
     </AppPage>
   );
 };

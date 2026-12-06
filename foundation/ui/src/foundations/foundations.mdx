@@ -60,11 +60,15 @@ Headings use `--weight-heading` and step down with the level:
 | Quiet pane heading                                     | `--text-detail`     | 13px         |
 | Levels 3 to 5 inside a work pane, dialog or side panel | `--text-body`       | 13px         |
 
-Inside a work pane, dialog or side panel, levels 3 to 5 render at `--text-body` so they never outrank the frame's title; a reference pane keeps the scale of the material it shows.
+Inside a work pane, dialog or side panel, levels 3 to 5 render at `--text-body` so they never outrank the frame's title; a reference pane keeps the scale of the material it shows, and a reading body keeps headings no smaller than its reading text.
 
-Set the level through `SectionHeader`'s `level` and keep the DOM levels sequential, rather than
-skipping one for its look. Separate consecutive sections with `--space-section` (28px), through
-`Stack gap="section"` or `PanelSections`; the space under a section heading stays `--space-3`.
+Mark sections with `Sections` and `Section`; the frame around them sets each heading's level,
+keeping the DOM levels sequential, and its size. Consecutive sections on a page, in a reference
+pane and in a reading body are separated by `--space-section` (28px). In a work pane, side panel
+or dialog, whose compact headings share the size of the text under them, `Sections` centres a
+subtle rule in `--space-6` above and below instead. In a reading body, levels 4 and 5 stay at
+`--text-reading`, no smaller than the text under them. The space under a section heading stays
+`--space-3`.
 
 ## Typeface
 

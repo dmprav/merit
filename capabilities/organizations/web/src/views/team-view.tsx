@@ -14,9 +14,14 @@ import { useTeam } from "../controllers/team";
 import { type TeamDialog, TeamDialogs, type TeamWorkflow } from "./team-dialogs";
 import { TeamDirectories } from "./team-directories";
 
-type TeamViewProps = { data: TeamData; draftScope?: string };
+type TeamViewProps = {
+  data: TeamData;
+  draftScope?: string;
+  /** Workspace settings shown first under the page title, such as Merit AI. */
+  settings?: ReactNode;
+};
 
-export const TeamView = ({ data, draftScope }: TeamViewProps) => {
+export const TeamView = ({ data, draftScope, settings }: TeamViewProps) => {
   const team = data.team;
 
   const [dialog, setDialog] = useState<TeamDialog>(null);
@@ -77,6 +82,7 @@ export const TeamView = ({ data, draftScope }: TeamViewProps) => {
         }}
       />
       <Stack gap={5}>
+        {settings}
         <TeamFeedback
           workflow={workflow}
           dialogOpen={dialog !== null}
