@@ -1,6 +1,7 @@
 import { useId, useState, type ComponentProps } from "react";
+import { useTranslation } from "react-i18next";
 
-import { moneyInput, normalizeMoneyInput } from "@merit/money/input";
+import { hasExcessMoneyInputPrecision, moneyInput, normalizeMoneyInput } from "@merit/money/input";
 
 import { TextField } from "../text-field/text-field";
 import styles from "./money-field.module.css";
@@ -20,7 +21,8 @@ type MoneyFieldProps = Omit<
  * allocation, and FormMoneyField from @merit/forms with a shared form. Supply `value` as decimal
  * text and `onChange`. It accepts decimal commas and grouped paste with a decimal point, and
  * normalizes accepted values on blur. Supply `precisionMessage`, localized feedback announced
- * beside the input when typing is rejected for excess precision. Supply the currency through
+ * beside the input when an edit is rejected for excess precision. Other rejected edits announce
+ * shared guidance on how to enter an amount. Supply the currency through
  * prefix, such as `{ text: "€", label: "Euros" }`; the prefix is announced but never part of the
  * value. Restored invalid values, such as 123.456, stay exact and editable until corrected; pair
  * them with isInvalid and errorMessage. The feature keeps responsibility for required amounts,
@@ -37,11 +39,13 @@ export const MoneyField = ({
 }: MoneyFieldProps) => {
   // The value the field held when it rejected a keystroke; feedback ends once the value differs.
   // A replacement with that same value is indistinguishable from no change, so feedback stays.
-  const [rejectedFor, setRejectedFor] = useState<string | null>(null);
-  if (rejectedFor !== null && rejectedFor !== value) {
-    setRejectedFor(null);
+  const [rejection, setRejection] = useState<{ value: string; excessPrecision: boolean } | null>(
+    null,
+  );
+  if (rejection && rejection.value !== value) {
+    setRejection(null);
   }
-  const rejected = rejectedFor !== null;
+  const { t } = useTranslation("common");
   const feedbackId = useId();
   return (
     <div className={styles.field}>
@@ -50,7 +54,7 @@ export const MoneyField = ({
         value={value}
         inputMode="decimal"
         aria-describedby={
-          [props["aria-describedby"], rejected ? feedbackId : undefined]
+          [props["aria-describedby"], rejection ? feedbackId : undefined]
             .filter(Boolean)
             .join(" ") || undefined
         }
@@ -58,10 +62,12 @@ export const MoneyField = ({
           const accepted =
             moneyInput(next) ??
             (moneyInput(value) === null && removesText(value, next) ? next : null);
-          setRejectedFor(accepted === null ? value : null);
-          if (accepted !== null) {
-            onChange(accepted);
+          if (accepted === null) {
+            setRejection({ value, excessPrecision: hasExcessMoneyInputPrecision(next) });
+            return;
           }
+          setRejection(null);
+          onChange(accepted);
         }}
         onBlur={(event) => {
           const normalized = normalizeMoneyInput(value);
@@ -72,7 +78,7 @@ export const MoneyField = ({
         }}
       />
       <span id={feedbackId} role="status" className={styles.feedback}>
-        {rejected ? precisionMessage : ""}
+        {rejection && (rejection.excessPrecision ? precisionMessage : t("invalidMoneyInput"))}
       </span>
     </div>
   );
