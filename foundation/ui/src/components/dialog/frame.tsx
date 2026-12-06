@@ -42,28 +42,14 @@ export const FrameOutlineContext = createContext<FrameOutline>({
 export const useFrameOutline = () => use(FrameOutlineContext);
 
 /**
- * How sections look in an outline of this kind. Compact frames rule sibling sections apart, quiet
- * their headings, and cap heading size at the body text; the others separate sections by space.
- * A reading body keeps nested headings at the reading size.
- */
-export const frameTreatment = (kind: FrameOutline["kind"]) => {
-  const compact = kind === "compact";
-
-  return {
-    boundary: compact ? "rule" : "space",
-    emphasis: compact ? "quiet" : "default",
-    capped: compact,
-    readingScale: kind === "reading",
-  } as const;
-};
-
-/**
  * The root of a frame: the props that mark its element, and the outline its content starts from.
  * Render the outline in FrameOutlineContext around the root's content, so content in the frame,
  * often portalled from a trigger deep in a page or pane, never inherits that trigger's outline.
  * The frame's title is the h2, so its sections start at h3, named regions only in panes and
  * companions. Overlays without the frame anatomy, such as pickers and untitled modals, take the
- * outline and leave the props. Pass extra classes for placement-specific layout.
+ * outline and leave the props. Pass extra classes for placement-specific layout. Naming follows
+ * the placement with one exception: a companion shown as a sheet is an `end` frame whose content
+ * keeps the companion outline, because it is the same companion at a narrower width.
  */
 export const frameRoot = (
   placement: FramePlacement,

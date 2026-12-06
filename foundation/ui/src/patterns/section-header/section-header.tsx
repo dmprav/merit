@@ -1,8 +1,9 @@
 import { createElement, type ReactNode, type Ref } from "react";
 
 import { Count } from "../../components/count/count";
-import { frameTreatment, useFrameOutline } from "../../components/dialog/frame";
+import { useFrameOutline } from "../../components/dialog/frame";
 import { Inline } from "../../components/layout/layout";
+import { frameTreatment } from "./frame-treatment";
 import styles from "./section-header.module.css";
 
 /**

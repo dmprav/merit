@@ -338,16 +338,16 @@ Verification Integrity. `vp run test:ci` covers this signal.
 | Documentation links, headings, agent budgets, review-config alignment                         | `vp run check:docs`, `vp run test:docs`, `vp run test:ci` ([verification record](../../tooling/verification/verification-record.ts))     |
 | Shell commands receive Actions expressions through environment variables                      | `vp run test:ci` ([workflow contracts](../../tooling/verification/ci.test.ts))                                                           |
 | Secret scanning and dependency advisories                                                     | `vp run check:security` ([secrets config](../../tooling/verification/secrets.config.ts))                                                 |
+| Applied migrations & destructive git guards                                                   | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks`                                                                |
+| Agent CLIs reach GitHub only via REST `gh api`, never GraphQL                                 | `vp run test:agents` ([GitHub client tests](../../tooling/agents/github.test.ts))                                                        |
+| Autonomous `agent:pr` protected-path & migration policy                                       | `node tooling/verification/agent-policy.ts` ([CI check](../../tooling/verification/agent-policy.ts)) & `vp run test:ci`                  |
+| Single-behavior tests, UI parity, benchmarks                                                  | Prose/review ([testing](testing.md), [UI verification](ui-verification.md), [verification](verification.md))                             |
 
 The section spacing lint guards only against setting `--space-section` by hand in
 feature CSS. Other spacing drift between sections, such as a hand-drawn rule or a
 gap that differs from its siblings, is the story sweep's job: each sweep chunk
 attaches its `section-findings` JSON and annotations, failing for `Patterns/`
 stories and reporting `Features/` stories until their screens move to `Sections`.
-| Applied migrations & destructive git guards | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks` |
-| Agent CLIs reach GitHub only via REST `gh api`, never GraphQL | `vp run test:agents` ([GitHub client tests](../../tooling/agents/github.test.ts)) |
-| Autonomous `agent:pr` protected-path & migration policy | `node tooling/verification/agent-policy.ts` ([CI check](../../tooling/verification/agent-policy.ts)) & `vp run test:ci` |
-| Single-behavior tests, UI parity, benchmarks | Prose/review ([testing](testing.md), [UI verification](ui-verification.md), [verification](verification.md)) |
 
 The directory check counts regular files directly in or below a `src` directory,
 including colocated tests, styles, stories, and documentation. Git supplies tracked

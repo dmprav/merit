@@ -2,10 +2,10 @@ import { useId, type ReactNode, type Ref } from "react";
 
 import {
   FrameOutlineContext,
-  frameTreatment,
   useFrameOutline,
   type FrameOutline,
 } from "../../components/dialog/frame";
+import { frameTreatment } from "../section-header/frame-treatment";
 import { SectionHeader } from "../section-header/section-header";
 import styles from "./sections.module.css";
 

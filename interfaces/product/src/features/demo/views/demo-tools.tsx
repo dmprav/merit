@@ -117,7 +117,7 @@ const DemoGuide = ({
           </Text>
         </div>
       )}
-      {/* The introduction sits apart from the section as a popover's sections sit apart. */}
+      {/* The introduction leads into the guide's one section, a popover step below it. */}
       <Stack gap={6}>
         <p>{t("demoWorkspace.introduction.role")}</p>
         <Sections>

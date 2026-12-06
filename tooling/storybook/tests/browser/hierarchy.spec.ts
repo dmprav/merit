@@ -238,6 +238,8 @@ test("consecutive sections are separated by the section spacing", async ({ page 
     "patterns-sections--side-panel": (page) => page.getByRole("dialog").locator("[data-sections]"),
     "patterns-sections--dialog": (page) => page.getByRole("dialog").locator("[data-sections]"),
   };
+  // One story per boundary kind carries a footer, so its spacing is always checked.
+  const withFooter = new Set(["patterns-sections--work-pane", "patterns-sections--page"]);
 
   // Compact frames, whose quiet headings share the size of the entries inside a section, centre a
   // rule in the boundary, and the whole separation exceeds the section spacing.
@@ -257,6 +259,7 @@ test("consecutive sections are separated by the section spacing", async ({ page 
       expect(above + rule + below, story).toBeGreaterThan(space);
     }
 
+    expect(footer !== null, story).toBe(withFooter.has(story));
     if (footer) {
       // The footer is not a section: no rule, and the frame's spacing above it.
       expect(footer.rule, story).toBe(0);
@@ -286,6 +289,7 @@ test("consecutive sections are separated by the section spacing", async ({ page 
         expect(above, story).toBeCloseTo(length, 0);
       }
 
+      expect(footer !== null, story).toBe(withFooter.has(story));
       if (footer) {
         expect(footer.rule, story).toBe(0);
         expect(footer.above, story).toBeCloseTo(length, 0);
