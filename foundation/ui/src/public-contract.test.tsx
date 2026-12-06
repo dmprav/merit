@@ -37,7 +37,6 @@ import * as outcomeSummary from "@merit/ui/outcome-summary";
 import * as pageHeader from "@merit/ui/page-header";
 import * as pagedContent from "@merit/ui/paged-content";
 import * as panel from "@merit/ui/panel";
-import * as panelSection from "@merit/ui/panel-section";
 import * as personIdentity from "@merit/ui/person-identity";
 import * as propertiesLayout from "@merit/ui/properties-layout";
 import * as propertyButton from "@merit/ui/property-button";
@@ -45,6 +44,7 @@ import * as referenceWorkspace from "@merit/ui/reference-workspace";
 import * as searchField from "@merit/ui/search-field";
 import * as searchPalette from "@merit/ui/search-palette";
 import * as sectionHeader from "@merit/ui/section-header";
+import * as sections from "@merit/ui/sections";
 import * as select from "@merit/ui/select";
 import * as sortButton from "@merit/ui/sort-button";
 import * as stateMessage from "@merit/ui/state-message";
@@ -103,8 +103,8 @@ const publicModules = {
   "./reference-workspace": referenceWorkspace,
   "./search-field": searchField,
   "./search-palette": searchPalette,
-  "./panel-section": panelSection,
   "./section-header": sectionHeader,
+  "./sections": sections,
   "./select": select,
   "./sort-button": sortButton,
   "./state-message": stateMessage,

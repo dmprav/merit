@@ -7,20 +7,8 @@
   color: var(--muted);
 }
 
-.subsection {
-  margin-top: var(--space-5);
-}
-
 .notice {
   margin-top: var(--space-6);
-}
-
-.section + .section {
-  margin-top: var(--space-section);
-}
-
-.narrow {
-  max-width: 22rem;
 }
 
 .amendment {
@@ -38,10 +26,6 @@
   font-size: var(--text-reading);
   line-height: var(--leading-reading);
   max-width: var(--measure-reading);
-}
-
-.reading section {
-  margin-top: var(--space-section);
 }
 
 .reading blockquote {

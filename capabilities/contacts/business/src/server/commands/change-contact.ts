@@ -45,11 +45,7 @@ export const changeWorkspaceContact = async (
     }
 
     if (target.archived) {
-      const outstanding = await grantWork.reviews.outstandingRequests(
-        tx,
-        access.organization.id,
-        request.contactId,
-      );
+      const outstanding = await grantWork.reviews.outstandingRequests(access, request.contactId);
       if (outstanding.length > 0) {
         return { status: "invalid", error: "outstanding_requests", outstanding };
       }

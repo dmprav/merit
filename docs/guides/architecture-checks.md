@@ -125,12 +125,13 @@ Keep scenarios focused on observable behavior and follow the
 [test guidance](testing.md) when choosing fixtures and coverage.
 
 Contacts, Rounds, and Applications have server-only `grant-work.ts` contracts supplied
-by application assembly. Handlers and service assembly can use these contracts;
-command persistence can pass its transaction to a collaborator. Contracts may use
-their own domain types. Rounds and Applications can also import the type of the
-lock from their command persistence. Their callbacks
-check downstream usage or apply downstream lifecycle effects under the caller’s
-held locks and transaction, without introducing reverse package dependencies.
+by application assembly. Handlers and service assembly can use these contracts.
+Callbacks that run within the caller’s transaction take a typed `Locked*` handle.
+Contacts imports `LockedWorkspace` from Organizations. Rounds and Applications
+import their handle types from their own command persistence. These handles let
+collaborators check downstream usage or apply lifecycle effects under the caller’s
+held locks without introducing reverse package dependencies. The import rules for
+`capabilities/*/business/src/server/grant-work.ts` reject `Transaction` from `@merit/db`.
 
 Organizations has narrow server support modules for injected dependencies, operator
 authorization, result handling, and invitation token encryption. Commands, queries, and
@@ -174,6 +175,7 @@ assignment-access integration suite.
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Applications and Reviews commands         | Contact lookup through `@merit/contacts/scope`.                                                                     |
 | Capability commands                       | Organization locks through `@merit/organizations/locks` (and downstream grant-work locks).                          |
+| Contacts grant-work contract              | The type-only `LockedWorkspace` from `@merit/organizations/locks`.                                                  |
 | Approved persistence roles                | Shared schemas and scopes through `./schema` and `./scope`; shared policy bindings may use `@merit/access/scope`.   |
 | Applications and Reviews integrations     | The type-only `@merit/contacts/server/grant-work` interface, each implementing the part about its own records.      |
 | Grantmaking demo seeding                  | Grant-work and contact demo seeding through `@merit/*/server/demo`, excluding `organizations/server/demo`.          |

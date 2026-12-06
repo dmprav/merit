@@ -1217,6 +1217,53 @@ it("keeps type, color, and surfaces out of feature styles", async () => {
   expect(await rules("foundation/ui/src/components/probe.module.css")).toEqual([]);
 });
 
+it("leaves the space between sections to Sections in feature styles", async () => {
+  const configFile = join(REPO_ROOT, "stylelint.config.mjs");
+  // Feature screens spaced their own sections apart with the section token this way.
+  const flagged = [
+    ".detailSection + .detailSection { margin-top: var(--space-section); }",
+    ".sections { display: grid; gap: var(--space-section); }",
+    ".sections { row-gap: var(--space-section); }",
+    ".section { padding-block-start: var(--space-section); }",
+  ];
+  const allowed = [
+    ".history { margin-top: var(--space-6); gap: var(--space-4); }",
+    ".preview { min-height: var(--space-section); }",
+  ];
+
+  const warnings = async (code: string, path: string) =>
+    (
+      await stylelint.lint({ code, codeFilename: join(REPO_ROOT, path), configFile })
+    ).results.flatMap((result) => result.warnings);
+
+  const feature = "capabilities/rounds/web/src/views/probe.module.css";
+  for (const code of flagged) {
+    const found = await warnings(code, feature);
+    expect(
+      found.map(({ rule }) => rule),
+      code,
+    ).toEqual(["declaration-property-value-disallowed-list"]);
+    expect(found[0]?.text, code).toContain(
+      'Mark sections with Sections from @merit/ui/sections instead of setting "--space-section"',
+    );
+  }
+  for (const code of allowed) {
+    expect(await warnings(code, feature), code).toEqual([]);
+  }
+
+  // The negative-margin rule keeps its own message.
+  expect((await warnings(".row { margin-inline-start: -4px; }", feature))[0]?.text).toContain(
+    "Use a shared alignment option instead of a negative inline margin",
+  );
+  // Shared UI owns the section spacing.
+  expect(
+    await warnings(
+      ".sections { gap: var(--space-section); }",
+      "foundation/ui/src/patterns/probe/probe.module.css",
+    ),
+  ).toEqual([]);
+});
+
 it("keeps the base rules in examples, development tools, and third-party appearance files", async () => {
   const configFile = join(REPO_ROOT, "stylelint.config.mjs");
   const code = ".one { font-weight: 700; color: var(--muted); }\n";

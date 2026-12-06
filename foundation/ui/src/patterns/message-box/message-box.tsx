@@ -11,6 +11,7 @@ import { FieldFeedback, FieldLabel } from "../../components/fields/field-parts";
 import fieldStyles from "../../components/fields/field.module.css";
 import inputStyles from "../../components/fields/input.module.css";
 import { IconBase } from "../../components/icon/icon-base";
+import { isComposing } from "../../foundations/is-composing";
 import styles from "./message-box.module.css";
 
 type KeyboardHandler = NonNullable<AriaTextFieldProps["onKeyDown"]>;
@@ -152,9 +153,7 @@ export const MessageBox = ({
   };
 
   const handleKeyDown: KeyboardHandler = (event) => {
-    const { isComposing, keyCode } = event.nativeEvent;
-    // Safari ends composition before the Enter that confirms it; it reports keyCode 229.
-    if (event.key !== "Enter" || event.shiftKey || isComposing || keyCode === 229) {
+    if (event.key !== "Enter" || event.shiftKey || isComposing(event.nativeEvent)) {
       // React Aria stops keys it is given a handler for; the surrounding panel still hears them.
       event.continuePropagation();
       return;

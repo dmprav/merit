@@ -1437,8 +1437,11 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
 
   test("contacts commands, queries and assembly can use the host grant-work interface", async () => {
     await check({
-      ...contactsFiles,
-      [`${contactsRoot}/src/server/grant-work.ts`]: "export type GrantWork = { active: boolean };",
+      ...collaborationFiles,
+      [`${organizationsRoot}/src/server/persistence/commands/locks.ts`]:
+        "export type LockedWorkspace = { organizationId: string };",
+      [`${contactsRoot}/src/server/grant-work.ts`]:
+        'import type { LockedWorkspace } from "@merit/organizations/locks"; export type GrantWork = (locked: LockedWorkspace) => void;',
       [`${contactsRoot}/src/server/commands/value.ts`]:
         'export type { GrantWork } from "../grant-work"; export { value } from "../persistence/commands/value";',
       [`${contactsRoot}/src/server/queries/value.ts`]:
@@ -1446,6 +1449,25 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       [`${contactsRoot}/src/server/service.ts`]:
         'export type { GrantWork } from "./grant-work"; export { value } from "./commands/value";',
     });
+  });
+
+  test("rejects raw Transaction imports in grant-work contracts", async () => {
+    const report = await check(
+      {
+        ...newFiles,
+        "foundation/db/package.json": JSON.stringify({
+          name: "@merit/db",
+          type: "module",
+          exports: "./src/connection.ts",
+        }),
+        "foundation/db/src/connection.ts": "export type Transaction = { execute(): void };",
+        [`${newRoot}/src/server/grant-work.ts`]:
+          'import type { Transaction } from "@merit/db"; export type GrantWork = (tx: Transaction) => void;',
+      },
+      "Grant-work contracts must use typed Locked* handles for transaction-scoped work.",
+      true,
+    );
+    expect(report.diagnostics.map(({ code }) => code)).toContain("eslint(no-restricted-imports)");
   });
 
   test.each(["domain", "server/persistence"])(

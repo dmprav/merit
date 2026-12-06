@@ -11,11 +11,11 @@ import {
 import { compactQuery, useMediaQuery } from "../../foundations/viewport";
 import { DialogContent, DialogFrameContext } from "./dialog-content";
 import styles from "./dialog.module.css";
-import { FrameHeader, frameRoot } from "./frame";
+import { FrameHeader, FrameOutlineContext, frameRoot } from "./frame";
 import { FramedDialog, type FramedDialogProps } from "./framed-dialog";
 import { RetainedDialogContent } from "./modal-frame";
 
-export { DialogContent, DialogSection } from "./dialog-content";
+export { DialogContent } from "./dialog-content";
 export { FrameFooter } from "./frame";
 
 /**
@@ -91,6 +91,7 @@ const FloatingDialog = ({
   const compact = useMediaQuery(compactQuery);
   const picker = appearance === "picker";
   const [pickerScrollAnchor] = useState(createPickerScrollAnchor);
+  const root = frameRoot("popover", styles.dialog);
 
   return (
     <DialogTrigger
@@ -120,7 +121,8 @@ const FloatingDialog = ({
         {({ isExiting }) => (
           <RetainedDialogContent isOpen={!isExiting}>
             <Dialog
-              {...(picker ? { className: styles.dialog } : frameRoot("popover", styles.dialog))}
+              // A picker has no frame anatomy but starts its outline as a popover does.
+              {...(picker ? { className: styles.dialog } : root.rootProps)}
               aria-label={picker ? title : undefined}
             >
               {({ close }) => {
@@ -128,18 +130,20 @@ const FloatingDialog = ({
 
                 return (
                   <DialogFrameContext value={{ framed: !picker, title }}>
-                    {picker ? (
-                      content
-                    ) : (
-                      <>
-                        <FrameHeader
-                          title={title}
-                          isDismissDisabled={isDismissDisabled}
-                          close={close}
-                        />
-                        <DialogContent footer={footer}>{content}</DialogContent>
-                      </>
-                    )}
+                    <FrameOutlineContext value={root.outline}>
+                      {picker ? (
+                        content
+                      ) : (
+                        <>
+                          <FrameHeader
+                            title={title}
+                            isDismissDisabled={isDismissDisabled}
+                            close={close}
+                          />
+                          <DialogContent footer={footer}>{content}</DialogContent>
+                        </>
+                      )}
+                    </FrameOutlineContext>
                   </DialogFrameContext>
                 );
               }}

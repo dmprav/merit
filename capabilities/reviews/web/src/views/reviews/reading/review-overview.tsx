@@ -10,7 +10,7 @@ import {
 } from "@merit/reviews/domain";
 import { Button } from "@merit/ui/button";
 import { JudgmentChoice } from "@merit/ui/judgment";
-import { PanelSection } from "@merit/ui/panel-section";
+import { Section } from "@merit/ui/sections";
 
 import styles from "../../review-overview.module.css";
 import { reviewStatusText } from "../status-text";
@@ -46,7 +46,7 @@ export const ReviewOverview = ({
   }
 
   return (
-    <PanelSection
+    <Section
       title={t("assessments.shortTitle")}
       meta={status || undefined}
       actions={
@@ -89,7 +89,7 @@ export const ReviewOverview = ({
           );
         })}
       </div>
-    </PanelSection>
+    </Section>
   );
 };
 
