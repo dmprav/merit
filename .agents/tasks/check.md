@@ -69,8 +69,9 @@ work.
    and duplicate desks are named in `notes`.
 5. **Auto-merge**: only while the desk issue carries `agent:auto-merge` and the desk's Tier 1
    gate passed, turns on squash auto-merge for each open `agent:pr` pull request that is
-   `agent:skim` (not `agent:read` or `agent:needs-human`), not a draft, changes no protected
-   path, has `verify`, `agent-policy`, and `CodeRabbit` completed with success on its head
+   `agent:skim` (not `agent:read` or `agent:needs-human`), not a draft, still earns `agent:skim`
+   from its current diff excluding its own verification record, changes no protected path,
+   has `verify`, `agent-policy`, and `CodeRabbit` completed with success on its head
    commit and every other check on it completed without failing, has no inline bot finding
    (resolved or outdated) or review requesting changes, has no comment, review, or review
    comment from any person that no agent session wrote, and whose session reported last: an

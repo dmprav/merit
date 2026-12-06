@@ -46,16 +46,23 @@ const clean: AutoMergeActivity = {
   takeoverMs: null,
 };
 
-const skim = { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim], draft: false };
+type AutoMergePull = Parameters<typeof autoMergeBlocker>[0];
 
-const blockerOf = (
-  pull: { labels: readonly string[]; draft: boolean },
-  activity: Partial<AutoMergeActivity> = {},
-) => autoMergeBlocker(pull, () => ({ ...clean, ...activity }));
+const skim: AutoMergePull = {
+  number: 130,
+  labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
+  draft: false,
+};
+
+const blockerOf = (pull: AutoMergePull, activity: Partial<AutoMergeActivity> = {}) =>
+  autoMergeBlocker(pull, () => ({ ...clean, ...activity }));
 
 describe("autoMergeBlocker", () => {
-  test("lets a clean agent:skim pull request through", () => {
-    expect(blockerOf(skim)).toBeNull();
+  test.each([
+    ["docs only", "docs/guide.md"],
+    ["tests in one slice", "capabilities/applications/business/tests/allocation.test.ts"],
+  ])("lets a clean pull request with %s and its verification record through", (_, path) => {
+    expect(blockerOf(skim, { files: [path, `verifications/${skim.number}.md`] })).toBeNull();
   });
 
   test.each([
@@ -84,6 +91,16 @@ describe("autoMergeBlocker", () => {
       rule: "refuses a protected path, including a rename's old path",
       activity: { files: ["docs/a.md", "tooling/verification/agent-policy.ts"] },
       blocker: "protected paths (tooling/verification/agent-policy.ts)",
+    },
+    {
+      rule: "refuses a stale agent:skim label when the diff changes production code",
+      activity: { files: ["capabilities/applications/business/src/domain/encoding.ts"] },
+      blocker: "its changed files require agent:read",
+    },
+    {
+      rule: "refuses another pull request's verification record",
+      activity: { files: ["docs/guide.md", `verifications/${skim.number + 1}.md`] },
+      blocker: "its changed files require agent:read",
     },
     {
       rule: "needs CodeRabbit",
@@ -217,7 +234,7 @@ describe("autoMergeBlocker", () => {
     },
   ] satisfies Array<{
     rule: string;
-    pull?: { labels: readonly string[]; draft: boolean };
+    pull?: AutoMergePull;
     activity?: Partial<AutoMergeActivity>;
     blocker: string;
   }>)("$rule", ({ pull = skim, activity, blocker }) => {

@@ -4,7 +4,9 @@ import {
   isAgentAuthored,
   TRUSTED_AUTHOR_ASSOCIATIONS,
 } from "../../verification/agent-policy.ts";
+import { recordPath } from "../../verification/verification-record.ts";
 import type { RestPullReview, RestPullReviewComment, IssueComment } from "../github.ts";
+import { reviewLabelFor } from "./open-pr.ts";
 
 /** The checks Tier 1 auto-merge needs on the head commit; `CodeRabbit` is its independent reviewer. */
 const AUTO_MERGE_REQUIRED_CHECKS = ["verify", "agent-policy", "CodeRabbit"] as const;
@@ -89,7 +91,7 @@ const sessionBlocker = ({
  * so a session that may still push is never raced.
  */
 export const autoMergeBlocker = (
-  pull: { labels: readonly string[]; draft: boolean },
+  pull: { number: number; labels: readonly string[]; draft: boolean },
   readActivity: () => AutoMergeActivity,
 ): string | null => {
   if (!pull.labels.includes(AGENT_LABELS.skim)) {
@@ -111,6 +113,10 @@ export const autoMergeBlocker = (
   const protectedPaths = findProtectedPaths(files);
   if (protectedPaths.length > 0) {
     return `it changes protected paths (${protectedPaths.join(", ")})`;
+  }
+  const ownRecord = recordPath(pull.number);
+  if (reviewLabelFor(files.filter((path) => path !== ownRecord)) !== AGENT_LABELS.skim) {
+    return `its changed files require ${AGENT_LABELS.read}`;
   }
   const notPassed = AUTO_MERGE_REQUIRED_CHECKS.filter((name) => {
     const named = checks.filter((check) => check.name === name);
