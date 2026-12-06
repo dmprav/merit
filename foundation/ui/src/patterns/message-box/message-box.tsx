@@ -11,7 +11,7 @@ import { FieldFeedback, FieldLabel } from "../../components/fields/field-parts";
 import fieldStyles from "../../components/fields/field.module.css";
 import inputStyles from "../../components/fields/input.module.css";
 import { IconBase } from "../../components/icon/icon-base";
-import { isComposing } from "../editing/is-composing";
+import { isComposing } from "../../foundations/is-composing";
 import styles from "./message-box.module.css";
 
 type KeyboardHandler = NonNullable<AriaTextFieldProps["onKeyDown"]>;
