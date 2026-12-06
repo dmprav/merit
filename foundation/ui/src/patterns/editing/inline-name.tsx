@@ -15,6 +15,7 @@ import { LoadingIconBase } from "../../components/icon/loading-icon-base";
 import { VisuallyHidden } from "../../components/visually-hidden/visually-hidden";
 import { useToastWhile } from "../toast/toast";
 import styles from "./inline-name.module.css";
+import { isComposing } from "./is-composing";
 
 type SaveFailure = string | { status: "conflict" } | null;
 
@@ -302,7 +303,7 @@ const handleNameKey = (
   event: KeyboardEvent<HTMLTextAreaElement>,
   actions: { revert: () => void; save: () => void },
 ) => {
-  if (event.nativeEvent.isComposing) {
+  if (isComposing(event.nativeEvent)) {
     return;
   }
   if (event.key === "Escape") {
