@@ -1,4 +1,5 @@
-export const criteria = [
+/** Version 1, as the first assessments were written against. */
+export const criteriaVersion1 = [
   {
     id: "c71be2aa-4794-4f1d-b5b7-6e656c2fa086",
     title: "Community connection",
@@ -24,3 +25,13 @@ export const criteria = [
       "How clearly the costs relate to the planned activity and whether the requested funding is reasonable for what the project aims to deliver.",
   },
 ];
+
+const reachedMostWanted =
+  "How the activity will bring people together and help them form lasting relationships. The round most wants to reach adults living alone, people new to the area, and people who find it difficult to take part.";
+
+/** Version 2, the current criteria: only the Community connection description changed. */
+export const criteria = criteriaVersion1.map((criterion) =>
+  criterion.title === "Community connection"
+    ? { ...criterion, description: reachedMostWanted }
+    : criterion,
+);

@@ -4,7 +4,6 @@ import { sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
 import { createFundingApplication, selectApplicationContact } from "@merit/applications/server";
-import { ensureInactiveUser } from "@merit/auth/server";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
 import { demoGuideChapterIds, type DemoGuideCandidates } from "@merit/grantmaking/api";
@@ -16,7 +15,7 @@ import {
 } from "@merit/grantmaking/server";
 import {
   demoGuideCandidates,
-  fundingExampleAuthor,
+  ensureFundingExampleAuthors,
   seedFundingExample,
 } from "@merit/grantmaking/server/demo";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
@@ -289,12 +288,7 @@ for (const [name, query, denied] of queries) {
 
 const seedDemoGuide = async (db: Database) => {
   await db.transaction(async (tx) =>
-    seedFundingExample(
-      tx,
-      "alder",
-      actor.userId,
-      await ensureInactiveUser(tx, fundingExampleAuthor),
-    ),
+    seedFundingExample(tx, "alder", actor.userId, await ensureFundingExampleAuthors(tx)),
   );
   return demoGuideCandidates("alder");
 };

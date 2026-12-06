@@ -1,9 +1,9 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
 import { createFundingApplication } from "@merit/applications/server";
 import { appUsers, guestSessions } from "@merit/auth/schema";
-import { createGuestSession, ensureInactiveUser, expireGuestSession } from "@merit/auth/server";
+import { createGuestSession, expireGuestSession } from "@merit/auth/server";
 import { listWorkspaceContacts } from "@merit/contacts/server";
 import { withDatabase, type Database, type DatabaseRunner } from "@merit/db";
 import { recordCommitteeDecision } from "@merit/decisions/server";
@@ -11,11 +11,16 @@ import { demoGuideChapterIds } from "@merit/grantmaking/api";
 import {
   getFundingRoundPage,
   getFundingApplicationPage,
+  listFundingRoundHistory,
   listFundingRounds,
+  listWorkspaceActivity,
+  roundBudgetHistory,
 } from "@merit/grantmaking/server";
 import {
   exampleSeedVersion,
+  ensureFundingExampleAuthors,
   fundingExampleAuthor,
+  fundingExampleIntakeAuthor,
   fundingExampleIds,
   seedFundingExample,
 } from "@merit/grantmaking/server/demo";
@@ -32,6 +37,7 @@ import { seedWorkspace } from "@merit/organizations/testing";
 import { saveFundingRecommendation } from "@merit/recommendations/server";
 import { aiReviews } from "@merit/reviews/schema";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
+import { fundingRounds } from "@merit/rounds/schema";
 import { databaseTest as test } from "@merit/test-support/database";
 
 import { removeExpiredDemoData } from "../src/server/demo/demo-cleanup.server";
@@ -39,7 +45,7 @@ import { createAccountDemoServices } from "../src/server/demo/demo-workspace.ser
 import { createDemoServices } from "../src/server/demo/demo.server";
 
 const seed: Parameters<typeof startDemoWorkspace>[4] = async (db, workspace, userId) =>
-  seedFundingExample(db, workspace.id, userId, await ensureInactiveUser(db, fundingExampleAuthor));
+  seedFundingExample(db, workspace.id, userId, await ensureFundingExampleAuthors(db));
 
 const start = (
   db: Database,
@@ -138,7 +144,7 @@ test("creates independent complete examples and resumes concurrent starts", asyn
   );
 
   expect(detail?.intake.history).toHaveLength(1);
-  expect(detail?.intake.history[0]?.actor).toBe("Dana Reed");
+  expect(detail?.intake.history[0]?.actor).toBe("Tomás Byrne");
   expect(detail?.application.reviews.requests).toHaveLength(2);
   // Prepared reviews remain readable before the visitor opts into live work.
   for (const applicationId of Object.values(ids.applications)) {
@@ -367,6 +373,90 @@ test("a signed-out visitor works under their own fictional name, not a prepared 
 
   expect(people.get(guest.userId)).toBe("Demo visitor");
   expect(people.get(fundingExampleAuthor.id)).toBe("Dana Reed");
+  expect(people.get(fundingExampleIntakeAuthor.id)).toBe("Tomás Byrne");
+});
+
+test("prepares a round history: a budget cut, a criteria revision and two authors", async ({
+  db,
+}) => {
+  await users(db);
+  const started = await start(db, "alice");
+  assert(started.status === "ready");
+  const actor = { userId: "alice" };
+  const workspaceSlug = started.workspace.slug;
+  const ids = await fundingExampleIds(started.workspace.id);
+
+  const budget = await roundBudgetHistory(db, actor, { workspaceSlug, roundId: ids.roundId });
+  assert(budget.status === "ok");
+  expect(budget.entries).toHaveLength(1);
+  expect(budget.entries[0]).toMatchObject({
+    actor: "Dana Reed",
+    before: { minorUnits: "7000000", currency: "EUR" },
+    after: { minorUnits: "6000000", currency: "EUR" },
+    reason: "The trustees moved €10,000 to the winter hardship fund.",
+  });
+  const submitted = await Promise.all(
+    Object.values(ids.applications).map(async (publicId) => {
+      const page = await getFundingApplicationPage(db, actor, { workspaceSlug, publicId });
+      return page!.application.submission!.submittedOn!;
+    }),
+  );
+  expect(Date.parse(budget.entries[0]!.recordedAt)).toBeLessThan(
+    Math.min(...submitted.map((date) => Date.parse(date))),
+  );
+
+  const round = await getFundingRoundPage(db, actor, {
+    workspaceSlug,
+    publicId: ids.roundId,
+    kind: "round",
+  });
+  expect(round?.round.budget && encodeMoney(round.round.budget)).toEqual({
+    minorUnits: "6000000",
+    currency: "EUR",
+  });
+
+  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+  assert(activity.status === "ok");
+  expect(
+    activity.entries
+      .filter((entry) => entry.subject.type === "round")
+      .map((entry) => [entry.action, entry.actor]),
+  ).toEqual([
+    ["round.criteria_changed", "Dana Reed"],
+    ["round.budget_changed", "Dana Reed"],
+  ]);
+
+  // The seeded changes took the round's revisions in order, as edits would have.
+  const history = await listFundingRoundHistory(db, actor, { workspaceSlug, roundId: ids.roundId });
+  assert(history.status === "ok");
+  expect(history.entries.map((entry) => entry.revision)).toEqual([1, 2]);
+  expect(
+    await db
+      .select({ revision: fundingRounds.revision })
+      .from(fundingRounds)
+      .where(eq(fundingRounds.id, ids.roundId)),
+  ).toEqual([{ revision: 2 }]);
+  const material = await db.execute<{ recorded_by_user_id: string | null }>(
+    sql`select m.recorded_by_user_id from material_versions m
+      join application_cases c on c.id = m.case_id
+      where c.organization_id = ${started.workspace.id}`,
+  );
+  expect(material.rows.length).toBeGreaterThan(3);
+  expect(new Set(material.rows.map((row) => row.recorded_by_user_id))).toEqual(
+    new Set([fundingExampleIntakeAuthor.id]),
+  );
+
+  // Only Sam Morgan's Neighbour Table assessment rests on the earlier criteria.
+  const flagged: string[][] = [];
+  for (const publicId of Object.values(ids.applications)) {
+    const page = await getFundingApplicationPage(db, actor, { workspaceSlug, publicId });
+    for (const assessment of page!.application.assessments) {
+      if (assessment.criteriaChanged) {
+        flagged.push([page!.application.title, assessment.reviewer, assessment.status]);
+      }
+    }
+  }
+  expect(flagged).toEqual([["Neighbour Table", "Sam Morgan", "outdated"]]);
 });
 
 // Calendar dates and timestamps anywhere in a read model, except the ones that look ahead.
@@ -430,11 +520,33 @@ test("prepared history has happened by the seed day and the committee meeting is
     expect(prepared.filter((date) => date >= seedDay)).toEqual([]);
   }
 
+  const actor = { userId: "alice" };
+  const workspaceSlug = seeded.workspace.slug;
+  const budget = await roundBudgetHistory(db, actor, { workspaceSlug, roundId: ids.roundId });
+  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+  assert(budget.status === "ok");
+  assert(activity.status === "ok");
+  const roundDates = datesIn({
+    budget: budget.entries,
+    activity: activity.entries.filter((entry) => entry.subject.type === "round"),
+  });
+
+  expect(roundDates).toHaveLength(3);
+  expect(roundDates.filter((date) => date >= seedDay)).toEqual([]);
+
   const decided = await getFundingApplicationPage(
     db,
     { userId: "alice" },
     { workspaceSlug: seeded.workspace.slug, publicId: ids.applications.A1! },
   );
+  const samAssessed = decided!.application.assessments.find(
+    (assessment) => assessment.reviewer === "Sam Morgan",
+  )!.submission!.date;
+  const criteriaChanged = activity.entries.find(
+    (entry) => entry.action === "round.criteria_changed",
+  )!;
+
+  expect(criteriaChanged.recordedAt.slice(0, 10) >= samAssessed!).toBe(true);
   const decisionDate = decided!.decision.versions[0]!.decision.decisionDate;
 
   expect(decisionDate >= decided!.application.submission!.submittedOn!).toBe(true);

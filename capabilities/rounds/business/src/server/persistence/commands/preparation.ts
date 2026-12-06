@@ -6,7 +6,11 @@ import type { LockedWorkspace } from "@merit/organizations/locks";
 
 import { encodeRound, type FundingRoundData } from "../../../domain/encoding";
 import type { FundingRound } from "../../../domain/model";
-import { roundAuditActions, type prepareRoundChange } from "../../../domain/preparation";
+import {
+  prepareRoundChange,
+  roundAuditActions,
+  type RoundChange,
+} from "../../../domain/preparation";
 import {
   fundingRounds,
   roundCreationReceipts,
@@ -105,6 +109,53 @@ export const insertPreparedRound = async (
   return row;
 };
 
+/**
+ * A dated budget or criteria change to a prepared demo round, replayed through the same rules as
+ * an edit. The round row already holds the final state; this writes the history that led to it,
+ * takes the next revision, and returns the round as the change left it.
+ */
+export const recordPreparedRoundChange = async (
+  tx: Transaction,
+  values: {
+    organizationId: string;
+    round: FundingRound;
+    change: Extract<RoundChange, { section: "budget" | "criteria" }>;
+    actorUserId: string;
+    recordedAt: Date;
+  },
+) => {
+  const prepared = prepareRoundChange(values.round, values.change, { budgetPreviouslySet: true });
+  if (!prepared.ok || !prepared.changed) {
+    throw new Error(`Prepared round change was not applied: ${values.change.section}`);
+  }
+  const [row] = await tx
+    .update(fundingRounds)
+    .set({ revision: sql`${fundingRounds.revision} + 1` })
+    .where(
+      and(
+        eq(fundingRounds.id, values.round.id),
+        eq(fundingRounds.organizationId, values.organizationId),
+      ),
+    )
+    .returning({ revision: fundingRounds.revision });
+  if (!row) {
+    throw new Error("Prepared round not found.");
+  }
+  await recordRoundChange(tx, {
+    organizationId: values.organizationId,
+    publicId: values.round.id,
+    revision: row.revision,
+    actorUserId: values.actorUserId,
+    provenance: null,
+    action: prepared.action,
+    reason: prepared.reason,
+    before: encodeRound(values.round),
+    after: encodeRound(prepared.round),
+    recordedAt: values.recordedAt,
+  });
+  return prepared.round;
+};
+
 const writePreparedRound = async (
   tx: Transaction,
   publicId: string,
@@ -133,17 +184,19 @@ const recordRoundChange = async (
     publicId: string;
     revision: number;
     actorUserId: string;
-    provenance: ReturnType<typeof actorProvenance>;
+    provenance: ReturnType<typeof actorProvenance> | null;
     action: keyof typeof roundAuditActions;
     reason?: string | null;
     before?: FundingRoundData;
     after?: FundingRoundData;
+    recordedAt?: Date;
   },
 ) => {
   await recordRoundAuditEvent(tx, {
     organizationId: values.organizationId,
     actor: { userId: values.actorUserId, provenance: values.provenance },
     action: roundAuditActions[values.action],
+    recordedAt: values.recordedAt,
     target: {
       type: "round",
       id: values.publicId,

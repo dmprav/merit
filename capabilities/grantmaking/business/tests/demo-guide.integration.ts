@@ -3,7 +3,6 @@ import { assert, expect } from "vite-plus/test";
 
 import { applicationAuditActions } from "@merit/applications/domain";
 import { applicationCases } from "@merit/applications/schema";
-import { ensureInactiveUser } from "@merit/auth/server";
 import type { Database } from "@merit/db";
 import { decodeMoney, encodeMoney, formatMoney } from "@merit/money";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
@@ -18,7 +17,7 @@ import { exampleApplications } from "../src/examples/example-labels";
 import { getExampleRound } from "../src/examples/get-example-round";
 import {
   demoGuideCandidates,
-  fundingExampleAuthor,
+  ensureFundingExampleAuthors,
   fundingExampleIds,
   seedFundingExample,
 } from "../src/server/demo";
@@ -33,7 +32,7 @@ const seedAndResolve = async (db: Database) => {
       tx,
       organizationId,
       actor.userId,
-      await ensureInactiveUser(tx, fundingExampleAuthor),
+      await ensureFundingExampleAuthors(tx),
       seededAt,
     ),
   );
@@ -154,7 +153,7 @@ it("supports the opening line: Dana Reed prepared the round before an upcoming c
   const page = await applicationPage(db, destination.applicationRef);
 
   expect(page.round.manager).toBe("Dana Reed");
-  expect(page.intake.history.map((entry) => entry.actor)).toEqual(["Dana Reed"]);
+  expect(page.intake.history.map((entry) => entry.actor)).toEqual(["Tomás Byrne"]);
   expect(page.application.assessments.length).toBeGreaterThan(0);
   expect(guide.meetingDate! > seededAt.toISOString().slice(0, 10)).toBe(true);
 });
