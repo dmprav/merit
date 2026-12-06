@@ -63,9 +63,10 @@ when one appears.
 ## Nesting
 
 A `Section` inside another renders its heading one level lower, down to `h5`, with
-the same emphasis and naming. Group nested siblings in their own `Sections`. A frame
-body inside a section, such as `DialogContent` in a bounded form, continues the
-outline below the section rather than starting again.
+the same emphasis and naming. Group nested siblings in their own `Sections`.
+A new dialog, pane, or companion starts a fresh outline at `h3` below its title,
+even when opened from a nested section. A frame body inside a section, such as
+`DialogContent` in a bounded form, continues that section's outline.
 
 <Canvas of={Sections.Nesting} />
 

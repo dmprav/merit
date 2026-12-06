@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
+import { DialogTrigger } from "react-aria-components/Dialog";
 import { Modal, ModalOverlay, type ModalOverlayProps } from "react-aria-components/Modal";
 
 import motion from "../../foundations/motion.module.css";
-import { FrameOutlineContext, frameRoot, type FramePlacement } from "./frame";
+import { FrameRoot, type FramePlacement } from "./frame";
 import styles from "./modal-frame.module.css";
 
 export type ModalFrameProps = Omit<ModalOverlayProps, "children" | "className" | "style"> & {
@@ -30,28 +30,6 @@ export const RetainedDialogContent = ({
 };
 
 /**
- * The dialog element's props, with the shared frame anatomy for titled frames, and the outline its
- * content starts from. Untitled frames, such as search, start their outline as a centered dialog
- * does but keep a plain class.
- */
-const dialogRoot = (
-  frame: Extract<FramePlacement, "center" | "end"> | undefined,
-  className: string | undefined,
-  scrollsWhole: boolean,
-) => {
-  const dialogClassName = `${styles.dialog} ${className ?? ""}`;
-  const root = frameRoot(frame ?? "center", dialogClassName);
-  return {
-    props: {
-      ...(frame ? root.rootProps : { className: dialogClassName }),
-      "data-frame-scrolls": scrollsWhole || undefined,
-      "data-modal-dialog": frame,
-    },
-    outline: root.outline,
-  };
-};
-
-/**
  * Shared modal behavior for every modal frame: backdrop, focus containment, dismissal,
  * retained exit content, and entrance motion. Each frame owns its own surface and layout.
  */
@@ -65,6 +43,7 @@ export const ModalFrame = ({
   isKeyboardDismissDisabled,
   classNames,
   frame,
+  outlinePlacement,
   scrollsWhole = false,
   "aria-label": ariaLabel,
   "aria-describedby": descriptionId,
@@ -74,6 +53,8 @@ export const ModalFrame = ({
   classNames: { overlay?: string; modal?: string; dialog?: string };
   /** Titled frames take the shared frame anatomy, including the short-viewport scrolling fallback. */
   frame?: Extract<FramePlacement, "center" | "end">;
+  /** Keeps the companion's named regions when its layout becomes a sheet. */
+  outlinePlacement?: FramePlacement;
   /** The whole frame scrolls below 30rem of viewport height; leave off where the footer must stay in view. */
   scrollsWhole?: boolean;
   /** Names a frame without a visible heading. */
@@ -86,7 +67,6 @@ export const ModalFrame = ({
     }
   };
 
-  const root = dialogRoot(frame, classNames.dialog, scrollsWhole);
   const overlayState =
     trigger == null ? { isOpen, defaultOpen, onOpenChange: handleOpenChange } : {};
   const overlay = (
@@ -100,11 +80,18 @@ export const ModalFrame = ({
       {({ state }) => (
         <RetainedDialogContent isOpen={state.isOpen}>
           <Modal className={classNames.modal}>
-            <Dialog {...root.props} aria-label={ariaLabel} aria-describedby={descriptionId}>
-              {({ close }) => (
-                <FrameOutlineContext value={root.outline}>{children(close)}</FrameOutlineContext>
-              )}
-            </Dialog>
+            <FrameRoot
+              as="dialog"
+              placement={frame}
+              outlinePlacement={outlinePlacement}
+              className={`${styles.dialog} ${classNames.dialog ?? ""}`}
+              data-frame-scrolls={scrollsWhole || undefined}
+              data-modal-dialog={frame}
+              aria-label={ariaLabel}
+              aria-describedby={descriptionId}
+            >
+              {({ close }) => children(close)}
+            </FrameRoot>
           </Modal>
         </RetainedDialogContent>
       )}
