@@ -45,7 +45,7 @@
   font-size: var(--text-body);
 }
 
-.header:where([data-reading]):is([data-level="4"], [data-level="5"]) .title {
+.header:where([data-scale="reading"]):is([data-level="4"], [data-level="5"]) .title {
   font-size: var(--text-reading);
 }
 

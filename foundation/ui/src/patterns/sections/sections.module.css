@@ -26,11 +26,14 @@
   min-width: 0;
 }
 
+/*
+ * The header row keeps actions at its end on one line; when they wrap below a long title they
+ * start at the content's edge, as a section header's own aside does.
+ */
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
-  margin-inline-start: auto;
 }

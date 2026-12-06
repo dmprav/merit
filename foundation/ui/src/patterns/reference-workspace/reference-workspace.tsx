@@ -15,7 +15,7 @@ import {
   FrameBar,
   FrameBody,
   FrameFooter,
-  FrameRootOutline,
+  FrameOutlineContext,
   FrameTitle,
   frameRoot,
 } from "../../components/dialog/frame";
@@ -114,10 +114,11 @@ export const ReferencePane = ({
     }
     return node;
   }, []);
+  const root = frameRoot("pane", styles.reference);
   return (
     <ReadingViewportContext value={viewport}>
-      <div {...frameRoot("pane", styles.reference)} id={`${id}-reference`}>
-        <FrameRootOutline placement="pane">
+      <div {...root.rootProps} id={`${id}-reference`}>
+        <FrameOutlineContext value={root.outline}>
           <FrameBar>{toolbar || <FrameTitle plain title={label} />}</FrameBar>
           <FrameBody
             ref={viewport}
@@ -129,7 +130,7 @@ export const ReferencePane = ({
           >
             {children}
           </FrameBody>
-        </FrameRootOutline>
+        </FrameOutlineContext>
       </div>
     </ReadingViewportContext>
   );
@@ -170,10 +171,11 @@ export const WorkPane = ({
 }) => {
   const { id, toReferenceLabel } = useWorkspace();
   const viewport = useRef<HTMLDivElement>(null);
+  const root = frameRoot("pane", styles.work);
   return (
     <ReadingViewportContext value={viewport}>
-      <Element {...frameRoot("pane", styles.work)} id={`${id}-work`} aria-label={label}>
-        <FrameRootOutline placement="pane">
+      <Element {...root.rootProps} id={`${id}-work`} aria-label={label}>
+        <FrameOutlineContext value={root.outline}>
           {toReferenceLabel && (
             <a className={styles.jump} href={`${"#"}${id}-reference`}>
               {toReferenceLabel}
@@ -208,7 +210,7 @@ export const WorkPane = ({
             </FrameBody>
           )}
           <FrameFooter>{footer && <div className={styles.footerRow}>{footer}</div>}</FrameFooter>
-        </FrameRootOutline>
+        </FrameOutlineContext>
       </Element>
     </ReadingViewportContext>
   );

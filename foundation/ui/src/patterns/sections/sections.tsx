@@ -2,6 +2,7 @@ import { useId, type ReactNode, type Ref } from "react";
 
 import {
   FrameOutlineContext,
+  frameTreatment,
   useFrameOutline,
   type FrameOutline,
 } from "../../components/dialog/frame";
@@ -40,11 +41,7 @@ export const Sections = ({ children, footer }: SectionsProps) => {
   const { kind } = useFrameOutline();
 
   return (
-    <div
-      className={styles.sections}
-      data-sections
-      data-boundary={kind === "compact" ? "rule" : "space"}
-    >
+    <div className={styles.sections} data-sections data-boundary={frameTreatment(kind).boundary}>
       {children}
       {footer != null && typeof footer !== "boolean" && (
         <div className={styles.footer} data-sections-footer>
@@ -80,7 +77,7 @@ export const Section = ({ title, count, meta, actions, headingRef, children }: S
         count={count}
         meta={meta}
         level={level}
-        emphasis={kind === "compact" ? "quiet" : "default"}
+        emphasis={frameTreatment(kind).emphasis}
         headingRef={headingRef}
         aside={actions == null ? undefined : <div className={styles.actions}>{actions}</div>}
       />

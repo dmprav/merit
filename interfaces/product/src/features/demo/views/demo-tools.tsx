@@ -117,7 +117,8 @@ const DemoGuide = ({
           </Text>
         </div>
       )}
-      <Stack gap={7}>
+      {/* The introduction sits apart from the section as a popover's sections sit apart. */}
+      <Stack gap={6}>
         <p>{t("demoWorkspace.introduction.role")}</p>
         <Sections>
           <Section title={t("fundingRounds:journey.title")}>

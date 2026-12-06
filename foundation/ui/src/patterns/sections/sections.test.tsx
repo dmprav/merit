@@ -73,6 +73,24 @@ const popover = (children: ReactNode) => (
   </PopoverDialog>
 );
 
+const companion = () => (
+  <CompanionPanel
+    label="Merit AI"
+    isOpen
+    onClose={() => {}}
+    closeLabel="Close Merit AI"
+    resizeLabel="Resize Merit AI"
+  >
+    <Pair />
+  </CompanionPanel>
+);
+
+const nested = (children: ReactNode) => (
+  <Section title="Outer">
+    <Section title="Inner">{children}</Section>
+  </Section>
+);
+
 type Frame = {
   heading: 2 | 3 | 4 | 5;
   emphasis: "default" | "quiet";
@@ -115,7 +133,7 @@ const frameOf = (title: string): Frame & { level: string | null; section: boolea
     boundary: (section.closest("[data-sections]")?.getAttribute("data-boundary") ??
       null) as Frame["boundary"],
     capped: header.hasAttribute("data-capped"),
-    reading: header.hasAttribute("data-reading"),
+    reading: header.getAttribute("data-scale") === "reading",
   };
 };
 
@@ -138,7 +156,7 @@ const agreementOf = (title: string) => {
 
   return {
     outline: {
-      reading: header.hasAttribute("data-reading"),
+      reading: header.getAttribute("data-scale") === "reading",
       capped: header.hasAttribute("data-capped"),
       boundary: sections?.getAttribute("data-boundary"),
     },
@@ -181,20 +199,16 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
       ),
       frame: reference,
     },
+    // Opened from deep in a page's outline, so only the companion's own reset gives it h3.
     {
-      name: "a companion panel beside the page",
+      name: "a companion panel beside the page, opened from a nested section",
       pushPanel: true,
-      ui: () => (
-        <CompanionPanel
-          label="Merit AI"
-          isOpen
-          onClose={() => {}}
-          closeLabel="Close Merit AI"
-          resizeLabel="Resize Merit AI"
-        >
-          <Pair />
-        </CompanionPanel>
-      ),
+      ui: () => nested(companion()),
+      frame: pane,
+    },
+    {
+      name: "a companion sheet below 1400 pixels, opened from a nested section",
+      ui: () => nested(companion()),
       frame: pane,
     },
     {
@@ -295,14 +309,7 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
   ];
   const triggers = [
     { from: "a page", wrap: (children: ReactNode) => children },
-    {
-      from: "a section nested in a page",
-      wrap: (children: ReactNode) => (
-        <Section title="Outer">
-          <Section title="Inner">{children}</Section>
-        </Section>
-      ),
-    },
+    { from: "a section nested in a page", wrap: nested },
     { from: "a work pane", wrap: workspace },
   ];
 

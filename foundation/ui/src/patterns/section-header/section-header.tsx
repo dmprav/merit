@@ -1,7 +1,7 @@
 import { createElement, type ReactNode, type Ref } from "react";
 
 import { Count } from "../../components/count/count";
-import { useFrameOutline } from "../../components/dialog/frame";
+import { frameTreatment, useFrameOutline } from "../../components/dialog/frame";
 import { Inline } from "../../components/layout/layout";
 import styles from "./section-header.module.css";
 
@@ -44,15 +44,15 @@ export const SectionHeader = ({
   emphasis?: "default" | "quiet";
   headingRef?: Ref<HTMLHeadingElement>;
 }) => {
-  const { kind } = useFrameOutline();
+  const { capped, readingScale } = frameTreatment(useFrameOutline().kind);
 
   return (
     <div
       className={styles.header}
       data-emphasis={emphasis}
       data-level={level}
-      data-capped={kind === "compact" || undefined}
-      data-reading={kind === "reading" || undefined}
+      data-capped={capped || undefined}
+      data-scale={readingScale ? "reading" : undefined}
     >
       <Inline gap={3} justify="between">
         {createElement(

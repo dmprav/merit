@@ -43,7 +43,7 @@ test("interleaved shards each cover several browsers and together run every test
   }
 }, 30_000);
 
-test("Storybook gives each Chromium shard an even share of the wrap sweep at both widths", async () => {
+test("Storybook gives each Chromium shard an even share of the story sweep at both widths", async () => {
   const list = (...shard: string[]) =>
     listTests("../../storybook/", "--project=desktop", "--project=mobile", ...shard);
 
@@ -57,9 +57,7 @@ test("Storybook gives each Chromium shard an even share of the wrap sweep at bot
   expect(shards.flat().sort()).toEqual(all.sort());
 
   const sweep = (tests: string[]) =>
-    tests.filter((line) =>
-      line.includes(" › no header or panel action wraps in any feature or pattern story › "),
-    );
+    tests.filter((line) => line.includes(" › sweep every feature and pattern story › "));
 
   const sweepsByProject = (tests: string[], project: string) =>
     sweep(tests).filter((line) => line.startsWith(`  [${project}]`));

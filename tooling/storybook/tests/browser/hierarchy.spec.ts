@@ -171,7 +171,10 @@ test("no subsection heading in a work pane or dialog body outsizes the frame tit
           "[data-frame-body]:not([data-reference-body], [data-reading]) :is(h3, h4, h5)",
         ),
       ]
-        .filter((heading) => !heading.closest("[data-reading], [data-reference-body]"))
+        .filter(
+          (heading) =>
+            !heading.closest("[data-frame-body]:is([data-reading], [data-reference-body])"),
+        )
         .map((heading) => ({ name: heading.textContent, size: size(heading) }));
       return { title: Math.min(...titles), bodies };
     });

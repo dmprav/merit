@@ -14,18 +14,12 @@ import styles from "./frame.module.css";
  */
 export type FramePlacement = "center" | "end" | "popover" | "companion" | "pane";
 
-/** Props that make an element the root of a frame; pass extra classes for placement-specific layout. */
-export const frameRoot = (placement: FramePlacement, className?: string) => ({
-  className: className ? `${styles.frame} ${className}` : styles.frame,
-  "data-frame": placement,
-});
-
 /**
  * What the surrounding frame decides for the sections inside it. `kind` sets their emphasis and
  * boundary: a page and a reference pane keep the scale of their material, a compact frame body
  * caps and quiets its headings, and a reading body keeps them no smaller than its text. `level` is
  * the heading level of a top-level section here, and `regions` whether sections are named regions
- * (pages and panes) or unnamed groups (dialogs and popovers).
+ * (pages, panes and companions) or unnamed groups (dialogs and popovers).
  */
 export type FrameOutline = {
   kind: "page" | "compact" | "reference" | "reading";
@@ -34,8 +28,9 @@ export type FrameOutline = {
 };
 
 /**
- * The outline of the frame around its descendants: a page's outside any frame. A section provides
- * the next heading level to its content through it.
+ * The outline of the frame around its descendants: a page's outside any frame. A frame root
+ * starts it afresh, a frame body sets its kind, and a section provides the next heading level to
+ * its content through it.
  */
 export const FrameOutlineContext = createContext<FrameOutline>({
   kind: "page",
@@ -47,28 +42,46 @@ export const FrameOutlineContext = createContext<FrameOutline>({
 export const useFrameOutline = () => use(FrameOutlineContext);
 
 /**
- * Starts a frame's outline afresh, so content in the frame, often portalled from a trigger deep in
- * a page or pane, never inherits that trigger's outline. Every frame root renders it with the
- * placement it gives frameRoot; overlays without a frame anatomy, such as pickers, render it too.
- * Its title is the h2, so its sections start at h3, named regions only in panes and companions.
+ * How sections look in an outline of this kind. Compact frames rule sibling sections apart, quiet
+ * their headings, and cap heading size at the body text; the others separate sections by space.
+ * A reading body keeps nested headings at the reading size.
  */
-export const FrameRootOutline = ({
-  placement,
-  children,
-}: {
-  placement: FramePlacement;
-  children: ReactNode;
-}) => (
-  <FrameOutlineContext
-    value={{
-      kind: "compact",
-      level: 3,
-      regions: placement === "pane" || placement === "companion",
-    }}
-  >
-    {children}
-  </FrameOutlineContext>
-);
+export const frameTreatment = (kind: FrameOutline["kind"]) => {
+  const compact = kind === "compact";
+
+  return {
+    boundary: compact ? "rule" : "space",
+    emphasis: compact ? "quiet" : "default",
+    capped: compact,
+    readingScale: kind === "reading",
+  } as const;
+};
+
+/**
+ * The root of a frame: the props that mark its element, and the outline its content starts from.
+ * Render the outline in FrameOutlineContext around the root's content, so content in the frame,
+ * often portalled from a trigger deep in a page or pane, never inherits that trigger's outline.
+ * The frame's title is the h2, so its sections start at h3, named regions only in panes and
+ * companions. Overlays without the frame anatomy, such as pickers and untitled modals, take the
+ * outline and leave the props. Pass extra classes for placement-specific layout.
+ */
+export const frameRoot = (
+  placement: FramePlacement,
+  className?: string,
+): {
+  rootProps: { className: string | undefined; "data-frame": FramePlacement };
+  outline: FrameOutline;
+} => ({
+  rootProps: {
+    className: className ? `${styles.frame} ${className}` : styles.frame,
+    "data-frame": placement,
+  },
+  outline: {
+    kind: "compact",
+    level: 3,
+    regions: placement === "pane" || placement === "companion",
+  },
+});
 
 /**
  * The header bar. Its edge appears once the body scrolls under it. `actions` are the trailing
