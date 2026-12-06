@@ -41,6 +41,7 @@ const ContactRead = ({
 
   return (
     <ContactScreen
+      workspaceSlug={workspaceSlug}
       contact={data.contact}
       contactsLocation={contactsLocation(workspaceSlug, search)}
     />

@@ -62,3 +62,12 @@ export const useWorkspaceContacts = (
     },
   };
 };
+
+/** The contact page's data: saves share the directory's cache, and its applications are read by page. */
+export const useWorkspaceContact = (workspaceSlug: string, contact: Contact) => {
+  const source = useContactsSource();
+  return {
+    data: useWorkspaceContacts(workspaceSlug, [contact]),
+    applicationsSource: source.applications?.(workspaceSlug, contact),
+  };
+};

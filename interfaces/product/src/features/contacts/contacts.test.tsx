@@ -13,7 +13,7 @@ import { renderWithRouter } from "../../../tests/render-with-router";
 import { applicationOptions, roundsOptions } from "../grantmaking/data/queries";
 import { teamOptions } from "../team/data/queries";
 import { workspaceOptions } from "../workspace/data/queries";
-import { ContactsDirectory as BaseContactsDirectory } from "./contacts";
+import { ContactPage, ContactsDirectory as BaseContactsDirectory } from "./contacts";
 import { WorkspaceContacts } from "./contacts-provider";
 import { contactOptions, contactsOptions } from "./data/queries";
 import {
@@ -167,7 +167,7 @@ it("invalidates linked grant records after a contact save without refreshing wor
   client.clear();
 });
 
-it("connects the contact count to an authenticated paged source and native overview links", async () => {
+it("connects the contact page to an authenticated paged source and native application links", async () => {
   const contact = {
     id: "60000000-0000-4000-8000-000000000001",
     publicId: "k7m2p9x4n6rt",
@@ -207,14 +207,16 @@ it("connects the contact count to an authenticated paged source and native overv
     nextCursor: null,
   });
   const client = createQueryClient();
-  const { user } = await renderWithRouter(
+  await renderWithRouter(
     <QueryClientProvider client={client}>
-      <ContactsDirectory workspaceSlug="alder" contacts={[]} />
+      <WorkspaceContacts>
+        <ContactDrafts>
+          <ContactPage workspaceSlug="alder" contact={contact} />
+        </ContactDrafts>
+      </WorkspaceContacts>
     </QueryClientProvider>,
   );
-  const trigger = await screen.findByRole("button", { name: "1 application" });
-  expect(readContactApplications).not.toHaveBeenCalled();
-  await user.click(trigger);
+  expect(await screen.findByRole("heading", { level: 2, name: "Applications" })).toBeVisible();
   expect(
     await screen.findByRole("link", {
       name: "Neighbour Table Contact for the applicant, Provided an assessment in Community grants 2026",

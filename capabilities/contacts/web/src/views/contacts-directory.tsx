@@ -1,25 +1,16 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { FormDialog } from "@merit/forms";
 import { Button } from "@merit/ui/button";
 import { CollectionFilter, CollectionToolbar } from "@merit/ui/collection-toolbar";
 import { Icon } from "@merit/ui/icon";
-import { Stack } from "@merit/ui/layout";
-import { Notice } from "@merit/ui/notice";
 import { PageHeader } from "@merit/ui/page-header";
-import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
 import { contactSearchMaxLength, type Contact, type ContactsData } from "../contracts";
-import { useContactsDirectory } from "../controllers/directory";
-import { useContactDrafts } from "../controllers/drafts";
-import { ContactEditor } from "./contact-editor";
-import {
-  type RenderApplicationLink,
-  type RenderContactLink,
-  ContactsTable,
-} from "./contacts-table";
-import styles from "./contacts.module.css";
+import { useContactWork } from "../controllers/contact-work";
+import { ContactEditDialog, ContactWorkFeedback } from "./contact-work";
+import { ContactsTable } from "./contacts-table";
+import type { RenderApplicationLink, RenderContactLink } from "./links";
 
 type ContactsDirectoryProps = {
   renderApplicationLink: RenderApplicationLink;
@@ -34,45 +25,6 @@ type ContactsDirectoryProps = {
   onArchivedChange: (archived: boolean) => void;
 };
 
-const useContactsFocusRestore = ({
-  directoryId,
-  blocked,
-}: {
-  directoryId: string;
-  blocked: boolean;
-}) => {
-  const restoreTargetRef = useRef<string | null | undefined>(undefined);
-  const [focusRequest, setFocusRequest] = useState(0);
-
-  useEffect(() => {
-    if (blocked || restoreTargetRef.current === undefined) {
-      return;
-    }
-
-    const frame = requestAnimationFrame(() => {
-      const contactId = restoreTargetRef.current;
-      restoreTargetRef.current = undefined;
-
-      if (contactId === undefined) {
-        return;
-      }
-
-      const target = document.getElementById(`${directoryId}-${contactId ?? "add"}`);
-      (target && !target.matches(":disabled")
-        ? target
-        : document.getElementById(`${directoryId}-add`)
-      )?.focus();
-    });
-
-    return () => cancelAnimationFrame(frame);
-  }, [blocked, directoryId, focusRequest]);
-
-  return (contactId?: string) => {
-    restoreTargetRef.current = contactId ?? null;
-    setFocusRequest((count) => count + 1);
-  };
-};
-
 export const ContactsDirectory = ({
   data,
   workspaceSlug,
@@ -84,21 +36,16 @@ export const ContactsDirectory = ({
   const { search, archived } = filters;
   const { t } = useTranslation("contacts");
   const directoryId = useId();
-  const draftStore = useContactDrafts();
-  const [pending, setPending] = useState(false);
-  const [editing, setEditing] = useState<Contact | "new" | null>(null);
-  const work = useContactsDirectory(workspaceSlug, data);
-  const { pending: saving, changeArchived, contactSaved } = work;
-  const restoreFocus = useContactsFocusRestore({
-    directoryId,
-    blocked: saving || editing !== null || pending,
+  const addId = `${directoryId}-add`;
+  const work = useContactWork({
+    workspaceSlug,
+    data,
+    // A contact that is no longer listed, such as one just archived, hands focus to Add contact.
+    focusTarget: (contactId) => {
+      const target = contactId && document.getElementById(`${directoryId}-${contactId}`);
+      return target && !target.matches(":disabled") ? target : document.getElementById(addId);
+    },
   });
-
-  const closeEditor = () => {
-    const contactId = editing && editing !== "new" ? editing.id : undefined;
-    setEditing(null);
-    restoreFocus(contactId);
-  };
 
   const query = search.toLocaleLowerCase();
   const shown = contacts.filter(
@@ -114,112 +61,30 @@ export const ContactsDirectory = ({
       <PageHeader
         title={t("contacts")}
         actions={
-          <Button id={`${directoryId}-add`} variant="secondary" onPress={() => setEditing("new")}>
+          <Button id={addId} variant="secondary" onPress={() => work.edit("new")}>
             <Icon name="add" />
-            {t(draftStore.has(workspaceSlug) ? "resumeNew" : "addContact")}
+            {t(work.draftStore.has(workspaceSlug) ? "resumeNew" : "addContact")}
           </Button>
         }
       />
       <DirectoryFilters count={shown.length} {...filters} />
-      <DirectoryFeedback work={work} renderApplicationLink={renderApplicationLink} />
+      <ContactWorkFeedback work={work.outcomes} renderApplicationLink={renderApplicationLink} />
       <ContactsTable
         rows={shown.map((contact) => ({
           contact,
-          renderApplicationLink,
           renderContactLink,
           directoryId,
-          saving,
-          hasDraft: draftStore.has(workspaceSlug, contact.id),
-          onEdit: setEditing,
-          // The query can still render the old row after a committed archive-state change.
-          onArchive: (item: Contact) =>
-            void changeArchived(item).then((changed) =>
-              restoreFocus(changed ? undefined : item.id),
-            ),
+          saving: work.saving,
+          hasDraft: work.hasDraft(contact),
+          onEdit: work.edit,
+          onArchive: work.archive,
         }))}
         searching={Boolean(query)}
         archived={archived}
         hasContacts={contacts.length > 0}
       />
-      <FormDialog
-        isDismissDisabled={pending}
-        title={t(editing === "new" ? "addContact" : "editContact")}
-        trigger={null}
-        isOpen={editing !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            closeEditor();
-          }
-        }}
-      >
-        {editing && (
-          <ContactEditor
-            data={data}
-            draftStore={draftStore}
-            onPending={setPending}
-            key={editing === "new" ? "new" : editing.id}
-            workspaceSlug={workspaceSlug}
-            contact={editing === "new" ? undefined : editing}
-            onClose={closeEditor}
-            onSaved={() => {
-              const contactId = editing === "new" ? undefined : editing.id;
-              setEditing(null);
-              void contactSaved().then(() => restoreFocus(contactId));
-            }}
-          />
-        )}
-      </FormDialog>
+      <ContactEditDialog work={work} data={data} workspaceSlug={workspaceSlug} />
     </div>
-  );
-};
-
-const DirectoryFeedback = ({
-  work,
-  renderApplicationLink,
-}: {
-  work: ReturnType<typeof useContactsDirectory>;
-  renderApplicationLink: RenderApplicationLink;
-}) => {
-  const { t } = useTranslation("contacts");
-  const { error, refreshError, outstanding, saved, retryRefresh } = work;
-  useEventToast(saved, { tone: "success", message: t("saved") });
-  useToastWhile(
-    refreshError && {
-      tone: "warning",
-      message: t(refreshError === "saved" ? "refreshError" : "refreshReadError"),
-      action: { label: t("refresh"), onPress: () => void retryRefresh() },
-    },
-  );
-
-  return (
-    <>
-      {(error || refreshError || outstanding.length > 0) && (
-        <div className={styles.feedback}>
-          <Stack gap={3}>
-            {error && (
-              <Notice tone="danger" role="alert">
-                {t(error === "conflict" ? "conflict" : "error")}
-              </Notice>
-            )}
-            {outstanding.length > 0 && (
-              <Notice as="div" tone="warning">
-                <p>{t("outstandingContacts")}</p>
-                <ul>
-                  {outstanding.map((item) => (
-                    <li key={item.publicId}>
-                      {renderApplicationLink(item, item.title, {
-                        variant: "inline",
-                        tab: "reviews",
-                      })}
-                    </li>
-                  ))}
-                </ul>
-              </Notice>
-            )}
-          </Stack>
-        </div>
-      )}
-    </>
   );
 };
 

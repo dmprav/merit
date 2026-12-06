@@ -29,6 +29,57 @@ export const contactApplicationsSource = (
   },
 });
 
+const applicationTitles = [
+  "Neighbour Table",
+  "Saturday repair café",
+  "School holiday kitchens",
+  "Accessible garden paths",
+  "Riverside youth studio",
+  "Warm homes advice",
+  "Library of useful things",
+  "Neighbourhood cycling lessons",
+  "Shared allotment tools",
+  "Evening community transport",
+  "Family reading circles",
+  "New arrivals welcome kitchen",
+  "Community orchard care",
+  "Weekend nature club",
+  "Youth music mentoring",
+  "Market surplus pantry",
+  "Accessible sports afternoons",
+  "Volunteer kitchen training",
+  "Neighbourhood oral histories",
+  "Community sewing room",
+  "Small business language support",
+  "School uniform exchange",
+  "Garden to kitchen workshops",
+  "After-school makers",
+  "Older neighbours walking group",
+  "Community hall energy improvements",
+  "Local food growing network",
+  "Creative carers club",
+  "Inclusive playground sessions",
+  "Shared spaces for neighbourhood meals and intergenerational partnerships",
+];
+
+/** Forty-five applications across three rounds, so the list spans three pages of twenty. */
+export const manyApplications: ContactApplication[] = Array.from({ length: 45 }, (_, index) => ({
+  publicId: `k7m2p9x4n6${String(index).padStart(2, "0")}`,
+  title:
+    index < applicationTitles.length
+      ? applicationTitles[index]!
+      : `${applicationTitles[index - applicationTitles.length]!} follow-up`,
+  roundTitle: ["Community grants 2026", "Neighbourhood partnerships 2025", "Stronger communities"][
+    index % 3
+  ]!,
+  relationships:
+    index % 3 === 0
+      ? ["applicant_contact"]
+      : index % 3 === 1
+        ? ["review_requested"]
+        : ["assessment_recorded"],
+}));
+
 export const leah = {
   id: "60000000-0000-4000-8000-000000000001",
   publicId: "c4n7q2w9x5bd",

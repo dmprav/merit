@@ -1,38 +1,90 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { PageSource } from "@merit/query/contracts";
 import { Badge } from "@merit/ui/badge";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { PageHeader } from "@merit/ui/page-header";
+import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
-import type { Contact } from "../contracts";
+import type { Contact, ContactApplication, ContactsData } from "../contracts";
+import { useContactWork } from "../controllers/contact-work";
+import { ContactApplications } from "./contact-applications";
+import { ContactActions, ContactEditDialog, ContactWorkFeedback } from "./contact-work";
+import type { RenderApplicationLink } from "./links";
 
 const Provided = ({ children }: { children: ReactNode }) => {
   const { t } = useTranslation("contacts");
   return children || <Text variant="missing">{t("notProvided")}</Text>;
 };
 
-/** A contact's current details; the interface supplies the page frame and its navigation. */
-export const ContactPage = ({ contact }: { contact: Contact }) => {
+export type ContactPageProps = {
+  workspaceSlug: string;
+  contact: Contact;
+  /** Where the contact's applications are read; absent when the interface offers none. */
+  applicationsSource?: PageSource<ContactApplication>;
+  data: ContactsData;
+  renderApplicationLink: RenderApplicationLink;
+};
+
+/**
+ * A contact's current details, related applications and edit and archive actions; the interface
+ * supplies the page frame and its navigation.
+ */
+export const ContactPage = ({
+  workspaceSlug,
+  contact,
+  applicationsSource,
+  data,
+  renderApplicationLink,
+}: ContactPageProps) => {
   const { t } = useTranslation("contacts");
+  const actionsId = useId();
+  const work = useContactWork({
+    workspaceSlug,
+    data,
+    focusTarget: () => document.getElementById(actionsId),
+  });
 
   return (
     <>
-      <PageHeader title={contact.name || contact.email} />
-      <DescriptionList layout="rows">
-        <DescriptionListItem label={t("email")}>
-          <Provided>{contact.email}</Provided>
-        </DescriptionListItem>
-        <DescriptionListItem label={t("affiliation")}>
-          <Provided>{contact.affiliation}</Provided>
-        </DescriptionListItem>
-        {contact.archived && (
-          <DescriptionListItem label={t("status")}>
-            <Badge>{t("archived")}</Badge>
+      <PageHeader
+        title={contact.name || contact.email}
+        actions={
+          <ContactActions
+            contact={contact}
+            buttonId={actionsId}
+            saving={work.saving}
+            hasDraft={work.hasDraft(contact)}
+            onEdit={work.edit}
+            onArchive={work.archive}
+          />
+        }
+      />
+      <ContactWorkFeedback work={work.outcomes} renderApplicationLink={renderApplicationLink} />
+      <Sections>
+        <DescriptionList layout="rows">
+          <DescriptionListItem label={t("email")}>
+            <Provided>{contact.email}</Provided>
           </DescriptionListItem>
-        )}
-      </DescriptionList>
+          <DescriptionListItem label={t("affiliation")}>
+            <Provided>{contact.affiliation}</Provided>
+          </DescriptionListItem>
+          {contact.archived && (
+            <DescriptionListItem label={t("status")}>
+              <Badge>{t("archived")}</Badge>
+            </DescriptionListItem>
+          )}
+        </DescriptionList>
+        <Section title={t("applications")}>
+          <ContactApplications
+            source={applicationsSource}
+            renderApplicationLink={renderApplicationLink}
+          />
+        </Section>
+      </Sections>
+      <ContactEditDialog work={work} data={data} workspaceSlug={workspaceSlug} />
     </>
   );
 };

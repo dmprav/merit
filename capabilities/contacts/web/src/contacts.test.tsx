@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
@@ -8,9 +8,14 @@ import { createQueryClient } from "@merit/query";
 import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
-import { ContactPicker, ContactsDirectory as ConnectedDirectory } from "./contacts";
+import {
+  ContactPage as ConnectedPage,
+  ContactPicker,
+  ContactsDirectory as ConnectedDirectory,
+} from "./contacts";
 import type { ContactsSource } from "./contracts";
-import { contactsOptions } from "./data/queries";
+import { contactOptions, contactsOptions } from "./data/queries";
+import { useContactsSource } from "./data/source";
 import { ContactDrafts } from "./drafts";
 import { ContactsMessagesProvider } from "./messages";
 import { ContactsProvider } from "./provider";
@@ -18,16 +23,24 @@ import { useDirectoryFilters } from "./testing/directory-filters";
 
 const read = vi.fn<ContactsSource["read"]>();
 const save = vi.fn<ContactsSource["save"]>();
+const readContact = vi.fn<ContactsSource["readContact"]>();
+const readApplications = vi.fn();
 const source: ContactsSource = {
   scope: (workspaceSlug) => ["grant-work", workspaceSlug],
+  applications: (workspaceSlug, contact) => ({
+    queryKey: ["grant-work", workspaceSlug, "contacts", contact.id, "applications"],
+    read: readApplications,
+  }),
   read,
-  readContact: vi.fn(),
+  readContact,
   save,
 };
 
 beforeEach(() => {
   read.mockReset();
   save.mockReset();
+  readContact.mockReset();
+  readApplications.mockReset().mockResolvedValue({ entries: [], nextCursor: null });
 });
 
 afterEach(() => vi.useRealTimers());
@@ -456,4 +469,187 @@ it("resumes an edited contact from its row and blocks dismissal while it saves",
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sam Taylor");
+});
+
+/** The contact page as the route renders it: the contact is read, and saving refreshes that read. */
+const ContactRoute = () => {
+  const { data } = useQuery(contactOptions("alder", "k7m2p9x4n6rt", useContactsSource()));
+  return data?.status === "ok" ? (
+    <ConnectedPage
+      workspaceSlug="alder"
+      contact={data.contact}
+      renderApplicationLink={renderApplicationLink}
+    />
+  ) : null;
+};
+
+/** The contact as the page reads it; later reads see `current`. */
+const showContactPage = (contact = sam()) => {
+  const current = { ...contact };
+  readContact.mockImplementation(async () => ({ status: "ok", contact: current }));
+  read.mockImplementation(async () => ({
+    status: "ok",
+    workspaceName: "Alder",
+    contacts: [current],
+  }));
+  show(<ContactRoute />);
+  return (changes: Partial<typeof contact>) => Object.assign(current, changes);
+};
+
+const openActions = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+};
+
+it("edits a contact on its page, updates the page in place and returns focus to the actions", async () => {
+  const change = showContactPage();
+  const user = userEvent.setup();
+  await openActions(user, "Sam Morgan");
+  await user.click(await screen.findByRole("menuitem", { name: "Edit contact details" }));
+  await user.clear(screen.getByRole("textbox", { name: "Name" }));
+  await user.type(screen.getByRole("textbox", { name: "Name" }), "Sam Taylor");
+  save.mockImplementation(async () => {
+    change({ name: "Sam Taylor", revision: 1 });
+    return { status: "ok", contact: { ...sam(), organizationId: "alder", name: "Sam Taylor" } };
+  });
+  await user.click(screen.getByRole("button", { name: "Save contact" }));
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Sam Taylor" })).toBeVisible();
+  expect(save.mock.lastCall?.[0]).toMatchObject({
+    contactId: "sam",
+    action: "update",
+    details: { name: "Sam Taylor" },
+  });
+  expect(await screen.findByText("Saved")).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Actions for Sam Taylor" })).toHaveFocus(),
+  );
+});
+
+it("returns focus to the actions when the editor closes and resumes the saved draft", async () => {
+  showContactPage();
+  const user = userEvent.setup();
+  await openActions(user, "Sam Morgan");
+  await user.click(await screen.findByRole("menuitem", { name: "Edit contact details" }));
+  await user.type(screen.getByRole("textbox", { name: "Name" }), " Jr");
+  await user.keyboard("{Escape}");
+
+  const actions = await screen.findByRole("button", { name: "Actions for Sam Morgan" });
+  expect(actions).toHaveAttribute("data-draft", "true");
+  expect(actions).toHaveAccessibleDescription("Resume editing");
+  await waitFor(() => expect(actions).toHaveFocus());
+  await user.click(actions);
+  await user.click(await screen.findByRole("menuitem", { name: "Resume editing" }));
+
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sam Morgan Jr");
+});
+
+it("archives and restores a contact from its page with the last-read revision, staying on the page", async () => {
+  const change = showContactPage();
+  const user = userEvent.setup();
+  save.mockImplementation(async () => {
+    change({ archived: true, revision: 1 });
+    return { status: "ok", contact: { ...sam(true), organizationId: "alder", revision: 1 } };
+  });
+  await openActions(user, "Sam Morgan");
+  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+  expect(await screen.findByText("Archived")).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "Sam Morgan" })).toBeVisible();
+  expect(await screen.findByText("Saved")).toBeVisible();
+  expect(save.mock.lastCall?.[0]).toEqual({
+    workspaceSlug: "alder",
+    contactId: "sam",
+    action: "archive",
+    expectedContactRevision: 0,
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Actions for Sam Morgan" })).toHaveFocus(),
+  );
+
+  save.mockImplementation(async () => {
+    change({ archived: false, revision: 2 });
+    return { status: "ok", contact: { ...sam(), organizationId: "alder", revision: 2 } };
+  });
+  await user.click(screen.getByRole("button", { name: "Actions for Sam Morgan" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Restore" }));
+
+  await waitFor(() => expect(screen.queryByText("Archived")).not.toBeInTheDocument());
+  expect(save.mock.lastCall?.[0]).toMatchObject({ action: "restore", expectedContactRevision: 1 });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Actions for Sam Morgan" })).toHaveFocus(),
+  );
+});
+
+it("links the review work that blocks archiving from the contact's page", async () => {
+  showContactPage();
+  save.mockResolvedValueOnce({
+    status: "invalid",
+    error: "outstanding_requests",
+    outstanding: [{ publicId: "workshop", title: "Workshop Saturdays" }],
+  });
+  const user = userEvent.setup();
+  await openActions(user, "Sam Morgan");
+  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+  expect(
+    await screen.findByText(
+      "Resolve these outstanding review requests before archiving this contact:",
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "Workshop Saturdays" })).toHaveAttribute(
+    "href",
+    "/applications/workshop?tab=reviews",
+  );
+  expect(screen.queryByText("Archived")).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Actions for Sam Morgan" })).toHaveFocus(),
+  );
+});
+
+it("shows the conflict alert and refreshes the contact when another change got there first", async () => {
+  const change = showContactPage();
+  save.mockImplementation(async () => {
+    change({ name: "Sam Taylor", revision: 1 });
+    return { status: "conflict" };
+  });
+  const user = userEvent.setup();
+  await openActions(user, "Sam Morgan");
+  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("This contact changed.");
+  expect(await screen.findByRole("heading", { level: 1, name: "Sam Taylor" })).toBeVisible();
+  expect(screen.queryByText("Archived")).not.toBeInTheDocument();
+});
+
+it("shows the error alert when archiving from the page fails", async () => {
+  showContactPage();
+  save.mockResolvedValueOnce({ status: "unavailable" });
+  const user = userEvent.setup();
+  await openActions(user, "Sam Morgan");
+  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save.");
+});
+
+it("refreshes the applications list when the contact is saved", async () => {
+  showContactPage();
+  readApplications.mockResolvedValue({
+    entries: [
+      {
+        publicId: "k7m2p9x4n6rt",
+        title: "Community programme",
+        roundTitle: "Community grants 2025",
+        relationships: ["applicant_contact"],
+      },
+    ],
+    nextCursor: null,
+  });
+  save.mockResolvedValueOnce({ status: "ok", contact: { ...sam(true), organizationId: "alder" } });
+  const user = userEvent.setup();
+  expect(await screen.findByRole("link", { name: /Community programme/ })).toBeVisible();
+  const reads = readApplications.mock.calls.length;
+  await openActions(user, "Sam Morgan");
+  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+  await waitFor(() => expect(readApplications.mock.calls.length).toBeGreaterThan(reads));
 });
