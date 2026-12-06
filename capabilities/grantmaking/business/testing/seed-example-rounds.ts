@@ -1,12 +1,15 @@
 import { and, eq } from "drizzle-orm";
 
 import { appUsers } from "@merit/auth/schema";
-import { ensureInactiveUser } from "@merit/auth/server";
 import type { Database, Transaction } from "@merit/db";
 import { memberships, organizations } from "@merit/organizations/schema";
 import { fundingRounds } from "@merit/rounds/schema";
 
-import { fundingExampleAuthor, fundingExampleIds, seedFundingExample } from "../src/server/demo";
+import {
+  ensureFundingExampleAuthors,
+  fundingExampleIds,
+  seedFundingExample,
+} from "../src/server/demo";
 
 export const seedExampleRounds = async (
   db: Database,
@@ -16,7 +19,7 @@ export const seedExampleRounds = async (
   await db.transaction(async (tx) => {
     await seedWorkspaceAccess(tx, clerkUserId);
 
-    const authorUserId = await ensureInactiveUser(tx, fundingExampleAuthor);
+    const authors = await ensureFundingExampleAuthors(tx);
     for (const organizationId of ["alder", "birch"]) {
       const { roundId } = await fundingExampleIds(organizationId);
       await tx
@@ -38,7 +41,7 @@ export const seedExampleRounds = async (
         tx,
         organizationId,
         organizationId === "alder" ? "dana" : "birch-manager",
-        authorUserId,
+        authors,
         seededAt,
       );
       if (organizationId === "birch") {

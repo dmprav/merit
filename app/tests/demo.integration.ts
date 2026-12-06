@@ -3,7 +3,7 @@ import { assert, expect, vi } from "vite-plus/test";
 
 import { createFundingApplication } from "@merit/applications/server";
 import { appUsers, guestSessions } from "@merit/auth/schema";
-import { createGuestSession, ensureInactiveUser, expireGuestSession } from "@merit/auth/server";
+import { createGuestSession, expireGuestSession } from "@merit/auth/server";
 import { listWorkspaceContacts } from "@merit/contacts/server";
 import { withDatabase, type Database, type DatabaseRunner } from "@merit/db";
 import { recordCommitteeDecision } from "@merit/decisions/server";
@@ -12,10 +12,14 @@ import {
   getFundingRoundPage,
   getFundingApplicationPage,
   listFundingRounds,
+  listWorkspaceActivity,
+  roundBudgetHistory,
 } from "@merit/grantmaking/server";
 import {
   exampleSeedVersion,
+  ensureFundingExampleAuthors,
   fundingExampleAuthor,
+  fundingExampleIntakeAuthor,
   fundingExampleIds,
   seedFundingExample,
 } from "@merit/grantmaking/server/demo";
@@ -39,7 +43,7 @@ import { createAccountDemoServices } from "../src/server/demo/demo-workspace.ser
 import { createDemoServices } from "../src/server/demo/demo.server";
 
 const seed: Parameters<typeof startDemoWorkspace>[4] = async (db, workspace, userId) =>
-  seedFundingExample(db, workspace.id, userId, await ensureInactiveUser(db, fundingExampleAuthor));
+  seedFundingExample(db, workspace.id, userId, await ensureFundingExampleAuthors(db));
 
 const start = (
   db: Database,
@@ -138,7 +142,7 @@ test("creates independent complete examples and resumes concurrent starts", asyn
   );
 
   expect(detail?.intake.history).toHaveLength(1);
-  expect(detail?.intake.history[0]?.actor).toBe("Dana Reed");
+  expect(detail?.intake.history[0]?.actor).toBe("Tomás Byrne");
   expect(detail?.application.reviews.requests).toHaveLength(2);
   // Prepared reviews remain readable before the visitor opts into live work.
   for (const applicationId of Object.values(ids.applications)) {
@@ -367,6 +371,70 @@ test("a signed-out visitor works under their own fictional name, not a prepared 
 
   expect(people.get(guest.userId)).toBe("Demo visitor");
   expect(people.get(fundingExampleAuthor.id)).toBe("Dana Reed");
+  expect(people.get(fundingExampleIntakeAuthor.id)).toBe("Tomás Byrne");
+});
+
+test("prepares a round history: a budget cut, a criteria revision and two authors", async ({
+  db,
+}) => {
+  await users(db);
+  const started = await start(db, "alice");
+  assert(started.status === "ready");
+  const actor = { userId: "alice" };
+  const workspaceSlug = started.workspace.slug;
+  const ids = await fundingExampleIds(started.workspace.id);
+
+  const budget = await roundBudgetHistory(db, actor, { workspaceSlug, roundId: ids.roundId });
+  assert(budget.status === "ok");
+  expect(budget.entries).toHaveLength(1);
+  expect(budget.entries[0]).toMatchObject({
+    actor: "Dana Reed",
+    before: { minorUnits: "7000000", currency: "EUR" },
+    after: { minorUnits: "6000000", currency: "EUR" },
+    reason: "The trustees moved €10,000 to the winter hardship fund.",
+  });
+  const submitted = await Promise.all(
+    Object.values(ids.applications).map(async (publicId) => {
+      const page = await getFundingApplicationPage(db, actor, { workspaceSlug, publicId });
+      return page!.application.submission!.submittedOn!;
+    }),
+  );
+  expect(Date.parse(budget.entries[0]!.recordedAt)).toBeLessThan(
+    Math.min(...submitted.map((date) => Date.parse(date))),
+  );
+
+  const round = await getFundingRoundPage(db, actor, {
+    workspaceSlug,
+    publicId: ids.roundId,
+    kind: "round",
+  });
+  expect(round?.round.budget && encodeMoney(round.round.budget)).toEqual({
+    minorUnits: "6000000",
+    currency: "EUR",
+  });
+
+  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+  assert(activity.status === "ok");
+  expect(
+    activity.entries
+      .filter((entry) => entry.subject.type === "round")
+      .map((entry) => [entry.action, entry.actor]),
+  ).toEqual([
+    ["round.criteria_changed", "Dana Reed"],
+    ["round.budget_changed", "Dana Reed"],
+  ]);
+
+  // Only Sam Morgan's Neighbour Table assessment rests on the earlier criteria.
+  const flagged: string[][] = [];
+  for (const publicId of Object.values(ids.applications)) {
+    const page = await getFundingApplicationPage(db, actor, { workspaceSlug, publicId });
+    for (const assessment of page!.application.assessments) {
+      if (assessment.criteriaChanged) {
+        flagged.push([page!.application.title, assessment.reviewer, assessment.status]);
+      }
+    }
+  }
+  expect(flagged).toEqual([["Neighbour Table", "Sam Morgan", "outdated"]]);
 });
 
 // Calendar dates and timestamps anywhere in a read model, except the ones that look ahead.

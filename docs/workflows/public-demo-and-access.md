@@ -88,7 +88,12 @@ and draft recovery. Visitors can prepare rounds, add and revise applications, ma
 contacts, attach sample PDFs, withdraw or reinstate an application, record assessments
 received elsewhere, edit recommendations,
 and record or amend a committee decision. Neighbour Table starts with €24,000 committed
-by the committee chair under delegated authority. Prepared dates move with each copy:
+by the committee chair under delegated authority. The round arrives with a history to read
+before any change: Dana Reed cut its budget from €70,000 to €60,000 with a reason, then
+revised the Community connection criterion, so Sam Morgan's Neighbour Table assessment is
+the one review that rests on the earlier criteria. Dana Reed and a second fictional
+program manager, Tomás Byrne, share the prepared work. Tomás entered the applications and
+Workshop Saturdays' revision; Dana made the recommendations, decision and round changes. Prepared dates move with each copy:
 the prepared work happened in the days before it was created, and the committee meets
 on the day the copy expires. The round title and project periods name the year the funded
 work starts, after that meeting.

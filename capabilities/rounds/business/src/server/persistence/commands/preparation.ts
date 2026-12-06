@@ -105,6 +105,42 @@ export const insertPreparedRound = async (
   return row;
 };
 
+/**
+ * A dated budget or criteria change to a prepared demo round. The round row already holds the
+ * final state; this writes the history that led to it and the revision it reached.
+ */
+export const recordPreparedRoundChange = async (
+  tx: Transaction,
+  values: {
+    organizationId: string;
+    roundId: string;
+    revision: number;
+    actorUserId: string;
+    action: "budget" | "criteria";
+    reason?: string;
+    before: FundingRoundData;
+    after: FundingRoundData;
+    recordedAt: Date;
+  },
+) => {
+  await recordRoundChange(tx, {
+    organizationId: values.organizationId,
+    publicId: values.roundId,
+    revision: values.revision,
+    actorUserId: values.actorUserId,
+    provenance: null,
+    action: values.action,
+    reason: values.reason,
+    before: values.before,
+    after: values.after,
+    recordedAt: values.recordedAt,
+  });
+  await tx
+    .update(fundingRounds)
+    .set({ revision: values.revision })
+    .where(eq(fundingRounds.id, values.roundId));
+};
+
 const writePreparedRound = async (
   tx: Transaction,
   publicId: string,
@@ -133,17 +169,19 @@ const recordRoundChange = async (
     publicId: string;
     revision: number;
     actorUserId: string;
-    provenance: ReturnType<typeof actorProvenance>;
+    provenance: ReturnType<typeof actorProvenance> | null;
     action: keyof typeof roundAuditActions;
     reason?: string | null;
     before?: FundingRoundData;
     after?: FundingRoundData;
+    recordedAt?: Date;
   },
 ) => {
   await recordRoundAuditEvent(tx, {
     organizationId: values.organizationId,
     actor: { userId: values.actorUserId, provenance: values.provenance },
     action: roundAuditActions[values.action],
+    recordedAt: values.recordedAt,
     target: {
       type: "round",
       id: values.publicId,

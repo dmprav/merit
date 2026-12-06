@@ -38,7 +38,7 @@ const preparation: PreparationState = {
       action: "budget",
       before: encodeMoney(fromMinorUnits(7000000n)),
       after: encodeMoney(example.budget!),
-      reason: "Additional funding approved for accessible venues.",
+      reason: "The trustees moved €10,000 to the winter hardship fund.",
       actor: "Dana Reed",
       provenance: { interface: "mcp", clientId: "example-client" },
       recordedAt: "2026-11-01T10:00:00Z",
@@ -276,7 +276,7 @@ export const BudgetHistory: Story = {
 
     await waitFor(() => expect(dialog.getByText("via MCP client example-client")).toBeVisible());
     await expect(
-      dialog.getByText("Additional funding approved for accessible venues."),
+      dialog.getByText("The trustees moved €10,000 to the winter hardship fund."),
     ).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Load older entries" }));
     await expect(await dialog.findByText("Recorded by Leah Martin")).toBeVisible();

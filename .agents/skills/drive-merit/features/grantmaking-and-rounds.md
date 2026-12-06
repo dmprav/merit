@@ -20,6 +20,11 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
   lands on `/app/demo-<id>/rounds`.
 - **Open a round:** click a round link in the `Funding rounds` table (e.g.
   `Local Connections <year>`; seeded copies name the funded year) to reach `/app/$workspaceSlug/rounds/$roundRef`.
+- **Seeded round history (demo copy):** the round's **Budget history** (open **Edit budget**)
+  holds one change, €70,000 to €60,000 by Dana Reed with the reason about the winter hardship
+  fund; **Activity** lists **Round budget changed** and **Round criteria changed**. Sam Morgan's
+  Neighbour Table review shows **Criteria changed since this assessment**; Workshop Saturdays'
+  application history is credited to Tomás Byrne.
 - **Workspace activity:** open main navigation and click **Activity**
   (`/app/$workspaceSlug/activity`).
 
