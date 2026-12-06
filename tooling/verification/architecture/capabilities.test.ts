@@ -121,6 +121,40 @@ test("reports a runtime Dexie import reached from a capability example despite a
   ).toEqual([expect.stringContaining([example, helper, "dexie"].join(" -> "))]);
 });
 
+test.each(["?worker", "?sharedworker&url", "?variant=example#part", "#part"])(
+  "reports Dexie reached through a runtime module with the %s suffix",
+  (suffix) => {
+    const helper = "capabilities/grantmaking/web/src/helper.ts";
+    expect(
+      check(
+        {
+          [example]: `import helper from "../helper.ts${suffix}"; export default helper;`,
+          [helper]: 'import "dexie"; export default 1;',
+        },
+        checkPublicExampleImports,
+      ),
+    ).toEqual([expect.stringContaining([example, helper, "dexie"].join(" -> "))]);
+  },
+);
+
+test("reports a forbidden package root imported with a query", () => {
+  expect(check({ [guide]: 'import "dexie?variant=example";' }, checkPublicExampleImports)).toEqual([
+    expect.stringContaining([guide, "dexie?variant=example"].join(" -> ")),
+  ]);
+});
+
+test.each(["?raw", "?variant=example&url"])("treats a %s import as an asset", (suffix) => {
+  expect(
+    check(
+      {
+        [example]: `import asset from "../helper.ts${suffix}"; export default asset;`,
+        "capabilities/grantmaking/web/src/helper.ts": 'import "dexie";',
+      },
+      checkPublicExampleImports,
+    ),
+  ).toEqual([]);
+});
+
 test("allows the in-memory editor, type-only edges, and unreachable product drafts", () => {
   expect(
     check(

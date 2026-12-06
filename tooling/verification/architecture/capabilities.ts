@@ -177,13 +177,22 @@ export const checkPublicExampleImports = (root: string) => {
     }
     visited.add(file);
     const path = [...chain, relative(workspace, file)];
-    for (const specifier of sourceImports(file, "runtime")) {
+    for (const request of sourceImports(file, "runtime")) {
+      const specifier = request.replace(/[?#].*$/, "");
+      const query = request.slice(specifier.length).replace(/#.*$/, "");
+      // Vite bundles worker entry points even when the import returns a URL.
+      if (
+        /[?&](?:raw|url)(?:&|$)/.test(query) &&
+        !/[?&](?:worker|sharedworker)(?:&|$)/.test(query)
+      ) {
+        continue;
+      }
       if (
         specifier === "@merit/drafts" ||
         specifier === "dexie" ||
         specifier.startsWith("dexie/")
       ) {
-        return [...path, specifier];
+        return [...path, request];
       }
       if (!specifier.startsWith(".") && !specifier.startsWith("@merit/")) {
         continue;
