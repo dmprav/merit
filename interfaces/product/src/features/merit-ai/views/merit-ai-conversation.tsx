@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { Conversation as ChatSnapshot } from "@merit/assistant/conversation";
 import { assistantMessageSchema } from "@merit/assistant/wire";
+import { useFormat } from "@merit/i18n/format";
 import { Button } from "@merit/ui/button";
 import { Conversation, ConversationMessage } from "@merit/ui/conversation";
 import { Inline, Stack } from "@merit/ui/layout";
@@ -77,6 +78,7 @@ export const MeritAiComposer = ({
 
 const ErrorNotice = ({ error, busy, recover }: Pick<MeritAiChat, "error" | "busy" | "recover">) => {
   const { t } = useTranslation("meritAi");
+  const { timestamp } = useFormat();
   if (!error) {
     return null;
   }
@@ -111,7 +113,7 @@ const ErrorNotice = ({ error, busy, recover }: Pick<MeritAiChat, "error" | "busy
         </Button>
       }
     >
-      {message} {error.retryAt && t("retryAt", { time: new Date(error.retryAt).toLocaleString() })}
+      {message} {error.retryAt && t("retryAt", { time: timestamp(error.retryAt) })}
     </Notice>
   );
 };
@@ -166,6 +168,7 @@ const ConversationWork = ({
   change,
 }: Pick<MeritAiChat, "snapshot" | "busy" | "change">) => {
   const { t } = useTranslation("meritAi");
+  const { timestamp } = useFormat();
   const working = snapshot?.status === "running";
   const awaitingApproval = snapshot?.status === "awaiting_approval";
   const failed = snapshot?.status === "failed";
@@ -205,7 +208,7 @@ const ConversationWork = ({
       {failed && (
         <Notice appearance="inline" tone="danger" role="alert">
           {snapshot.error || t("failed")}{" "}
-          {snapshot.retryAt && t("retryAt", { time: new Date(snapshot.retryAt).toLocaleString() })}
+          {snapshot.retryAt && t("retryAt", { time: timestamp(snapshot.retryAt) })}
         </Notice>
       )}
     </>

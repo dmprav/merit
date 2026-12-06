@@ -258,6 +258,11 @@ compose the roles through browser-safe contracts. Tests and stories may compose
 them for verification. The rules cover resolved files, so a view cannot bypass a
 data directory's ownership by importing its barrel or a type from it.
 
+Production feature views use [`Timestamp` and `CalendarDate`](../../foundation/ui/src/patterns/timestamp/timestamp.tsx)
+for standalone times and dates, and [`useFormat`](../../foundation/i18n/src/format.ts)
+for values in translated sentences. The architecture lint checks direct `Date`
+locale formatting calls in `views/`.
+
 Feature privacy within one interface package, the meaning of an operation's
 interface, and abstraction level inside functions remain review decisions. Use the
 [coding conventions](coding-conventions.md#keep-functions-at-a-coherent-level-of-abstraction)

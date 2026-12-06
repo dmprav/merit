@@ -136,6 +136,11 @@ export default defineConfig({
     overrides: [
       ...imports.overrides,
       {
+        files: ["**/capabilities/*/web/src/views/**", "**/interfaces/*/src/**/views/**"],
+        excludeFiles: [...testFiles, "**/interfaces/emails/src/**", "**/*.server.ts"],
+        rules: { "merit-architecture/feature-view-date-formatting": "error" },
+      },
+      {
         files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
         excludeFiles: ["**/foundation/crypto/src/**"],
         rules: { "merit-architecture/subtle-digest": "error" },

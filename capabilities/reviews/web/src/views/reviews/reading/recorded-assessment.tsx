@@ -1,7 +1,6 @@
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useLocaleSettings } from "@merit/i18n";
 import { decodeMoney } from "@merit/money";
 import {
   type ReviewBasis,
@@ -16,7 +15,7 @@ import { Icon } from "@merit/ui/icon";
 import { Reading } from "@merit/ui/layout";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
-import { CalendarDate } from "@merit/ui/timestamp";
+import { CalendarDate, Timestamp } from "@merit/ui/timestamp";
 
 import type { ReviewApplication, ReviewRound } from "../../../contracts/reviews";
 import styles from "../review-work.module.css";
@@ -116,7 +115,6 @@ const AssessmentDetails = ({
   onInspectCriteria?: () => void;
 }) => {
   const { t } = useTranslation("reviews");
-  const { formatLocale } = useLocaleSettings();
   const { content } = version;
 
   return (
@@ -131,17 +129,7 @@ const AssessmentDetails = ({
         {version.recorder && (
           <>
             <DescriptionListItem label={t("recordedAtLabel")}>
-              <time dateTime={version.recorder.recordedAt}>
-                {new Date(version.recorder.recordedAt).toLocaleString(formatLocale, {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  timeZone: "UTC",
-                })}{" "}
-                UTC
-              </time>
+              <Timestamp value={version.recorder.recordedAt} />
             </DescriptionListItem>
             <DescriptionListItem label={t("recordedThrough")}>
               <ActionProvenance value={version.recorder.provenance} detail />

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
-import { useLocaleSettings } from "@merit/i18n";
 import { decodeMoney } from "@merit/money";
 import type { ReviewerPage } from "@merit/reviews/api";
 import { Attribution } from "@merit/ui/attribution";
@@ -16,7 +15,7 @@ import { Notice } from "@merit/ui/notice";
 import { WorkPane } from "@merit/ui/reference-workspace";
 import { Text } from "@merit/ui/text";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
-import { CalendarDate } from "@merit/ui/timestamp";
+import { CalendarDate, Timestamp } from "@merit/ui/timestamp";
 import { useEventToast } from "@merit/ui/toast";
 import { Toggletip } from "@merit/ui/toggletip";
 import { Tooltip } from "@merit/ui/tooltip";
@@ -189,19 +188,8 @@ const JudgmentSummary = ({
   );
 };
 
-const useRecordedAt = () => {
-  const { formatLocale } = useLocaleSettings();
-  return (value: string) =>
-    new Date(value).toLocaleString(formatLocale, {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
-};
-
 const SubmittedAssessment = ({ work }: { work: ReviewerWork }) => {
   const { t } = useTranslation("reviewer");
-  const recordedAt = useRecordedAt();
   const latest = work.page.assessment?.versions.at(-1);
   if (!latest) {
     return null;
@@ -211,9 +199,16 @@ const SubmittedAssessment = ({ work }: { work: ReviewerWork }) => {
     <>
       <JudgmentSummary content={latest.content} />
       <Text as="p" variant="supporting">
-        {latest.recorder
-          ? t("submittedOn", { name, date: recordedAt(latest.recorder.recordedAt) })
-          : t("submittedBy", { name })}
+        {latest.recorder ? (
+          <Trans
+            t={t}
+            i18nKey="submittedOn"
+            values={{ name }}
+            components={{ date: <Timestamp value={latest.recorder.recordedAt} /> }}
+          />
+        ) : (
+          t("submittedBy", { name })
+        )}
       </Text>
     </>
   );

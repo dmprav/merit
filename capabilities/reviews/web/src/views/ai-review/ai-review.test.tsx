@@ -249,6 +249,23 @@ describe("AI review section", () => {
     },
   );
 
+  it("shows when another AI review can run in the viewer's time zone", async () => {
+    const resolved = new Intl.DateTimeFormat().resolvedOptions();
+    using zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+    zone.mockReturnValue({ ...resolved, timeZone: "America/New_York" });
+    const run = vi.fn<AiReviewData["run"]>().mockImplementation(async (runId) => ({
+      status: "ok",
+      run: { runId, state: "failed", retryAt: "2027-01-19T02:30:00Z" },
+    }));
+    show(aiReviewDataFixture({ run }));
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Run AI review" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Merit AI has reached its spending limit. Try again at 18 Jan 2027, 21:30.",
+    );
+  });
+
   it("states that nothing was saved after a failure and tries again", async () => {
     const user = userEvent.setup();
     const run = vi
@@ -458,10 +475,14 @@ describe("AI review in full", () => {
   });
 
   it("lists the run details with the recorded-assessment date format and provenance wording", async () => {
-    await open(aiReviewDataFixture({ reviews: [aiReviewFixture()] }));
+    const resolved = new Intl.DateTimeFormat().resolvedOptions();
+    using zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+    zone.mockReturnValue({ ...resolved, timeZone: "America/New_York" });
+    const review = aiReviewFixture();
+    await open(aiReviewDataFixture({ reviews: [review] }));
 
     const details = within(section().getByRole("region", { name: "Run details" }));
-    expect(details.getByText(/^18 January 2027.*09:30 UTC$/)).toBeVisible();
+    expect(details.getByText("18 Jan 2027, 04:30")).toHaveAttribute("datetime", review.recordedAt);
     expect(details.getByText("Interface")).toBeVisible();
     expect(details.getByText("via Merit web")).toBeVisible();
     expect(details.getAllByText("Version 1")).toHaveLength(2);

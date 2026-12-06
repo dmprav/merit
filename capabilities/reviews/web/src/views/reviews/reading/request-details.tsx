@@ -1,9 +1,9 @@
 import { useTranslation } from "react-i18next";
 
-import { useLocaleSettings } from "@merit/i18n";
 import type { ReviewState } from "@merit/reviews/domain";
 import { ActionProvenance } from "@merit/ui/action-provenance";
 import { Text } from "@merit/ui/text";
+import { Timestamp } from "@merit/ui/timestamp";
 
 import styles from "../review-work.module.css";
 
@@ -16,21 +16,10 @@ const RequestEvent = ({
   label: string;
   actor: NonNullable<Request["recorder"]>;
 }) => {
-  const { formatLocale } = useLocaleSettings();
   return (
     <p className={styles.requestEvent}>
       <span>{label}</span>
-      <time dateTime={actor.recordedAt} title={actor.recordedAt}>
-        {new Date(actor.recordedAt).toLocaleString(formatLocale, {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          timeZone: "UTC",
-        })}{" "}
-        UTC
-      </time>
+      <Timestamp value={actor.recordedAt} />
       <ActionProvenance value={actor.provenance} />
     </p>
   );
