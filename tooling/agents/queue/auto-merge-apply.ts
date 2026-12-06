@@ -5,13 +5,13 @@ import { autoMergeBlocker } from "./auto-merge.ts";
 import { normalizeRestChecks } from "./check-status.ts";
 import { latestDispatchMs, onlyPullRequests } from "./dispatch-state.ts";
 import { GITAR_APP_ID, GITAR_CHECK } from "./review-findings.ts";
+import { latestOwnerTextMs } from "./stale.ts";
 
 const CHECK_APPS = new Map([
   ["verify", 15368],
   ["agent-policy", 15368],
   [GITAR_CHECK, GITAR_APP_ID],
 ]);
-import { latestOwnerTextMs } from "./stale.ts";
 
 /**
  * Why `pull` may not auto-merge, or null. A pull request with auto-merge on counts a failed read as
@@ -79,19 +79,25 @@ const turnOffUnreadable = (
 };
 
 /**
- * Settles auto-merge for one pull request, writing only with `apply`: the note for a change it
- * made, and whether `blockedBy` alone kept a qualifying pull request from it. While `blockedBy` is
- * set, auto-merge goes off before anything else is read, so no failed read can leave it on. A pull
- * request that cannot be read at all gets auto-merge turned off too, blind, with a note for each failure.
+ * Reports the disposition of one pull request and whether the desk alone held it back.
+ * The unscoped run also cancels native auto-merge on ineligible or unreadable pull requests.
  */
 const settleAutoMerge = (
   client: GitHubRestClient,
-  { number, apply, blockedBy }: { number: number; apply: boolean; blockedBy: string | null },
+  {
+    number,
+    apply,
+    blockedBy,
+    scoped,
+  }: { number: number; apply: boolean; blockedBy: string | null; scoped: boolean },
 ): { notes: string[]; heldBack: boolean } => {
   let pull: ReturnType<GitHubRestClient["getPull"]>;
   try {
     pull = client.getPull(number);
   } catch (error) {
+    if (scoped) {
+      throw error;
+    }
     return { notes: turnOffUnreadable(client, { number, apply, error }), heldBack: false };
   }
   const blocker = pull.autoMerge && blockedBy !== null ? null : readAutoMergeBlocker(client, pull);
@@ -106,29 +112,43 @@ const settleAutoMerge = (
       heldBack: false,
     };
   }
-  if (reason !== null && pull.autoMerge) {
+  if (scoped) {
+    return { notes: [`auto-merge held #${number}: ${reason}`], heldBack: false };
+  }
+  if (pull.autoMerge) {
     if (apply) {
       client.disableAutoMerge(number);
     }
     return { notes: [`auto-merge off #${number}: ${reason}`], heldBack: false };
   }
-  return { notes: [], heldBack: reason !== null && blocker === null };
+  return { notes: [], heldBack: blocker === null };
 };
 
 /**
  * Squash-merges open `agent:pr` pull requests that qualify for Tier 1 and cancels native
- * auto-merge on ineligible ones. Reports each action or error and any desk-level blocker that
- * held back qualifying pull requests. In preview, it reports proposed actions without writing.
+ * auto-merge on ineligible ones. A run scoped to one pull request can only squash-merge it.
+ * In preview, it reports proposed actions without writing.
  */
 export const applyAutoMerge = (
   client: GitHubRestClient,
-  { apply, blockedBy }: { apply: boolean; blockedBy: string | null },
+  { apply, blockedBy, prNumber }: { apply: boolean; blockedBy: string | null; prNumber?: number },
 ): string[] => {
+  const candidates = onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr)).filter(
+    ({ number }) => prNumber === undefined || number === prNumber,
+  );
+  if (prNumber !== undefined && candidates.length === 0) {
+    return [`auto-merge held #${prNumber}: requires an open ${AGENT_LABELS.pr} pull request`];
+  }
   const notes: string[] = [];
   let heldBack = 0;
-  for (const { number } of onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr))) {
+  for (const { number } of candidates) {
     try {
-      const settled = settleAutoMerge(client, { number, apply, blockedBy });
+      const settled = settleAutoMerge(client, {
+        number,
+        apply,
+        blockedBy,
+        scoped: prNumber !== undefined,
+      });
       heldBack += settled.heldBack ? 1 : 0;
       notes.push(...settled.notes);
     } catch (error) {

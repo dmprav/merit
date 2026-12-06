@@ -68,6 +68,18 @@ When renaming the workflow job, update the required check and
 `.github/rulesets/main.json` together. Confirm that a failing or pending check
 blocks merging.
 
+### Run a single Tier 1 auto-merge check in GitHub Actions
+
+Run **Merit Tier 1 Auto-Merge** on `main` and enter an open agent pull request
+number. The **Apply** option is off by default. A preview uses a read-only App token
+and reports the merge decision. Apply uses a write token to squash-merge only the
+selected pull request if it passes the usual Agent Desk and eligibility checks.
+
+The `merit-auto-merge` Actions environment accepts deployments from `main`. Its
+`MERIT_MERGE_APP_CLIENT_ID` variable identifies the App and its
+`MERIT_MERGE_APP_PRIVATE_KEY` secret holds the App's PEM. To allow merging, give
+the App a pull-request-only exception in **Restrict main merges**.
+
 ### Pause Tier 1 auto-merge
 
 Remove `agent:auto-merge` from the [Agent Desk](https://github.com/dmprav/merit/issues/367)

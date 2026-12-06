@@ -261,6 +261,7 @@ describe("runQueueCommand", () => {
       apply = true,
       failReviews = false,
       failPull = null,
+      prNumber,
     }: {
       deskLabels: string[];
       mergedSkim: number;
@@ -269,6 +270,7 @@ describe("runQueueCommand", () => {
       failReviews?: boolean;
       /** Makes the pull request read of this number fail. */
       failPull?: number | null;
+      prNumber?: number;
     }) => {
       const { client, writes } = fakeRepository(
         [
@@ -315,8 +317,9 @@ describe("runQueueCommand", () => {
         }
         return listReviews(number);
       };
+      const command = prNumber === undefined ? ["check"] : ["auto-merge", "--pr", String(prNumber)];
       const { notes } = JSON.parse(
-        runQueueCommand(parseQueueArgs(["check", ...(apply ? ["--apply"] : [])]), {
+        runQueueCommand(parseQueueArgs([...command, ...(apply ? ["--apply"] : [])]), {
           client,
           now: () => NOW,
           readFile: () => "",
@@ -364,6 +367,24 @@ describe("runQueueCommand", () => {
           "auto-merge squash 302 sha302",
           "auto-merge off 303",
         ],
+      });
+    });
+
+    test("scopes the apply to the selected pull request and its evaluated head", () => {
+      expect(
+        check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, prNumber: 301 }),
+      ).toEqual({
+        notes: ["auto-merge merged #301 at sha301"],
+        writes: ["auto-merge squash 301 sha301"],
+      });
+    });
+
+    test("reports a selected pull request's blocker without cancelling native auto-merge", () => {
+      expect(
+        check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, prNumber: 303 }),
+      ).toEqual({
+        notes: ["auto-merge held #303: Gitar did not pass on the head commit"],
+        writes: [],
       });
     });
 

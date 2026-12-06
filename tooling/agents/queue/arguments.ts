@@ -9,7 +9,7 @@ type QueueCommandOptions = {
   stale: Record<never, never>;
   desk: { apply: boolean };
   check: { apply: boolean };
-  "auto-merge": { apply: boolean };
+  "auto-merge": { apply: boolean; prNumber?: number };
   "open-pr": {
     title: string;
     head: string;
@@ -35,7 +35,7 @@ const SWEEP_USAGE = "Usage: queue.ts sweep [--apply]";
 const STALE_USAGE = "Usage: queue.ts stale";
 const DESK_USAGE = "Usage: queue.ts desk [--apply]";
 const CHECK_USAGE = "Usage: queue.ts check [--apply]";
-const AUTO_MERGE_USAGE = "Usage: queue.ts auto-merge [--apply]";
+const AUTO_MERGE_USAGE = "Usage: queue.ts auto-merge [--pr <pr-number>] [--apply]";
 const OPEN_PR_USAGE =
   "Usage: queue.ts open-pr --title <title> --head <branch> [--base main] (--body-file <path> | --body <text>) [--dispatched-at <time>]";
 const ESCALATE_USAGE = "Usage: queue.ts escalate <issue-or-pr-number> --reason <text>";
@@ -156,13 +156,25 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
       });
       return { command, apply: values.apply ?? false };
     }
-    case "check":
-    case "auto-merge": {
+    case "check": {
       const { values } = parseCliArgs(rest, {
         options: { apply: { type: "boolean" } },
-        usage: command === "check" ? CHECK_USAGE : AUTO_MERGE_USAGE,
+        usage: CHECK_USAGE,
       });
       return { command, apply: values.apply ?? false };
+    }
+    case "auto-merge": {
+      const { values } = parseCliArgs(rest, {
+        options: { apply: { type: "boolean" }, pr: { type: "string" } },
+        usage: AUTO_MERGE_USAGE,
+      });
+      return {
+        command,
+        apply: values.apply ?? false,
+        ...(values.pr === undefined
+          ? {}
+          : { prNumber: parseWholeNumber(values.pr, "<pr-number>") }),
+      };
     }
     case "open-pr":
       return parseOpenPrArgs(rest);
