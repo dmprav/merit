@@ -50,6 +50,33 @@ test(
   },
 );
 
+for (const [from, to] of [
+  [390, 1024],
+  [1024, 390],
+] as const) {
+  test(
+    `open Demo guide keeps its focused chapter when resizing from ${from} to ${to}`,
+    { tag: "@cross-browser" },
+    async ({ page }) => {
+      await page.setViewportSize({ width: from, height: 844 });
+      await page.goto("/iframe.html?id=features-demo-guidance--open&viewMode=story");
+      await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
+      const guide = page.getByRole("dialog", { name: "Demo guide", exact: true });
+      const chapter = guide.getByRole("link", { name: "What changed", exact: true });
+      await expect(page.locator("[data-entering], [data-exiting]")).toHaveCount(0);
+      await chapter.focus();
+      await expect(chapter).toBeFocused();
+
+      await page.setViewportSize({ width: to, height: 844 });
+
+      await expect(
+        page.getByRole("button", { name: "Open navigation", exact: true, includeHidden: true }),
+      ).toHaveCount(to === 390 ? 1 : 0);
+      await expect(chapter).toBeFocused();
+    },
+  );
+}
+
 for (const story of ["overflow-interactions", "overflow-interactions-right-to-left"]) {
   test(
     `tab strip preserves selection and focus through scrolling and resizing: ${story}`,

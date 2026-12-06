@@ -1,17 +1,20 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useState, type ReactNode } from "react";
+import { cloneElement, useEffect, useState, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { mockViewport } from "@merit/test-support/ui/viewport";
 
 import { ActionMenu } from "../../components/action-menu/action-menu";
 import { Button } from "../../components/button/button";
+import { PopoverDialog } from "../../components/dialog/dialog";
 import { compactQuery, pushQuery } from "../../foundations/viewport";
+import { ApplicationNavigationRow } from "./application-navigation";
 import {
   ApplicationAccount,
   ApplicationContext,
   ApplicationContextOption,
+  ApplicationNavigationButton,
   ApplicationShell,
   useCloseNavigation,
 } from "./application-shell";
@@ -31,6 +34,7 @@ const shell = (
       <>
         <a href="#main">Funding rounds</a>
         <a href="#main">Contacts</a>
+        <ApplicationNavigationButton icon="search" label="Search" onPress={() => {}} />
       </>
     }
     navigationLabel="Main navigation"
@@ -307,6 +311,16 @@ it("keeps demo and local identities static without offering a false sign-out act
 const changeViewport = (changes: { compact?: boolean; wide?: boolean }) =>
   act(() => updateViewport({ [compactQuery]: changes.compact, [pushQuery]: changes.wide }));
 
+const blurBeforeViewportUpdates = (control: HTMLElement, compact: boolean) => {
+  // CSS can hide and blur the focused control before the shell receives the media change.
+  const matchMedia = window.matchMedia;
+  const media = vi
+    .spyOn(window, "matchMedia")
+    .mockImplementationOnce((query) => Object.assign(matchMedia(query), { matches: compact }));
+  control.blur();
+  media.mockRestore();
+};
+
 it("focuses the matching sidebar link when widening removes the open drawer", async () => {
   const user = userEvent.setup();
   render(shell);
@@ -334,25 +348,190 @@ it("focuses main when widening removes the focused drawer close button", async (
   await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
 });
 
-it("focuses main when widening removes a drawer-owned workspace switcher", async () => {
+it("focuses the matching sidebar button when widening removes the open drawer", async () => {
   const user = userEvent.setup();
-  render(shellAt("/a"));
+  render(shell);
   await user.click(screen.getByRole("button", { name: "Open navigation" }));
-  const drawer = screen.getByRole("dialog", { name: "Main navigation" });
-  await user.click(
-    within(drawer).getByRole("button", { name: "Alder Foundation: Switch workspace" }),
-  );
-  const switcher = screen.getByRole("dialog", { name: "Switch workspace" });
-  const workspace = within(switcher).getByRole("link", { name: "Birch Foundation" });
-  await user.tab();
-  expect(workspace).toHaveFocus();
+  screen.getByRole("button", { name: "Search" }).focus();
 
   changeViewport({ compact: false });
 
-  expect(drawer).not.toBeInTheDocument();
-  expect(switcher).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Search" })).toHaveFocus());
+});
+
+it.each([false, true])(
+  "uses the pin row destination before matching a repeated action label (ambiguous: %s)",
+  async (ambiguous) => {
+    const user = userEvent.setup();
+    render(
+      cloneElement(shell, {
+        navigation: (
+          <ul>
+            {["first", "second"].map((round) => (
+              <ApplicationNavigationRow
+                key={round}
+                reorderKey={round}
+                action={<Button aria-label="Unpin Garden Project">Unpin</Button>}
+              >
+                <a href={ambiguous ? "/shared" : `/${round}`}>Garden Project, {round} round</a>
+              </ApplicationNavigationRow>
+            ))}
+          </ul>
+        ),
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Open navigation" }));
+
+    const secondAction = () =>
+      within(screen.getAllByRole("listitem")[1]!).getByRole("button", {
+        name: "Unpin Garden Project",
+      });
+
+    secondAction().focus();
+
+    changeViewport({ compact: false });
+
+    await waitFor(() =>
+      expect(ambiguous ? screen.getByRole("main") : secondAction()).toHaveFocus(),
+    );
+  },
+);
+
+const switcherName = "Alder Foundation: Switch workspace";
+
+it.each([false, true])(
+  "focuses the sidebar trigger when widening removes the drawer switcher (option focused: %s)",
+  async (focusOption) => {
+    const user = userEvent.setup();
+    render(shellAt("/a"));
+    await user.click(screen.getByRole("button", { name: "Open navigation" }));
+    const drawer = screen.getByRole("dialog", { name: "Main navigation" });
+    const trigger = within(drawer).getByRole("button", { name: switcherName });
+    trigger.focus();
+    if (focusOption) {
+      await user.keyboard("{Enter}");
+      await user.tab();
+      expect(screen.getByRole("link", { name: "Birch Foundation" })).toHaveFocus();
+    }
+
+    changeViewport({ compact: false });
+
+    expect(drawer).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Switch workspace" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: switcherName })).toHaveFocus());
+  },
+);
+
+it.each([false, true])(
+  "focuses main when narrowing removes the switcher with the drawer closed (option focused: %s)",
+  async (focusOption) => {
+    changeViewport({ compact: false });
+    const user = userEvent.setup();
+    render(shellAt("/a"));
+    const trigger = screen.getByRole("button", { name: switcherName });
+    trigger.focus();
+    if (focusOption) {
+      await user.keyboard("{Enter}");
+      await user.tab();
+      expect(screen.getByRole("link", { name: "Birch Foundation" })).toHaveFocus();
+    }
+
+    changeViewport({ compact: true });
+
+    expect(screen.queryByRole("dialog", { name: "Switch workspace" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+  },
+);
+
+it("focuses main when narrowing removes the focused account menu item", async () => {
+  changeViewport({ compact: false });
+  const user = userEvent.setup();
+  render(
+    cloneElement(shell, {
+      footer: (
+        <ApplicationAccount
+          name="Dana Reed"
+          loadingLabel="Loading account"
+          menuLabel="Account menu"
+          signOut={{
+            label: "Sign out",
+            pendingLabel: "Signing out",
+            errorMessage: "Sign out failed",
+            run: vi.fn().mockResolvedValue(undefined),
+          }}
+        />
+      ),
+    }),
+  );
+  screen.getByRole("button", { name: "Dana Reed: Account menu" }).focus();
+  await user.keyboard("{Enter}");
+  const signOut = screen.getByRole("menuitem", { name: "Sign out" });
+  expect(signOut).toHaveFocus();
+
+  changeViewport({ compact: true });
+
+  expect(signOut).not.toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
 });
+
+it.each(["Search", "Open navigation"])(
+  "focuses main when resizing removes %s without a visible counterpart",
+  async (name) => {
+    const isCompact = name === "Open navigation";
+    changeViewport({ compact: isCompact });
+    render(shell);
+    screen.getByRole("button", { name }).focus();
+
+    changeViewport({ compact: !isCompact });
+
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+  },
+);
+
+it.each([
+  { compact: false, blurBeforeRemoval: false },
+  { compact: true, blurBeforeRemoval: false },
+  { compact: true, blurBeforeRemoval: true },
+])(
+  "keeps focus on the utility when resizing (from compact: $compact, blur before removal: $blurBeforeRemoval)",
+  async ({ compact, blurBeforeRemoval }) => {
+    changeViewport({ compact });
+    render(shell);
+    const utility = screen.getByRole("button", { name: "Demo guide" });
+    utility.focus();
+
+    if (blurBeforeRemoval) {
+      blurBeforeViewportUpdates(utility, !compact);
+    }
+    changeViewport({ compact: !compact });
+
+    expect(utility).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Demo guide" })).toHaveFocus());
+  },
+);
+
+it.each([false, true])(
+  "restores the focused chapter in a remounted utility dialog (from compact: %s)",
+  async (compact) => {
+    changeViewport({ compact });
+    render(
+      cloneElement(shell, {
+        utility: (
+          <PopoverDialog title="Demo guide" isOpen trigger={<Button>Demo guide</Button>}>
+            <a href="/chapter">What changed</a>
+          </PopoverDialog>
+        ),
+      }),
+    );
+    const chapter = screen.getByRole("link", { name: "What changed" });
+    chapter.focus();
+
+    changeViewport({ compact: !compact });
+
+    expect(chapter).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("link", { name: "What changed" })).toHaveFocus());
+  },
+);
 
 it.each([false, true])(
   "focuses main without opening the drawer when narrowing removes a sidebar link (blur before removal: %s)",
@@ -363,13 +542,7 @@ it.each([false, true])(
     link.focus();
 
     if (blurBeforeRemoval) {
-      // A browser can hide and blur the link before it notifies the shell of the media change.
-      const matchMedia = window.matchMedia;
-      const media = vi
-        .spyOn(window, "matchMedia")
-        .mockImplementationOnce((query) => Object.assign(matchMedia(query), { matches: true }));
-      link.blur();
-      media.mockRestore();
+      blurBeforeViewportUpdates(link, true);
     }
     changeViewport({ compact: true });
 
