@@ -85,11 +85,13 @@ export const RoundPreview = ({
                   )}
                 </td>
                 <td className={styles.amountCell}>
-                  <span>
-                    {application.recommendation
-                      ? formatMoney(application.recommendation.allocation, formatLocale)
-                      : "—"}
-                  </span>
+                  {application.recommendation ? (
+                    <span>{formatMoney(application.recommendation.allocation, formatLocale)}</span>
+                  ) : (
+                    <span role="img" aria-label={t("preview.noRecommendation")}>
+                      <Text variant="missing">—</Text>
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}
