@@ -697,13 +697,15 @@ describe("live conversation", () => {
   it("keeps the demo's prepared-review sentence out of a standard workspace's limit notice", async () => {
     const client = assistantFixture(answeredConversation());
     vi.spyOn(client, "open").mockRejectedValueOnce(
-      new AssistantRequestError("rate_limited", "budget"),
+      new AssistantRequestError("rate_limited", "budget", "2026-12-02T23:30:00Z"),
     );
 
     await show({ client, open: true, workspace: standard });
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Merit AI has reached its shared limit. Try again later.");
+    expect(alert).toHaveTextContent(
+      "Merit AI has reached its shared limit. Live requests can resume from",
+    );
     expect(alert).not.toHaveTextContent("prepared AI reviews");
   });
 

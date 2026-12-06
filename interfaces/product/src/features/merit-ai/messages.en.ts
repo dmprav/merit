@@ -37,7 +37,6 @@ export const en = {
   limit: {
     resumeAt:
       "Merit AI has reached its shared limit. Live requests can resume from {{time}} onward.",
-    later: "Merit AI has reached its shared limit. Try again later.",
     demo: "The prepared AI reviews on each application are still available.",
   },
   reopen: "Reopen chat",

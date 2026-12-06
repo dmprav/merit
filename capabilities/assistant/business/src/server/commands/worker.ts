@@ -82,8 +82,11 @@ const settleDecision = async (
 
 const failModelAttempt = (state: ConversationState, error: unknown) => {
   delete state.modelAttempt;
-  if (error instanceof ProviderSpendLimitError) {
+  if (error instanceof ProviderSpendLimitError && error.retryAt) {
     failTurn(state, error.message, { kind: "limit", retryAt: error.retryAt });
+  } else if (error instanceof ProviderSpendLimitError) {
+    // Without a time the request alone exceeds the cap, so waiting will not help.
+    failTurn(state, error.message);
   } else {
     failTurn(state, "The assistant could not complete this step. Ask again to continue.");
   }

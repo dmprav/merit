@@ -116,12 +116,12 @@ const RunUnavailable = ({
 };
 
 /** The shared Merit AI allowance is used up: when live reviews can resume, and what is still here. */
-const SharedLimit = ({ retryAt, prepared }: { retryAt: string | undefined; prepared: boolean }) => {
+const SharedLimit = ({ retryAt, prepared }: { retryAt: string; prepared: boolean }) => {
   const { t } = useTranslation("aiReview");
   const { timestamp } = useFormat();
   return (
     <>
-      {retryAt ? t("limit.resumeAt", { time: timestamp(retryAt) }) : t("limit.later")}
+      {t("limit.resumeAt", { time: timestamp(retryAt) })}
       {prepared && ` ${t("limit.prepared")}`}
     </>
   );

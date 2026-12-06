@@ -1831,8 +1831,44 @@ it("does not label a later generic failure as the shared limit after a failed ac
   await approve(ctx, fresh.id);
   await ctx.run();
   const final = await ctx.open();
-  expect(final).toMatchObject({ status: "failed", failure: { kind: "step" } });
-  expect(final).not.toHaveProperty("retryAt");
+  expect(final?.failure).toEqual({ kind: "step" });
+});
+
+it("keeps a failed turn's failure when retrying a failed action finds no fresh preview", async () => {
+  const ctx = await fixture();
+  const retryAt = "2026-12-03T08:30:00.000Z";
+  ctx.model.mockResolvedValueOnce(calls("invite", "failed write"));
+  ctx.catalog.execute.mockResolvedValueOnce({
+    ...ok,
+    kind: "failed",
+    result: { status: "invalid" },
+    retry: proposal("invite", { to: "failed write" }),
+  });
+  ctx.model.mockRejectedValueOnce(new ProviderSpendLimitError(retryAt));
+  await ctx.run();
+  const original = (await ctx.open())?.groups[0];
+  assert(original);
+  await approve(ctx, original.id);
+  await ctx.run();
+  const failed = original.actions[0];
+  assert(failed);
+  ctx.catalog.preview.mockResolvedValueOnce({ ...ok, result: { status: "unavailable" } });
+  const retried = await ctx.turns.retry(...address, {
+    previewId: original.id,
+    actionId: failed.id,
+  });
+  expect(retried).toMatchObject({ status: "failed", failure: { kind: "limit", retryAt } });
+  expect(retried?.error).toBeTruthy();
+});
+
+it("records a spend refusal with no time as a step failure with its real message", async () => {
+  const ctx = await fixture();
+  ctx.model.mockRejectedValueOnce(new ProviderSpendLimitError());
+  await ctx.run();
+  const open = await ctx.open();
+  expect(open?.status).toBe("failed");
+  expect(open?.failure).toEqual({ kind: "step" });
+  expect(open?.error).toBe(new ProviderSpendLimitError().message);
 });
 
 it.each([

@@ -8,18 +8,12 @@ import { Notice } from "@merit/ui/notice";
 import type { MeritAiChat } from "../controllers/use-merit-ai-chat";
 
 /** The shared allowance is used up: when live requests can resume, and what a demo still offers. */
-export const SharedLimit = ({
-  retryAt,
-  isDemo,
-}: {
-  retryAt: string | undefined;
-  isDemo: boolean;
-}) => {
+export const SharedLimit = ({ retryAt, isDemo }: { retryAt: string; isDemo: boolean }) => {
   const { t } = useTranslation("meritAi");
   const { timestamp } = useFormat();
   return (
     <>
-      {retryAt ? t("limit.resumeAt", { time: timestamp(retryAt) }) : t("limit.later")}
+      {t("limit.resumeAt", { time: timestamp(retryAt) })}
       {isDemo && ` ${t("limit.demo")}`}
     </>
   );
@@ -49,12 +43,11 @@ export const ErrorNotice = ({
       message = t("unconfigured");
       break;
     case "rate_limited":
-      message =
-        error.reason === "conversation" ? (
-          t("concurrent")
-        ) : (
-          <SharedLimit retryAt={error.retryAt} isDemo={isDemo} />
-        );
+      if (error.reason === "conversation") {
+        message = t("concurrent");
+      } else if (error.retryAt) {
+        message = <SharedLimit retryAt={error.retryAt} isDemo={isDemo} />;
+      }
       break;
     case "conflict":
       message = t("conflict");

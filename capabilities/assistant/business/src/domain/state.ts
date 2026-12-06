@@ -10,7 +10,7 @@ import {
 
 /** Why a turn failed: the shared allowance ran out (and when it frees up), or one step broke. */
 export const failure = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("limit"), retryAt: z.iso.datetime().optional() }),
+  z.object({ kind: z.literal("limit"), retryAt: z.iso.datetime() }),
   z.object({ kind: z.literal("step") }),
 ]);
 

@@ -123,11 +123,6 @@ describe("AI review section", () => {
     ],
     ["provider_unconfigured", "Merit AI isn't set up on this server."],
     ["withdrawn", "Withdrawn applications can't be reviewed."],
-    [
-      "rate_limited",
-      "Merit AI has reached its shared limit. Try again later. The prepared review above is unchanged.",
-    ],
-    ["too_large", "This application is too long to review in one pass. Nothing was sent."],
   ] as const)("explains %s in visible text instead of offering a run", (availability, message) => {
     show(aiReviewDataFixture({ availability, reviews: [aiReviewFixture()] }));
 
@@ -265,6 +260,19 @@ describe("AI review section", () => {
     );
   });
 
+  it("explains a run refused for being too large", async () => {
+    const run = vi
+      .fn<AiReviewData["run"]>()
+      .mockResolvedValue({ status: "not_available", availability: "too_large" });
+    show(aiReviewDataFixture({ run }));
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Run/ }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This application is too long to review in one pass. Nothing was sent.",
+    );
+  });
+
   it.each([
     [[aiReviewFixture()], " The prepared review above is unchanged."],
     [[], ""],
@@ -288,14 +296,6 @@ describe("AI review section", () => {
       );
     },
   );
-
-  it("ends the shared-limit message when no review was prepared", () => {
-    show(aiReviewDataFixture({ availability: "rate_limited", reviews: [] }));
-
-    expect(screen.getByRole("status")).toHaveTextContent(
-      /^Merit AI has reached its shared limit\. Try again later\.$/,
-    );
-  });
 
   it("states that nothing was saved after a failure and tries again", async () => {
     const user = userEvent.setup();

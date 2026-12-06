@@ -28,7 +28,6 @@ export const en = {
   limit: {
     resumeAt:
       "Merit AI has reached its shared limit. Live reviews can resume from {{time}} onward.",
-    later: "Merit AI has reached its shared limit. Try again later.",
     prepared: "The prepared review above is unchanged.",
   },
   failed: "The AI review couldn't be completed. Nothing was saved.",

@@ -143,7 +143,6 @@ const commands = (deps: TurnDependencies, args: Address) => {
       if (turnPending(status) || !action || action.status !== "failed") {
         return conflict();
       }
-      clearFailure(state);
       if (action.delivery) {
         if (!(await catalog.retryDelivery(action.delivery))) {
           return conflict();
@@ -156,6 +155,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
         // A separate delivery retry uses the current turn's disposition.
         delete action.returnToStopped;
         action.status = "delivering";
+        clearFailure(state);
         return change(state, "running");
       }
       if (!action.retry) {
@@ -174,6 +174,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
         replacement.returnToStopped = true;
       }
       state.groups.push({ id: crypto.randomUUID(), actions: [replacement] });
+      clearFailure(state);
       return change(state, "awaiting_approval");
     });
 

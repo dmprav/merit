@@ -9,7 +9,7 @@ import { ApplicationContainedPreview } from "@merit/grantmaking-web/testing";
 import { roundView } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
 import { aiReviewFixture } from "@merit/reviews-web/testing";
-import { reviewRevisionSchema, type AiReviewAvailability } from "@merit/reviews/domain";
+import { reviewRevisionSchema, type AiReviewPageAvailability } from "@merit/reviews/domain";
 
 import { StoryEnvironment } from "../../../../../tests/storybook";
 import { workspaceAiReviewData } from "../../data/reviews/ai-review-data";
@@ -27,10 +27,10 @@ const AiReviewPreview = ({
   /** Whether a saved review already stands beside the run. */
   prepared?: boolean;
   /** What the page says once it has been read again, as the server's would after a change. */
-  reloaded?: AiReviewAvailability;
+  reloaded?: AiReviewPageAvailability;
 }) => {
   const client = useQueryClient();
-  const [availability, setAvailability] = useState<AiReviewAvailability>("available");
+  const [availability, setAvailability] = useState<AiReviewPageAvailability>("available");
   // Without assessments the section sits within the first screen, beside the recommendation.
   const application = roundView({
     ...round,

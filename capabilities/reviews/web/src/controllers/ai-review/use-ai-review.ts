@@ -12,21 +12,17 @@ import type {
 /** Why a run is not offered. A shared-limit refusal carries when it frees, so the two cannot drift. */
 export type AiReviewRefusal =
   | { availability: Exclude<AiReviewAvailability, "available" | "rate_limited"> }
-  | { availability: "rate_limited"; retryAt?: string };
+  | { availability: "rate_limited"; retryAt: string };
 
 type AiReviewFailure =
   | { kind: "failed" | "unconfirmed" | "interrupted" | "accessLost" }
   | { kind: "sharedLimit"; retryAt: string }
   | { kind: "not_available"; refusal: AiReviewRefusal };
 
-const refusalOf = ({
-  availability,
-  retryAt,
-}: {
-  availability: Exclude<AiReviewAvailability, "available">;
-  retryAt?: string;
-}): AiReviewRefusal =>
-  availability === "rate_limited" ? { availability, retryAt } : { availability };
+const refusalOf = (response: AiReviewRefusal): AiReviewRefusal =>
+  response.availability === "rate_limited"
+    ? { availability: response.availability, retryAt: response.retryAt }
+    : { availability: response.availability };
 
 const reloadsPage = (availability: Exclude<AiReviewAvailability, "available">) =>
   availability !== "rate_limited" && availability !== "too_large";
@@ -258,7 +254,7 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
   // The page's own refusal wins; a refused run only explains an otherwise available page.
   const refusal: AiReviewRefusal | null =
     data.availability !== "available"
-      ? refusalOf({ availability: data.availability })
+      ? { availability: data.availability }
       : failure?.kind === "not_available"
         ? failure.refusal
         : null;
