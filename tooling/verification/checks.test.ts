@@ -1372,6 +1372,8 @@ it.each(["ts", "tsx"])("requires the shared fake-timer wait in .test.%s", (exten
   withSource(
     `timer-poll.test.${extension}`,
     `import { beforeEach, describe, expect, it, vi as clock } from "vite-plus/test";
+import { screen as page, waitFor as poll } from "@testing-library/react";
+import { waitForElementToBeRemoved } from "@testing-library/dom";
 import { waitForWithTimers } from "@merit/test-support/ui/timers";
 
 describe("fake clocks in setup", () => {
@@ -1391,6 +1393,39 @@ describe("fake clocks in setup", () => {
     clock.useRealTimers();
     await clock.waitFor(() => expect(clock.isFakeTimers()).toBe(false));
   });
+
+  it("rejects Testing Library polling with fake timers", async () => {
+    await poll(() => expect(page.getByText("Saved")).toBeVisible());
+    await waitForElementToBeRemoved(() => page.queryByText("Saving"));
+    await page.findByText("Saved");
+    await page["findAllByText"]("Saved");
+  });
+
+  it("allows Testing Library polling after restoring real timers", async () => {
+    clock.useRealTimers();
+    await poll(() => expect(page.getByText("Saved")).toBeVisible());
+    await page.findByText("Saved");
+  });
+});
+
+describe("auto-advancing clocks in setup", () => {
+  beforeEach(() => clock.useFakeTimers({ shouldAdvanceTime: true }));
+
+  it("allows Testing Library polling", async () => {
+    await poll(() => expect(page.getByText("Saved")).toBeVisible());
+    await waitForElementToBeRemoved(() => page.queryByText("Saving"));
+    await page.findByText("Saved");
+  });
+
+  it("still rejects Vitest polling", async () => {
+    await clock.waitFor(() => expect(clock.isFakeTimers()).toBe(true));
+  });
+
+  it("rejects Testing Library polling after installing manual timers", async () => {
+    clock.useRealTimers();
+    clock.useFakeTimers({ shouldAdvanceTime: false });
+    expect(await page.findByText("Saved")).toBeVisible();
+  });
 });
 
 it("rejects fake-timer polling in an ad-hoc helper", async () => {
@@ -1407,11 +1442,55 @@ it("allows a real-timer wait before switching to fake timers", async () => {
 `,
     (path) => {
       const result = run(["lint", "--format", "json", path]);
-      const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
-      expect(diagnostics.map(({ code }) => code)).toEqual([
-        "merit(prefer-shared-fake-timer-wait)",
-        "merit(prefer-shared-fake-timer-wait)",
-      ]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+      expect(codes).toEqual(Array(8).fill("merit(prefer-shared-fake-timer-wait)"));
+    },
+  );
+});
+
+it.each([
+  ["beforeEach(clock.useFakeTimers);", "beforeEach", 1],
+  ["beforeAll(clock.useFakeTimers);", "beforeAll", 1],
+  [
+    "beforeAll(() => clock.useFakeTimers()); beforeEach(clock.useRealTimers);",
+    "beforeAll, beforeEach",
+    0,
+  ],
+  ["beforeAll(() => clock.useFakeTimers()); beforeAll(clock.useRealTimers);", "beforeAll", 0],
+])("checks Testing Library polling after %s", (hooks, hookImports, expected) => {
+  withSource(
+    "timer-hook.test.tsx",
+    `import { ${hookImports}, expect, it, vi as clock } from "vite-plus/test";
+import { screen, waitFor } from "@testing-library/react";
+
+${hooks}
+
+it("waits for the saved item", async () => {
+  await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
+});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+      expect(codes).toEqual(Array(expected).fill("merit(prefer-shared-fake-timer-wait)"));
+    },
+  );
+});
+
+it("keeps Vitest polling diagnostics unchanged for a direct timer hook", () => {
+  withSource(
+    "vitest-timer-hook.test.ts",
+    `import { beforeEach, expect, it, vi } from "vite-plus/test";
+
+beforeEach(vi.useFakeTimers);
+
+it("waits with Vitest", async () => {
+  await vi.waitFor(() => expect(vi.isFakeTimers()).toBe(true));
+});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      expect(lintResult.parse(JSON.parse(result.stdout)).diagnostics).toEqual([]);
     },
   );
 });
