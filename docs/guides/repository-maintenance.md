@@ -6,8 +6,8 @@ were enabled and verified through the GitHub API on November 12, 2026.
 
 ## Branch protection
 
-The repository owner is the only person allowed to merge. The maintenance check
-can squash-merge eligible Tier 1 agent pull requests using the maintainer's login.
+The repository owner can merge pull requests. The maintenance check and the
+Merit auto-merge App can squash-merge eligible Tier 1 agent pull requests.
 The maintainer reviews and merges other pull requests. Other contributors work in
 forks and submit pull requests without write access to the upstream repository.
 
@@ -21,12 +21,12 @@ Two rulesets enforce this policy together:
   The bypass list is empty, so administrators follow the same merge rules.
 - [Restrict main merges](../../.github/rulesets/main-merge-access.json) restricts
   updates to `main`, with a pull-request-only exception for the repository
-  administrator role (`RepositoryRole`, ID `5`). It grants no bot exceptions.
+  administrator role (`RepositoryRole`, ID `5`) and the Merit auto-merge App.
 
 Keep the owner as the sole repository administrator. The exception covers a role,
 not a named account; granting another account administrator access would also
 grant merge access. Give integrations separate identities where possible. The
-maintenance dispatcher uses the maintainer's existing login and inherits its
+Claude Code maintenance dispatcher uses the maintainer's existing login and inherits its
 access. Keep the merge restriction separate from **Protect main** so its
 exception cannot bypass the shared protections. GitHub applies
 [both rulesets together](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets).
@@ -60,9 +60,9 @@ gh api --method PUT repos/dmprav/merit/rulesets/27139676 --input .github/ruleset
 ```
 
 Confirm that **Protect main** and **Restrict main merges** are both active in
-GitHub and target `main`. Verify that the owner can merge a PR with resolved
-conversations, while a bot using its own identity cannot merge it. Confirm that
-direct pushes remain blocked for the owner as well. For later changes, update
+GitHub and target `main`. Verify that the owner and the Merit auto-merge App can
+merge a PR with resolved conversations and that GitHub blocks their direct
+pushes. For later changes, update
 the existing ruleset and its JSON together rather than creating a duplicate.
 When renaming the workflow job, update the required check and
 `.github/rulesets/main.json` together. Confirm that a failing or pending check
@@ -79,6 +79,11 @@ The `merit-auto-merge` Actions environment accepts deployments from `main`. Its
 `MERIT_MERGE_APP_CLIENT_ID` variable identifies the App and its
 `MERIT_MERGE_APP_PRIVATE_KEY` secret holds the App's PEM. To allow merging, give
 the App a pull-request-only exception in **Restrict main merges**.
+
+The workflow checks for eligible pull requests every hour at 17 minutes past the
+hour when the repository variable `MERIT_MERGE_SCHEDULE_ENABLED` is set to `true`.
+The App token's write access is used for squash merges. Manual previews and
+scheduled runs report their results in Actions.
 
 ### Pause Tier 1 auto-merge
 

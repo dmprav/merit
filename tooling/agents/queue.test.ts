@@ -262,6 +262,7 @@ describe("runQueueCommand", () => {
       failReviews = false,
       failPull = null,
       prNumber,
+      mergeOnly = false,
     }: {
       deskLabels: string[];
       mergedSkim: number;
@@ -271,6 +272,7 @@ describe("runQueueCommand", () => {
       /** Makes the pull request read of this number fail. */
       failPull?: number | null;
       prNumber?: number;
+      mergeOnly?: boolean;
     }) => {
       const { client, writes } = fakeRepository(
         [
@@ -317,7 +319,13 @@ describe("runQueueCommand", () => {
         }
         return listReviews(number);
       };
-      const command = prNumber === undefined ? ["check"] : ["auto-merge", "--pr", String(prNumber)];
+      const command = prNumber === undefined && !mergeOnly ? ["check"] : ["auto-merge"];
+      if (prNumber !== undefined) {
+        command.push("--pr", String(prNumber));
+      }
+      if (mergeOnly) {
+        command.push("--merge-only");
+      }
       const { notes } = JSON.parse(
         runQueueCommand(parseQueueArgs([...command, ...(apply ? ["--apply"] : [])]), {
           client,
@@ -385,6 +393,15 @@ describe("runQueueCommand", () => {
       ).toEqual({
         notes: ["auto-merge held #303: Gitar did not pass on the head commit"],
         writes: [],
+      });
+    });
+
+    test("the hosted runner only sends squash-merge writes", () => {
+      expect(
+        check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, mergeOnly: true }),
+      ).toEqual({
+        notes: ["auto-merge merged #301 at sha301", "auto-merge merged #302 at sha302"],
+        writes: ["auto-merge squash 301 sha301", "auto-merge squash 302 sha302"],
       });
     });
 

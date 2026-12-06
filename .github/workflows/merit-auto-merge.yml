@@ -1,6 +1,8 @@
 name: Merit Tier 1 Auto-Merge
 
 on:
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       pull_request:
@@ -20,7 +22,7 @@ concurrency:
 
 jobs:
   merge:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.MERIT_MERGE_SCHEDULE_ENABLED == 'true')
     runs-on: ubuntu-24.04
     environment: merit-auto-merge
     timeout-minutes: 30
@@ -41,24 +43,26 @@ jobs:
         with:
           client-id: ${{ vars.MERIT_MERGE_APP_CLIENT_ID }}
           private-key: ${{ secrets.MERIT_MERGE_APP_PRIVATE_KEY }}
-          permission-contents: ${{ inputs.apply && 'write' || 'read' }}
+          permission-contents: ${{ (github.event_name == 'schedule' || inputs.apply) && 'write' || 'read' }}
           permission-pull-requests: read
           permission-issues: read
           permission-checks: read
           permission-statuses: read
 
-      - name: Check the selected pull request
+      - name: Check eligible pull requests
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           MERIT_MERGE_PR: ${{ inputs.pull_request }}
-          MERIT_MERGE_APPLY: ${{ inputs.apply }}
+          MERIT_MERGE_TRIGGER: ${{ github.event_name }}
+          MERIT_MERGE_APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
         run: |
-          args=(auto-merge --pr "$MERIT_MERGE_PR")
+          args=(auto-merge --merge-only)
+          if [[ "$MERIT_MERGE_TRIGGER" == workflow_dispatch ]]; then args+=(--pr "$MERIT_MERGE_PR"); fi
           if [[ "$MERIT_MERGE_APPLY" == true ]]; then args+=(--apply); fi
           report="$RUNNER_TEMP/merit-auto-merge.json"
           vpx tooling/agents/queue.ts "${args[@]}" | tee "$report"
-          if [[ "$MERIT_MERGE_APPLY" == true ]]; then
+          if [[ "$MERIT_MERGE_TRIGGER" == workflow_dispatch && "$MERIT_MERGE_APPLY" == true ]]; then
             jq -e --arg prefix "auto-merge merged #$MERIT_MERGE_PR at " '.notes | any(startswith($prefix))' "$report" >/dev/null
           else
             jq -e 'all(.notes[]; test("^auto-merge #[0-9]+ failed:") | not)' "$report" >/dev/null

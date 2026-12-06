@@ -89,18 +89,28 @@ const settleAutoMerge = (
     apply,
     blockedBy,
     scoped,
-  }: { number: number; apply: boolean; blockedBy: string | null; scoped: boolean },
+    cancelNative,
+  }: {
+    number: number;
+    apply: boolean;
+    blockedBy: string | null;
+    scoped: boolean;
+    cancelNative: boolean;
+  },
 ): { notes: string[]; heldBack: boolean } => {
   let pull: ReturnType<GitHubRestClient["getPull"]>;
   try {
     pull = client.getPull(number);
   } catch (error) {
-    if (scoped) {
+    if (!cancelNative) {
       throw error;
     }
     return { notes: turnOffUnreadable(client, { number, apply, error }), heldBack: false };
   }
-  const blocker = pull.autoMerge && blockedBy !== null ? null : readAutoMergeBlocker(client, pull);
+  const blocker =
+    cancelNative && pull.autoMerge && blockedBy !== null
+      ? null
+      : readAutoMergeBlocker(client, pull);
   const reason = blocker ?? blockedBy;
   if (reason === null) {
     if (apply) {
@@ -115,23 +125,33 @@ const settleAutoMerge = (
   if (scoped) {
     return { notes: [`auto-merge held #${number}: ${reason}`], heldBack: false };
   }
-  if (pull.autoMerge) {
-    if (apply) {
-      client.disableAutoMerge(number);
-    }
-    return { notes: [`auto-merge off #${number}: ${reason}`], heldBack: false };
+  if (!cancelNative || !pull.autoMerge) {
+    return { notes: [], heldBack: blocker === null };
   }
-  return { notes: [], heldBack: blocker === null };
+  if (apply) {
+    client.disableAutoMerge(number);
+  }
+  return { notes: [`auto-merge off #${number}: ${reason}`], heldBack: false };
 };
 
 /**
  * Squash-merges open `agent:pr` pull requests that qualify for Tier 1 and cancels native
- * auto-merge on ineligible ones. A run scoped to one pull request can only squash-merge it.
+ * auto-merge on ineligible ones. The hosted runner and single-PR runs only squash-merge.
  * In preview, it reports proposed actions without writing.
  */
 export const applyAutoMerge = (
   client: GitHubRestClient,
-  { apply, blockedBy, prNumber }: { apply: boolean; blockedBy: string | null; prNumber?: number },
+  {
+    apply,
+    blockedBy,
+    prNumber,
+    mergeOnly = false,
+  }: {
+    apply: boolean;
+    blockedBy: string | null;
+    prNumber?: number;
+    mergeOnly?: boolean;
+  },
 ): string[] => {
   const candidates = onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr)).filter(
     ({ number }) => prNumber === undefined || number === prNumber,
@@ -148,6 +168,7 @@ export const applyAutoMerge = (
         apply,
         blockedBy,
         scoped: prNumber !== undefined,
+        cancelNative: prNumber === undefined && !mergeOnly,
       });
       heldBack += settled.heldBack ? 1 : 0;
       notes.push(...settled.notes);
