@@ -66,6 +66,23 @@ describe("verification record", () => {
     ).toEqual({ exempt: null, errors: [] });
   });
 
+  test("rejects a record with a check left to CI in a gap", () => {
+    const record = completeRecord.replace("None.", "- The browser suite. CI runs it.");
+
+    expect(
+      check([codeChange, { status: "added", path: "verifications/42.md" }], {
+        "verifications/42.md": record,
+      }),
+    ).toEqual({
+      exempt: null,
+      errors: [
+        expect.stringContaining(
+          'verifications/42.md: "## Did not verify" lists a check left to CI ("The browser suite. CI runs it.")',
+        ),
+      ],
+    });
+  });
+
   test("requires the record named after the pull request", () => {
     const result = check([codeChange]);
     expect(result).toEqual({
@@ -176,7 +193,7 @@ describe("verification record", () => {
     expect(isNoneSection("- Retries failed deliveries.")).toBe(false);
   });
 
-  test("warns about gap entries that leave a check to CI", () => {
+  test("detects gap entries that leave a check to CI", () => {
     const record = completeRecord
       .replace(
         "- Live Clerk sign-in: the agent environment has no Clerk credentials.",
@@ -200,14 +217,14 @@ describe("verification record", () => {
         ].join("\n"),
       );
 
-    const warnings = findCiDeferrals("verifications/7.md", record);
-    expect(warnings).toHaveLength(3);
-    expect(warnings[0]).toContain(
+    const diagnostics = findCiDeferrals("verifications/7.md", record);
+    expect(diagnostics).toHaveLength(3);
+    expect(diagnostics[0]).toContain(
       '"## Did not verify" lists a check left to CI ("Firefox, WebKit and mobile Playwright projects: left to PR CI.")',
     );
-    expect(warnings[1]).toContain('("The full application browser matrix');
-    expect(warnings[1]).toMatch(/…"\)/u);
-    expect(warnings[2]).toContain("The `b.test.ts` browser run: left for CI.");
+    expect(diagnostics[1]).toContain('("The full application browser matrix');
+    expect(diagnostics[1]).toMatch(/…"\)/u);
+    expect(diagnostics[2]).toContain("The `b.test.ts` browser run: left for CI.");
     expect(findCiDeferrals("verifications/7.md", completeRecord)).toEqual([]);
   });
 
@@ -229,7 +246,7 @@ describe("verification record", () => {
     "Skipped the browser suites. CI runs these.",
     "Skipped the browser suites. CI runs those.",
     "Skipped locally. CI runs browser suites.",
-  ])("warns about affirmative CI coverage in a gap: %s", (entry) => {
+  ])("detects affirmative CI coverage in a gap: %s", (entry) => {
     const record = completeRecord.replace("None.", `- ${entry}`);
     expect(findCiDeferrals("verifications/7.md", record)).toHaveLength(1);
   });

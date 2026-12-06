@@ -243,7 +243,8 @@ export const checkVerificationRecord = ({
   if (content === undefined) {
     errors.push(`Add ${ownPath} describing how this change was verified. See ${GUIDE}.`);
   } else {
-    errors.push(...checkRecordContent(ownPath, content));
+    const contentErrors = checkRecordContent(ownPath, content);
+    errors.push(...(contentErrors.length > 0 ? contentErrors : findCiDeferrals(ownPath, content)));
   }
 
   return { exempt: null, errors };
@@ -278,7 +279,7 @@ const mentionsCiCoverage = (entry: string): boolean => {
 const MAX_QUOTE_LENGTH = 80;
 
 /**
- * Returns a warning for each gap entry that leaves a check to CI. Such entries crowd out the
+ * Returns a diagnostic for each gap entry that leaves a check to CI. Such entries crowd out the
  * checks nobody runs, which are what reviewers read the sections for.
  */
 export const findCiDeferrals = (path: string, content: string): string[] => {
@@ -343,11 +344,6 @@ const runCli = () => {
   process.stdout.write(`${summary}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Verification record\n\n${summary}\n`);
-  }
-
-  const content = result.exempt === null ? readRecord(recordPath(prNumber)) : undefined;
-  for (const warning of content ? findCiDeferrals(recordPath(prNumber), content) : []) {
-    process.stdout.write(`::warning::${warning}\n`);
   }
 
   if (result.exempt === null && result.errors.length > 0) {

@@ -150,8 +150,8 @@ The `preflight` job runs
 [`verification-record.ts`](../../tooling/verification/verification-record.ts) on
 pull requests. It owns the required record sections, exemptions, and diff rules
 that the [verification guide](verification.md#record-verification) describes, and
-warns without failing about gap entries that leave a check to CI; keep
-the guide's template and the script's sections in step. Run `vp run test:ci`
+fails on gap entries that leave a check to CI. Keep the guide's template and the
+script's sections in step. Run `vp run test:ci`
 after changing either. Change routing treats records as documentation, so a
 record never widens the checks a pull request runs.
 
