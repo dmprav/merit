@@ -6,6 +6,22 @@ import { readHookInput } from "./hook-input.mjs";
 import { tokenizeSegments } from "./shell-command.mjs";
 
 const PUSH_VALUE_FLAGS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
+const COMMIT_VALUE_FLAGS = [
+  "--author",
+  "--cleanup",
+  "--date",
+  "--file",
+  "--fixup",
+  "--inter-hunk-context",
+  "--message",
+  "--pathspec-from-file",
+  "--reedit-message",
+  "--reuse-message",
+  "--squash",
+  "--template",
+  "--trailer",
+  "--unified",
+];
 
 /** @param {string} cwd */
 const currentBranch = (cwd) => {
@@ -44,6 +60,44 @@ const checkoutKey = (cwd) => {
 const isOption = (token, full, minLength) => {
   const name = token.split("=")[0] ?? "";
   return name.length >= minLength && full.startsWith(name) && name.startsWith("--");
+};
+
+/** @param {string} token */
+const isCommitNoVerify = (token) =>
+  // These short options take a value, so the rest of their cluster is an argument.
+  /^-[^-FcCmtUSu]*n/.test(token);
+
+/** @param {string} token @param {string} subcommand */
+const takesNextArgument = (token, subcommand) => {
+  if (subcommand === "commit") {
+    return (
+      /^-[^-FcCmtUSu]*[FcCmtU]$/.test(token) ||
+      (!token.includes("=") && COMMIT_VALUE_FLAGS.some((flag) => isOption(token, flag, 3)))
+    );
+  }
+  return (
+    /^-[^-o]*o$/.test(token) ||
+    (!token.includes("=") &&
+      [...PUSH_VALUE_FLAGS, "--recurse-submodules"].some((flag) => isOption(token, flag, 3)))
+  );
+};
+
+/** @param {string} subcommand @param {string[]} args */
+const bypassesHooks = (subcommand, args) => {
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i] ?? "";
+    if (token === "--") {
+      break;
+    }
+    // Both commands also have --no-verbose, so --no-veri is the first unique prefix.
+    if (isOption(token, "--no-verify", 9) || (subcommand === "commit" && isCommitNoVerify(token))) {
+      return true;
+    }
+    if (takesNextArgument(token, subcommand)) {
+      i += 1;
+    }
+  }
+  return false;
 };
 
 /** @param {string[]} tokens */
@@ -225,9 +279,11 @@ const checkSegment = (tokens, cwd, mayBeOnMain) => {
     return null;
   }
   const { subcommand, subArgs, targetCwd } = parsed;
-  const repoKey = checkoutKey(targetCwd);
+  if ((subcommand === "commit" || subcommand === "push") && bypassesHooks(subcommand, subArgs)) {
+    return `git ${subcommand} --no-verify`;
+  }
   if (extractSwitchedBranch(subcommand, subArgs) === "main") {
-    mayBeOnMain.add(repoKey);
+    mayBeOnMain.add(checkoutKey(targetCwd));
   }
   if (subcommand === "reset" && subArgs.some((arg) => isOption(arg, "--hard", 3))) {
     return "git reset --hard";
@@ -235,7 +291,14 @@ const checkSegment = (tokens, cwd, mayBeOnMain) => {
   if (subcommand === "clean" && hasCleanForceAndDir(subArgs)) {
     return "git clean -fd";
   }
-  if (subcommand === "push" && isForcedPushToMain(subArgs, targetCwd, mayBeOnMain.has(repoKey))) {
+  if (
+    subcommand === "push" &&
+    isForcedPushToMain(
+      subArgs,
+      targetCwd,
+      mayBeOnMain.size > 0 && mayBeOnMain.has(checkoutKey(targetCwd)),
+    )
+  ) {
     return "git push --force to main";
   }
   return null;

@@ -99,7 +99,7 @@ const readWrapper = (wrapper, valueFlags, tokens, index, entryCwd) => {
  * @param {string[]} tokens
  * @param {string} targetCwd
  */
-const unwrapCommand = (tokens, targetCwd) => {
+export const unwrapCommand = (tokens, targetCwd) => {
   let index = 0;
   while (index < tokens.length) {
     const token = tokens[index] ?? "";

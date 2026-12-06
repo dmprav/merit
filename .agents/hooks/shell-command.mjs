@@ -119,73 +119,209 @@ const readBacktick = (command, startIndex) => {
  */
 const separatorTailLength = (command, index) => {
   const ch = command[index];
-  return (ch === "&" || ch === "|") && ch === command[index + 1] ? 1 : 0;
+  const next = command[index + 1];
+  return (ch === "&" && next === "&") || (ch === "|" && (next === "|" || next === "&")) ? 1 : 0;
 };
 
-/**
- * Split a shell command into segments of unquoted-boundary-aware argument arrays
- * while preserving quoted values and inspecting nested command substitutions.
- *
- * @param {string} command
- * @returns {string[][]}
- */
-export const tokenizeSegments = (command) => {
-  /** @type {string[][]} */
+/** @param {string} body */
+const hereDocSubstitutions = (body) => {
+  /** @type {string[]} */
+  const nested = [];
+  const marker = /\\[\s\S]|\$\(|`/g;
+  for (let match = marker.exec(body); match; match = marker.exec(body)) {
+    if (match[0].startsWith("\\")) {
+      continue;
+    }
+    const sub =
+      match[0] === "`" ? readBacktick(body, match.index) : readParens(body, match.index + 1);
+    nested.push(sub.value);
+    marker.lastIndex = sub.nextIndex + 1;
+  }
+  return nested;
+};
+
+/** @typedef {{ delimiter: string; stripTabs: boolean; expand: boolean }} HereDoc */
+
+/** @param {string} command @param {number} start @param {HereDoc} hereDoc */
+const findHereDocEnd = (command, start, { delimiter, stripTabs }) => {
+  let index = start;
+  while (index < command.length) {
+    const newline = command.indexOf("\n", index + 1);
+    const end = newline === -1 ? command.length : newline;
+    const line = command.slice(index + 1, end);
+    if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) {
+      return { bodyEnd: index, end };
+    }
+    index = end;
+  }
+  return { bodyEnd: index, end: index };
+};
+
+/** @param {string} command @param {number} start @param {HereDoc[]} hereDocs */
+const readHereDocs = (command, start, hereDocs) => {
+  /** @type {string[]} */
+  const nested = [];
+  let index = start;
+  for (const hereDoc of hereDocs) {
+    const { bodyEnd, end } = findHereDocEnd(command, index, hereDoc);
+    if (hereDoc.expand) {
+      nested.push(...hereDocSubstitutions(command.slice(index + 1, bodyEnd)));
+    }
+    index = end;
+  }
+  return { index, nested };
+};
+
+/** @param {string} command @param {number} index */
+const readSpecialWordPart = (command, index) => {
+  const ch = command[index];
+  if (ch === "'" || ch === '"') {
+    return { ...readQuoted(command, index, ch), quoted: true };
+  }
+  if (ch === "`") {
+    const sub = readBacktick(command, index);
+    return { value: "", nextIndex: sub.nextIndex, nested: [sub.value], quoted: false };
+  }
+  if (ch === "\\" && index + 1 < command.length) {
+    const value = escapedCharacter(command, index);
+    return { value, nextIndex: index + 1, nested: [], quoted: value !== "" };
+  }
+  return null;
+};
+
+/** @param {string} command */
+const collectSegments = (command) => {
+  /** @type {{ tokens: string[]; outputs: string[]; separator: string }[]} */
   const segments = [];
   /** @type {string[]} */
-  const nestedCommands = [];
+  let nestedCommands = [];
+  /** @type {HereDoc[]} */
+  let hereDocs = [];
   /** @type {string[]} */
   let tokens = [];
+  /** @type {string[]} */
+  let outputs = [];
   let current = "";
   let inToken = false;
+  let quotedToken = false;
+  let redirect = "";
 
   const flushToken = () => {
-    if (inToken) {
+    if (!inToken) {
+      return;
+    }
+    if (!redirect) {
       tokens.push(current);
+    } else if (redirect === "<<" || redirect === "<<-") {
+      hereDocs.push({ delimiter: current, stripTabs: redirect === "<<-", expand: !quotedToken });
+    } else if (redirect.includes(">") && !(redirect === ">&" && /^([0-9]+|-)$/.test(current))) {
+      outputs.push(current);
+    }
+    current = "";
+    inToken = false;
+    quotedToken = false;
+    redirect = "";
+  };
+
+  const flushSegment = (separator = "") => {
+    flushToken();
+    for (const sub of nestedCommands) {
+      segments.push({ tokens: [], outputs: [], separator: "(" }, ...tokenizeShell(sub), {
+        tokens: [],
+        outputs: [],
+        separator: ")",
+      });
+    }
+    nestedCommands = [];
+    if (tokens.length > 0 || outputs.length > 0 || separator === "(" || separator === ")") {
+      segments.push({ tokens, outputs, separator });
+      tokens = [];
+      outputs = [];
+    }
+    redirect = "";
+  };
+
+  /** @param {string} operator */
+  const startRedirect = (operator) => {
+    if (!redirect && !quotedToken && /^\d+$/.test(current)) {
       current = "";
       inToken = false;
     }
-  };
-
-  const flushSegment = () => {
     flushToken();
-    if (tokens.length > 0) {
-      segments.push(tokens);
-      tokens = [];
-    }
+    redirect = operator;
   };
 
+  /** @param {number} index */
+  const finishSegment = (index) => {
+    const end = index + separatorTailLength(command, index);
+    let next = end;
+    if (command[index] === "\n") {
+      flushToken();
+      const hereDoc = readHereDocs(command, end, hereDocs);
+      nestedCommands.push(...hereDoc.nested);
+      hereDocs = [];
+      next = hereDoc.index;
+    }
+    flushSegment(command.slice(index, end + 1));
+    return next;
+  };
+
+  /** @param {{ value: string; quoted: boolean; nested: string[] }} part */
+  const append = ({ value, quoted, nested }) => {
+    current += value;
+    nestedCommands.push(...nested);
+    inToken ||= quoted || value !== "";
+    quotedToken ||= quoted;
+  };
+
+  return {
+    segments,
+    append,
+    hasToken: () => inToken,
+    flushToken,
+    flushSegment,
+    startRedirect,
+    finishSegment,
+  };
+};
+
+/**
+ * Split a shell command into arguments and output paths, preserving quoted values
+ * and inspecting nested command substitutions.
+ *
+ * @param {string} command
+ * @returns {{ tokens: string[]; outputs: string[]; separator: string }[]}
+ */
+export const tokenizeShell = (command) => {
+  const collector = collectSegments(command);
   for (let i = 0; i < command.length; i += 1) {
     const ch = command[i] ?? "";
-    if (ch === "'" || ch === '"') {
-      const quoted = readQuoted(command, i, ch);
-      current += quoted.value;
-      nestedCommands.push(...quoted.nested);
-      inToken = true;
-      i = quoted.nextIndex;
-    } else if (ch === "`") {
-      const sub = readBacktick(command, i);
-      nestedCommands.push(sub.value);
-      i = sub.nextIndex;
-    } else if (ch === "\\" && i + 1 < command.length) {
-      const escaped = escapedCharacter(command, i);
-      current += escaped;
-      inToken ||= escaped !== "";
-      i += 1;
+    const part = readSpecialWordPart(command, i);
+    const operator = /^[<>&]/.test(ch)
+      ? /^(?:&>>?|>>|>[|&]?|<>|<<<|<<-?|<&?)/.exec(command.slice(i))?.[0]
+      : undefined;
+    if (part) {
+      collector.append(part);
+      i = part.nextIndex;
+    } else if (operator) {
+      collector.startRedirect(operator);
+      i += operator.length - 1;
+    } else if (ch === "#" && !collector.hasToken()) {
+      const newline = command.indexOf("\n", i + 1);
+      i = newline === -1 ? command.length : newline - 1;
     } else if (/[\n;()&|]/.test(ch)) {
-      i += separatorTailLength(command, i);
-      flushSegment();
+      i = collector.finishSegment(i);
     } else if (/\s/.test(ch)) {
-      flushToken();
+      collector.flushToken();
     } else {
-      current += ch;
-      inToken = true;
+      collector.append({ value: ch, quoted: false, nested: [] });
     }
   }
 
-  flushSegment();
-  for (const sub of nestedCommands) {
-    segments.push(...tokenizeSegments(sub));
-  }
-  return segments;
+  collector.flushSegment();
+  return collector.segments;
 };
+
+/** @param {string} command */
+export const tokenizeSegments = (command) =>
+  tokenizeShell(command).flatMap(({ tokens }) => (tokens.length ? [tokens] : []));

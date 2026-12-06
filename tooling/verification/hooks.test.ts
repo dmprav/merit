@@ -3,9 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
+import claudeSettings from "../../.claude/settings.json" with { type: "json" };
 import { REPO_ROOT } from "../paths.ts";
+
+// Each case starts a real hook process and may start several Git processes.
+vi.setConfig({ testTimeout: 45_000 });
 
 const hooksDir = join(REPO_ROOT, ".agents/hooks");
 
@@ -43,6 +47,13 @@ const runHook = (
     },
   });
 };
+
+it("registers the migration and Git guards for Claude Bash commands", () => {
+  const bash = claudeSettings.hooks.PreToolUse.find(({ matcher }) => matcher === "Bash");
+  const hooks = bash?.hooks.map(({ command }) => command);
+  expect(hooks).toContain('node "$CLAUDE_PROJECT_DIR/.agents/hooks/guard-migrations.mjs"');
+  expect(hooks).toContain('node "$CLAUDE_PROJECT_DIR/.agents/hooks/guard-git.mjs"');
+});
 
 it("blocks edits to committed SQL migrations while allowing new and feature-branch migrations", () => {
   const repo = initTempRepo();
@@ -224,6 +235,135 @@ it("blocks destructive git commands unless explicitly overridden", () => {
     rmSync(repo, { recursive: true, force: true });
     rmSync(branchRepo, { recursive: true, force: true });
     rmSync(links, { recursive: true, force: true });
+  }
+});
+
+it("blocks Git hook bypass flags while allowing dry runs and flag-like arguments", () => {
+  const repo = initTempRepo();
+  try {
+    for (const command of [
+      "git commit --no-verify -m update",
+      "git commit -n -m update",
+      "git commit -nm update",
+      "git commit -an",
+      'git commit -anm"update"',
+      "git -C . commit --no-veri",
+      "true && git push --no-verify origin main",
+      "git status; git push --no-verif origin main",
+    ]) {
+      const blocked = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
+      expect(blocked.status, command).toBe(2);
+      expect(blocked.stderr).toContain("MERIT_ALLOW_DESTRUCTIVE_GIT=1");
+      const overridden = runHook(
+        "guard-git.mjs",
+        { tool_input: { command } },
+        { cwd: repo, env: { MERIT_ALLOW_DESTRUCTIVE_GIT: "1" } },
+      );
+      expect(overridden.status, command).toBe(0);
+    }
+
+    for (const command of [
+      "git log -n 5",
+      "git diff --name-only",
+      "git clean -n",
+      "git push -n origin main",
+      "git commit -mn",
+      'git commit -m "--no-verify"',
+      "git commit --message -n",
+      "git commit -- -n",
+      "git push --push-option --no-verify origin main",
+    ]) {
+      const allowed = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
+      expect(allowed.status, `${command}: ${allowed.stderr}`).toBe(0);
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+it("blocks Bash writes to applied migrations while allowing reads and new migrations", () => {
+  const repo = initTempRepo();
+  const migrations = "foundation/db/database/migrations";
+  const applied = `${migrations}/0001_init.sql`;
+  const newMigration = `${migrations}/0002_new.sql`;
+  const worktree = ".tmp/worktrees/feature checkout";
+  try {
+    git(repo, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(repo, ["worktree", "add", "-q", "-b", "feat/bash", join(repo, worktree)]);
+    writeFileSync(join(repo, newMigration), "-- local only\n");
+    git(repo, ["add", newMigration]);
+    git(repo, ["commit", "-m", "test: add a local migration"]);
+
+    const runBash = (command: string) =>
+      runHook(
+        "guard-migrations.mjs",
+        { cwd: repo, tool_name: "Bash", tool_input: { command } },
+        { cwd: REPO_ROOT },
+      );
+
+    for (const command of [
+      `rm -- '${applied}'`,
+      `mv "${applied}" /tmp/old.sql`,
+      `sed -i '' 's/init/changed/' "${applied}"`,
+      `sed -ni 's/init/changed/p' ${applied}`,
+      `cp /tmp/new.sql "${applied}"`,
+      `cp /tmp/0001_init.sql "${migrations}/"`,
+      `cp --target-directory="${migrations}" /tmp/0001_init.sql`,
+      `printf '%s' update | tee -a "${applied}"`,
+      `printf update>"${applied}"`,
+      `true && printf update >> '${applied}'`,
+      `printf error 2>"${applied}"`,
+      `true; truncate -s 0 "${applied}"`,
+      `git rm -- "${applied}"`,
+      "git rm -- '*.sql'",
+      `git -C foundation rm -- ':/${applied}'`,
+      `git restore -- "${applied}"`,
+      `git -C "${worktree}" rm -- ${applied}`,
+      `rm "${worktree}/${applied}"`,
+      `cd "${worktree}/${migrations}" && rm 0001_init.sql`,
+      `cd nonexistent; rm ${applied}`,
+      `(cd /tmp); rm '${applied}'`,
+      `cd /tmp | cat; rm '${applied}'`,
+      `false && cd /tmp; rm '${applied}'`,
+      `{ cd /tmp; } | cat; rm '${applied}'`,
+      `cat <<'EOF'\nsample\nEOF\nrm '${applied}'`,
+      `cat <<EOF\n$(rm '${applied}')\nEOF`,
+      `rm ${migrations}/*.sql`,
+      `rm -r ${migrations}`,
+    ]) {
+      const blocked = runBash(command);
+      expect(blocked.status, `${command}: ${blocked.stderr}`).toBe(2);
+      expect(blocked.stderr).toContain(
+        '0001_init.sql" is an already-committed SQL migration (origin/main)',
+      );
+    }
+
+    for (const command of [
+      `cat "${applied}"`,
+      `rg init '${applied}'`,
+      `head -n 5 ${applied}`,
+      `git log -- ${applied}`,
+      `git show HEAD:${applied}`,
+      `git diff -- ${applied}`,
+      `git rm -fn -- ${applied}`,
+      `git mv --dry-run ${applied} /tmp/copy.sql`,
+      `ls ${applied}`,
+      `sed 's/init/changed/' ${applied}`,
+      `cp ${applied} /tmp/copy.sql`,
+      `printf '%s' '> ${applied}'`,
+      `cat ${applied} # checked; rm ${applied}`,
+      `cat <<'EOF'\nrm ${applied}\nEOF`,
+      `cat <<'EOF'\n$(rm ${applied})\nEOF`,
+      `cat ${applied} > ${newMigration}`,
+      `rm ${newMigration}`,
+      `git rm -- ${newMigration}`,
+      `touch "${worktree}/${newMigration}"`,
+    ]) {
+      const allowed = runBash(command);
+      expect(allowed.status, `${command}: ${allowed.stderr}`).toBe(0);
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
   }
 });
 
