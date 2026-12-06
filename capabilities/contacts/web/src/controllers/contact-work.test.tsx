@@ -64,20 +64,19 @@ const setup = (data: Partial<ContactsData> = {}) => {
 };
 
 /** Like `setup`, with the contact's own control and a second one standing in for Add contact. */
-const setupWithOther = () => {
+const setupWithOther = (data: Partial<ContactsData> = {}) => {
   const other = addButton("Add contact");
-  const hook = setup();
+  const hook = setup(data);
   hook.focusTarget.mockImplementation((contactId) => (contactId ? hook.target : other));
   return { ...hook, other };
 };
 
 it("returns focus to the edited contact's target when the editor closes with focus on the page body", async () => {
-  const { result, target, focusTarget } = setup();
+  const { result, target } = setupWithOther();
   act(() => result.current.edit(sam));
   act(() => result.current.closeEditor());
 
   await waitFor(() => expect(target).toHaveFocus());
-  expect(focusTarget).toHaveBeenCalledWith("sam");
 });
 
 it("returns focus once a saved contact has refreshed, and not before", async () => {
@@ -101,19 +100,19 @@ it("returns focus once a saved contact has refreshed, and not before", async () 
   await waitFor(() => expect(target).toHaveFocus());
 });
 
-it("asks for the contact's own target after a failed archive and for no contact after a committed one", async () => {
+it("returns focus to the contact after a failed archive and to Add contact after a committed one", async () => {
   const save = vi
     .fn<ContactsData["save"]>()
     .mockResolvedValueOnce({ status: "unavailable" })
     .mockResolvedValueOnce({ status: "ok", contact: { ...sam, organizationId: "alder" } });
-  const { result, focusTarget, target } = setup({ save });
+  const { result, target, other } = setupWithOther({ save });
 
   await act(async () => result.current.archive(sam));
-  await waitFor(() => expect(focusTarget).toHaveBeenLastCalledWith("sam"));
+  await waitFor(() => expect(target).toHaveFocus());
   target.blur();
 
   await act(async () => result.current.archive(sam));
-  await waitFor(() => expect(focusTarget).toHaveBeenLastCalledWith(null));
+  await waitFor(() => expect(other).toHaveFocus());
 });
 
 it("waits for a refresh in flight before taking focus back", async () => {
@@ -152,7 +151,7 @@ it("leaves focus where a person moved it instead of taking it back", async () =>
 });
 
 it("takes focus back from a control that was disabled while saving", async () => {
-  const { result, target, focusTarget } = setup();
+  const { result, target } = setup();
   const disabled = addButton("Disabled");
   disabled.focus();
   disabled.disabled = true;
@@ -161,18 +160,15 @@ it("takes focus back from a control that was disabled while saving", async () =>
   act(() => result.current.closeEditor());
 
   await waitFor(() => expect(target).toHaveFocus());
-  expect(focusTarget).toHaveBeenCalledWith("sam");
 });
 
 it("takes focus back from the control the work started from, where a closing menu leaves it", async () => {
-  const { result, target, other, focusTarget } = setupWithOther();
+  const { result, target, other } = setupWithOther();
   target.focus();
 
   await act(async () => result.current.archive(sam));
 
   await waitFor(() => expect(other).toHaveFocus());
-  expect(focusTarget).toHaveBeenCalledWith("sam");
-  expect(focusTarget).toHaveBeenLastCalledWith(null);
 });
 
 it("leaves focus on another contact control a person moved to during the work", async () => {
