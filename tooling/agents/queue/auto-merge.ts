@@ -4,6 +4,7 @@ import {
   isAgentAuthored,
   TRUSTED_AUTHOR_ASSOCIATIONS,
 } from "../../verification/agent-policy.ts";
+import { recordPath } from "../../verification/verification-record.ts";
 import type { RestPullReview, RestPullReviewComment, IssueComment } from "../github.ts";
 import { reviewLabelFor } from "./open-pr.ts";
 
@@ -113,7 +114,7 @@ export const autoMergeBlocker = (
   if (protectedPaths.length > 0) {
     return `it changes protected paths (${protectedPaths.join(", ")})`;
   }
-  const ownRecord = `verifications/${pull.number}.md`;
+  const ownRecord = recordPath(pull.number);
   if (reviewLabelFor(files.filter((path) => path !== ownRecord)) !== AGENT_LABELS.skim) {
     return `its changed files require ${AGENT_LABELS.read}`;
   }
