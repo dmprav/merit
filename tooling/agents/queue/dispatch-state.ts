@@ -21,12 +21,17 @@ export const DISPATCH_TIMEOUT_HOURS = 6;
 
 export const DISPATCH_TIMEOUT_MS = DISPATCH_TIMEOUT_HOURS * MS_PER_HOUR;
 
+export const isDispatchHeld = (takenAtMs: number, ownerMs: number, nowMs: number): boolean =>
+  takenAtMs > ownerMs && nowMs - takenAtMs <= DISPATCH_TIMEOUT_MS;
+
 const DISPATCH_MARKER_PATTERN = /<!--\s*merit-dispatch:\s*(\{[\s\S]*?\})\s*-->/;
 
 const dispatchMarkerSchema = z.object({
   takenAt: z.string().min(10),
   /** Which `take` or `take-pr` wrote the marker; an older marker written by hand has none. */
   token: z.string().min(1).optional(),
+  /** Which answered dispatch this pull request takeover replaces. */
+  replaces: z.number().int().positive().optional(),
 });
 
 /** What the dispatcher reads of an issue or pull request from a label listing. */
@@ -37,12 +42,16 @@ export type ListedItem = {
   labels: readonly string[];
 };
 
-export const formatDispatchComment = (takenAtMs: number, token?: string): string =>
+export const formatDispatchComment = (
+  takenAtMs: number,
+  token?: string,
+  replaces?: number,
+): string =>
   withAgentFooter(
-    `Dispatched to a work session.\n\n<!-- merit-dispatch: ${JSON.stringify({ takenAt: new Date(takenAtMs).toISOString(), ...(token ? { token } : {}) })} -->`,
+    `Dispatched to a work session.\n\n<!-- merit-dispatch: ${JSON.stringify({ takenAt: new Date(takenAtMs).toISOString(), token, replaces })} -->`,
   );
 
-type DispatchMarker = { takenAtMs: number; token: string | null };
+type DispatchMarker = { takenAtMs: number; token: string | null; replaces: number | undefined };
 
 /** The dispatch marker a trusted repository author wrote in a comment, or null. */
 const readDispatchMarker = (comment: IssueCommentRecord): DispatchMarker | null => {
@@ -54,8 +63,13 @@ const readDispatchMarker = (comment: IssueCommentRecord): DispatchMarker | null 
   }
   try {
     const parsed = dispatchMarkerSchema.safeParse(JSON.parse(raw));
-    const takenAtMs = parsed.success ? Date.parse(parsed.data.takenAt) : Number.NaN;
-    return Number.isNaN(takenAtMs) ? null : { takenAtMs, token: parsed.data?.token ?? null };
+    if (!parsed.success) {
+      return null;
+    }
+    const takenAtMs = Date.parse(parsed.data.takenAt);
+    return Number.isNaN(takenAtMs)
+      ? null
+      : { takenAtMs, token: parsed.data.token ?? null, replaces: parsed.data.replaces };
   } catch {
     return null;
   }
@@ -68,17 +82,24 @@ export const latestDispatchMs = (comments: readonly IssueCommentRecord[]): numbe
 };
 
 /**
- * The dispatch that holds an issue: the first trusted marker, in the order GitHub stored them, of
- * the latest round. A marker more than `DISPATCH_TIMEOUT_HOURS` after the holder's starts a new
- * round, because by then the holder expired and `sweep` released it. A marker within that window is
- * a rival take's that read the issue before the holder's landed, and it loses.
+ * The first trusted marker, in the order GitHub stored them, of the latest dispatch round. A
+ * marker after the timeout starts a new round. A pull request takeover may also start one sooner
+ * by naming the marker it replaces. Rivals name the same marker, so only the first replaces it.
  */
-export const currentDispatch = (comments: readonly IssueComment[]): DispatchMarker | null => {
-  let holder: DispatchMarker | null = null;
+export const currentDispatch = (
+  comments: readonly IssueComment[],
+): (DispatchMarker & { commentId: number }) | null => {
+  let holder: (DispatchMarker & { commentId: number }) | null = null;
   for (const comment of comments.toSorted((a, b) => a.id - b.id)) {
     const marker = readDispatchMarker(comment);
-    if (marker && (!holder || marker.takenAtMs - holder.takenAtMs > DISPATCH_TIMEOUT_MS)) {
-      holder = marker;
+    if (
+      marker &&
+      (!holder ||
+        (marker.replaces === undefined
+          ? marker.takenAtMs - holder.takenAtMs > DISPATCH_TIMEOUT_MS
+          : marker.replaces === holder.commentId))
+    ) {
+      holder = { ...marker, commentId: comment.id };
     }
   }
   return holder;

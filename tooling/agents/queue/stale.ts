@@ -15,6 +15,8 @@ import type {
 import { MS_PER_HOUR } from "../scout/runs.ts";
 import { hasFailedRequiredCheck, normalizeRestChecks, VERIFY_CHECK_NAME } from "./check-status.ts";
 import {
+  currentDispatch,
+  isDispatchHeld,
   isOwnerText,
   latestDispatchMs,
   DISPATCH_TIMEOUT_MS,
@@ -136,6 +138,11 @@ export const latestOwnerTextMs = ({
   return times.length > 0 ? Math.max(...times) : null;
 };
 
+export const latestPullOwnerMs = (
+  headMs: number,
+  text: Parameters<typeof latestOwnerTextMs>[0],
+): number => Math.max(headMs, latestOwnerTextMs(text) ?? Number.NEGATIVE_INFINITY);
+
 type OutsideEvent = { at: number; waitMs: number };
 
 /**
@@ -223,10 +230,7 @@ export const findStalePrs = (
       // A takeover marker reserves the pull request; it is not an answer to anything.
       const isTakeover = (c: IssueComment) => latestDispatchMs([c]) !== null;
 
-      const ownerMs = Math.max(
-        headMs,
-        latestOwnerTextMs({ comments, reviews, replies }) ?? Number.NEGATIVE_INFINITY,
-      );
+      const ownerMs = latestPullOwnerMs(headMs, { comments, reviews, replies });
 
       const verifyMs = failedVerifyAtMs(client.listCommitChecks(pr.headSha), headMs);
 
@@ -257,9 +261,8 @@ export const findStalePrs = (
         .filter((event) => nowMs - event.at > event.waitMs)
         .toSorted((a, b) => a.at - b.at);
       const oldest = events[0];
-      const takeoverMs = latestDispatchMs(comments);
-      const reserved =
-        takeoverMs !== null && takeoverMs > ownerMs && nowMs - takeoverMs <= DISPATCH_TIMEOUT_MS;
+      const takeover = currentDispatch(comments);
+      const reserved = takeover && isDispatchHeld(takeover.takenAtMs, ownerMs, nowMs);
       return oldest && !reserved
         ? [
             {
