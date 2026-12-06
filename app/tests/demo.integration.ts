@@ -431,10 +431,11 @@ test("prepares a round history: a budget cut, a criteria revision and two author
   assert(history.status === "ok");
   expect(history.entries.map((entry) => entry.revision)).toEqual([1, 2]);
   expect(
-    (await db.select({ revision: fundingRounds.revision }).from(fundingRounds)).map(
-      (row) => row.revision,
-    ),
-  ).toContain(2);
+    await db
+      .select({ revision: fundingRounds.revision })
+      .from(fundingRounds)
+      .where(eq(fundingRounds.id, ids.roundId)),
+  ).toEqual([{ revision: 2 }]);
   const material = await db.execute<{ recorded_by_user_id: string | null }>(
     sql`select m.recorded_by_user_id from material_versions m
       join application_cases c on c.id = m.case_id
