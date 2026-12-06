@@ -1,10 +1,9 @@
-import { ensureInactiveUser } from "@merit/auth/server";
 import type { Database, DatabaseRunner } from "@merit/db";
 import { readDemoGuide } from "@merit/grantmaking/server";
 import {
   demoGuideCandidates,
   exampleSeedVersion,
-  fundingExampleAuthor,
+  ensureFundingExampleAuthors,
   seedFundingExample,
 } from "@merit/grantmaking/server/demo";
 import type { Actor } from "@merit/identity";
@@ -53,7 +52,7 @@ export const seedDemoWorkspace = (
       connection,
       workspace.id,
       userId,
-      await ensureInactiveUser(connection, fundingExampleAuthor),
+      await ensureFundingExampleAuthors(connection),
     ),
   );
 

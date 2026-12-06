@@ -1,4 +1,5 @@
 import { errorMessage } from "../../cli.ts";
+import type { StalePr } from "./stale.ts";
 
 /** The repository every started session checks out, as `create_session` needs it. */
 const SESSION_SOURCE_URL = "https://github.com/dmprav/merit";
@@ -35,9 +36,15 @@ export type CheckReport = {
 export type CheckSteps = {
   now: () => number;
   sweep: (apply: boolean) => { unmarked: number[] };
-  stale: () => Array<{ number: number; headRefName: string }>;
+  stale: () => Array<Pick<StalePr, "number" | "headRefName" | "takeoverCommentId">>;
   closedTags: () => string[];
-  takePr: (number: number) => { status: string; dispatchedAt?: string };
+  takePr: (
+    number: number,
+    takeoverCommentId: number | null,
+  ) => {
+    status: string;
+    dispatchedAt?: string;
+  };
   ready: () => { status: string; issues?: Array<{ number: number; title: string }> };
   take: (numbers: number[]) => {
     dispatchedAt: string;
@@ -84,10 +91,10 @@ const attempt = <T>(notes: string[], what: string, step: () => T): T | null => {
 const takeoverSessions = (steps: CheckSteps, apply: boolean, notes: string[]): CheckSession[] => {
   const stale = attempt(notes, "stale", steps.stale) ?? [];
   const plannedAt = new Date(steps.now()).toISOString();
-  return stale.flatMap(({ number, headRefName }) => {
+  return stale.flatMap(({ number, headRefName, takeoverCommentId }) => {
     // Without `apply`, nothing reserves the pull request, so the check reports it as it would start.
     const taken = apply
-      ? attempt(notes, `take-pr #${number}`, () => steps.takePr(number))
+      ? attempt(notes, `take-pr #${number}`, () => steps.takePr(number, takeoverCommentId))
       : { status: "taken", dispatchedAt: plannedAt };
     return taken?.status === "taken"
       ? [

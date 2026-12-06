@@ -2,7 +2,7 @@ import type { Decision } from "@merit/decisions/domain";
 import { fromMinorUnits, encodeMoney } from "@merit/money";
 
 import { fundingRoundOverviewSchema } from "../domain/model";
-import { criteria } from "./example-criteria";
+import { criteria, criteriaVersion1 } from "./example-criteria";
 import { exampleApplications } from "./example-labels";
 import { exampleWorkshopSaturdays } from "./example-workshop-saturdays";
 
@@ -94,7 +94,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
             reviewer: "Sam Morgan",
             applicationVersion: 1,
             criteriaVersion: 1,
-            criteria: criteria,
+            criteria: criteriaVersion1,
             status: "received",
             recorder: null,
             closedBy: null,
@@ -104,7 +104,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
             contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
             reviewer: "Jules Patel",
             applicationVersion: 1,
-            criteriaVersion: 1,
+            criteriaVersion: 2,
             criteria: criteria,
             status: "received",
             recorder: null,
@@ -130,7 +130,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
                     "The pilot and delivery arrangements support the proposal. Distinguish the reach estimate from the pilot's attendance count.",
                   observations: [],
                 },
-                criteria: criteria,
+                criteria: criteriaVersion1,
                 recorder: null,
                 note: "",
               },
@@ -146,7 +146,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
               {
                 content: {
                   applicationVersion: 1,
-                  criteriaVersion: 1,
+                  criteriaVersion: 2,
                   date: "2027-01-15",
                   position: "Fund",
                   amount: encodeMoney(fromMinorUnits(2400000n)),
@@ -234,7 +234,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
             contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
             reviewer: "Sam Morgan",
             applicationVersion: 1,
-            criteriaVersion: 1,
+            criteriaVersion: 2,
             criteria: criteria,
             status: "received",
             recorder: null,
@@ -245,7 +245,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
             contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
             reviewer: "Jules Patel",
             applicationVersion: 1,
-            criteriaVersion: 1,
+            criteriaVersion: 2,
             criteria: criteria,
             status: "received",
             recorder: null,
@@ -263,7 +263,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
               {
                 content: {
                   applicationVersion: 1,
-                  criteriaVersion: 1,
+                  criteriaVersion: 2,
                   date: "2027-01-15",
                   position: "Fund with a condition",
                   amount: encodeMoney(fromMinorUnits(2800000n)),
@@ -287,7 +287,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
               {
                 content: {
                   applicationVersion: 1,
-                  criteriaVersion: 1,
+                  criteriaVersion: 2,
                   date: "2027-01-16",
                   position: "Defer",
                   amount: encodeMoney(fromMinorUnits(0n)),
@@ -306,14 +306,32 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
     },
     exampleWorkshopSaturdays,
   ],
-  criteriaVersion: 1,
+  criteriaVersion: 2,
   criteriaHistory: [
     {
       version: 1,
+      criteria: criteriaVersion1,
+    },
+    {
+      version: 2,
       criteria: criteria,
     },
   ],
 });
+
+/**
+ * Dana Reed's two recorded changes to the round, dated like the rest of the example. The budget
+ * was cut before the first submission; the criteria were revised after Sam Morgan assessed
+ * Neighbour Table and before the seed day.
+ */
+export const exampleRoundChanges = {
+  budget: {
+    before: fromMinorUnits(7000000n),
+    reason: "The trustees moved €10,000 to the winter hardship fund.",
+    recordedAt: "2027-01-05T10:00:00Z",
+  },
+  criteria: { recordedAt: "2027-01-14T18:00:00Z" },
+};
 
 /** The month the earliest example project starts, after the committee meets. */
 export const exampleProjectsStart = "2027-03-01";

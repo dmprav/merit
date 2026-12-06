@@ -235,6 +235,14 @@ any exception statuses in `fallow health --complexity --production --format json
 Follow the [coverage policy](testing.md#coverage-policy-changes) before weakening
 coverage or required tests.
 
+The [CRAP gate](../../tooling/verification/coverage-reporting/crap.ts) also checks
+for 0% measured statement coverage in PRs, regardless of cyclomatic complexity.
+When CI supplies `PR_BASE_SHA`, it compares `PR_BASE_SHA...HEAD` and checks
+functions in files added to production and functions that overlap changed hunks
+in edited production files, including renames. It uses the Istanbul `coverage_pct`
+that Fallow calculates from the merged report and prints the path, line, and
+function name for each failure.
+
 Run `vp run test:checks` when changing formatting, lint, or coverage policy. Run it
 without other source checks or test commands, since its probes modify workspace
 source temporarily. Its
@@ -323,9 +331,16 @@ signatures with multiple positional booleans. A single required boolean can
 represent a domain value. Boolean settings can be named properties of an options
 object. Tests, fixtures, and mocks are outside the rule's scope.
 
+`merit/prefer-shared-tooling-clients` runs on production TypeScript under `tooling/`.
+It directs raw git subprocess calls to `runGit` or `runGitBuffer`, changed-file
+diffs to `readChangedFiles`, and GitHub REST URLs to `createGitHubRestClient`.
+The shared implementations, the scratch repository helper, tests, and fixtures
+are outside the rule's scope.
+
 | Rule                                                                                          | Enforcer                                                                                                                                 |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Capability, role, and browser/server seams                                                    | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
+| Transaction-scoped `grant-work.ts` callbacks use typed `Locked*` handles                      | `vp run architecture` bans `@merit/db`’s `Transaction` ([import rules](../../tooling/verification/architecture/imports.ts))              |
 | Audit writer imports belong in capability `audit-events.ts`                                   | `vp run architecture` ([server imports](../../tooling/verification/architecture/server-imports.ts))                                      |
 | AI tool source builds `/app/` routes with `productLinks`                                      | `vp run check:code` ([route literal rule](../../tooling/verification/lint-app-routes.ts))                                                |
 | In `app/src`, server environment reads belong at production entry points                      | `vp run architecture` ([import and property rules](../../tooling/verification/architecture/imports.ts))                                  |
@@ -334,6 +349,8 @@ object. Tests, fixtures, and mocks are outside the rule's scope.
 | Dead code, unused exports, package cycles                                                     | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
 | Unused React props and optional props omitted by production callers                           | `vp run code-health` ([Fallow regression tests](../../tooling/verification/fallow.test.ts))                                              |
 | Function length, parameter count, complexity, unsafe `any`                                    | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
+| No explicit `any` in linted TypeScript, including tests and fixtures                          | `vp run check:code` ([lint rules](../../tooling/verification/lint.ts))                                                                   |
+| Tooling uses shared git, changed-file, and GitHub REST helpers                                | `vp run check:code` ([tooling clients rule](../../tooling/verification/lint-tooling-clients.ts))                                         |
 | Production non-UI operation arguments are explicit                                            | `vp run check:code` ([operation argument rule](../../tooling/verification/lint-boolean-flag-params.ts))                                  |
 | Production server modules disallow top-level `let`                                            | `vp run check:code` ([server state rule](../../tooling/verification/lint-server-state.ts))                                               |
 | Exported `*Service`, `*Operations`, and `*Dependencies` contracts                             | `vp run check:code` caps production contracts at 12 top-level members ([rule](../../tooling/verification/lint-contract-members.ts))      |
@@ -357,7 +374,7 @@ object. Tests, fixtures, and mocks are outside the rule's scope.
 | Secret scanning and dependency advisories                                                     | `vp run check:security` ([secrets config](../../tooling/verification/secrets.config.ts))                                                 |
 | Drizzle schema CHECKs use named values for string membership lists                            | `vp run check:code` ([CHECK list rule](../../tooling/verification/lint-check-lists.ts))                                                  |
 | Migrated provenance CHECKs enforce valid interface and client ID pairs                        | `vp run @merit/app#test:integration` ([catalog test](../../app/tests/database-schema.integration.ts))                                    |
-| Applied migrations & destructive git guards                                                   | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks`                                                                |
+| Applied migration writes, Git hook bypass flags, and destructive Git commands                 | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks`                                                                |
 | Agent CLIs reach GitHub only via REST `gh api`, never GraphQL                                 | `vp run test:agents` ([GitHub client tests](../../tooling/agents/github.test.ts))                                                        |
 | Autonomous `agent:pr` protected-path & migration policy                                       | `node tooling/verification/agent-policy.ts` ([CI check](../../tooling/verification/agent-policy.ts)) & `vp run test:ci`                  |
 | Single-behavior tests, UI parity, benchmarks                                                  | Prose/review ([testing](testing.md), [UI verification](ui-verification.md), [verification](verification.md))                             |
@@ -367,6 +384,16 @@ feature CSS. Other spacing drift between sections, such as a hand-drawn rule or 
 gap that differs from its siblings, is the story sweep's job: each sweep chunk
 attaches its `section-findings` JSON and annotations, failing for `Patterns/`
 stories and reporting `Features/` stories until their screens move to `Sections`.
+
+Claude checks file edits, recognized Bash write commands, and output redirections
+that target applied SQL migrations. The Bash check inspects literal paths and Git
+pathspecs.
+The first available ref in `origin/main`, `main`, and `HEAD` identifies the
+protected migrations in the checkout that owns the file. Bash commands can read
+those files and write new migrations. The Bash Git guard rejects hook bypass
+flags and `core.hooksPath` overrides on commits and pushes. It also guards
+`git config` writes to `core.hooksPath`. Set `MERIT_ALLOW_DESTRUCTIVE_GIT=1` to
+override the Git guard explicitly.
 
 The directory check counts regular files directly in or below a `src` directory,
 including colocated tests, styles, stories, and documentation. Git supplies tracked

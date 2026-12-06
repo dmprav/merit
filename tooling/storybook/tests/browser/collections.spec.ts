@@ -50,7 +50,7 @@ test("paging scrolls the first row to just below the sticky toolbar and table he
 });
 
 test(
-  "activity drawer preserves long evidence and returns focus to its event",
+  "activity details expand in place and keep long evidence inside the page",
   { tag: "@cross-browser" },
   async ({ page }, testInfo) => {
     await page.goto(
@@ -58,39 +58,42 @@ test(
     );
     await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
     const event = page.getByRole("listitem").first();
-    await expect(page.getByText(/The applicant is revising the partnership/)).toHaveCount(0);
     const target = event.getByRole("link");
     await expect(target).toHaveAttribute("href", /\/applications\//);
     expect(await target.evaluate((el) => el.closest("button"))).toBeNull();
+    const reason = event.getByText(/The applicant is revising the partnership/);
+    await expect(reason).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath("activity-compact.png") });
-    const trigger = event.getByRole("button", { name: /Application withdrawn:/ });
+    const trigger = event.getByRole("button", { name: /^Details: Application withdrawn/ });
     await trigger.focus();
     await trigger.press("Enter");
-    const drawer = page.getByRole("dialog", { name: "Application withdrawn" });
-    await expect(drawer).toHaveAttribute("data-modal-dialog", "end");
-    await expect(drawer.getByText("via Merit web")).toBeVisible();
-    await expect(
-      drawer.getByRole("link", { name: /including accessible transport/ }),
-    ).toBeVisible();
-    await expect(drawer.getByText(/Alexandria Catherine/)).toBeVisible();
-    const reason = drawer.getByText(/The applicant is revising the partnership/);
-    await reason.scrollIntoViewIfNeeded();
-    await expect(reason).toBeInViewport();
-    expect(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await expect(page.locator("body")).toHaveJSProperty(
-      "scrollWidth",
-      await page.locator("body").evaluate((el) => el.clientWidth),
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const panel = event.getByRole("group");
+    await expect(panel.getByText(/The applicant is revising the partnership/)).toBeVisible();
+    await expect(target).toBeVisible();
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await page.locator("body").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
     );
-    await page.screenshot({ path: testInfo.outputPath("activity-drawer.png") });
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
-    await expect(trigger).toBeFocused();
+    await page.screenshot({ path: testInfo.outputPath("activity-details-expanded.png") });
     await checkPage(page);
   },
 );
 
+test("a long activity record title wraps on a phone rather than clipping", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/iframe.html?id=features-activity-workspace-activity--long-text&viewMode=story");
+  await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
+  // The line is the only place the full record title appears, so every word must be visible.
+  const target = page.getByRole("listitem").first().getByRole("link");
+  await expect(target).toBeInViewport({ ratio: 1 });
+  expect(await target.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test(
-  "activity drawer preserves reading position as older events load",
+  "activity details stay expanded and in place as older events load",
   { tag: "@cross-browser" },
   async ({ page }) => {
     // One-line events are compact; a short viewport keeps the older page below the fold.
@@ -99,20 +102,19 @@ test(
       "/iframe.html?id=features-activity-workspace-activity--more-pages&viewMode=story",
     );
     await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
-    const more = page.getByRole("button", { name: "Show older activity" });
-    // Reaching the end loads older events, whether or not the button had time to show.
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await page.getByRole("button", { name: /Round created:/ }).scrollIntoViewIfNeeded();
-    await expect(page.getByRole("button", { name: /Round created:/ })).toBeVisible();
-    await expect(more).toHaveCount(0);
-    const trigger = page.getByRole("button", { name: /Round criteria changed:/ });
-    await trigger.scrollIntoViewIfNeeded();
+    const trigger = page.getByRole("button", { name: /^Details: Application withdrawn/ });
     await trigger.focus();
-    const before = await page.evaluate(() => window.scrollY);
-    expect(before).toBeGreaterThan(0);
     await trigger.press("Enter");
-    await expect(page.getByRole("dialog", { name: "Round criteria changed" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    // Reaching the end loads older events, whether or not the button had time to show.
+    const before = await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      return window.scrollY;
+    });
+    expect(before).toBeGreaterThan(0);
+    await expect(page.getByRole("heading", { name: /Round created/ })).toBeAttached();
+    await expect(page.getByRole("button", { name: "Show older activity" })).toHaveCount(0);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await expect(trigger).toBeFocused();
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
     const times = await page

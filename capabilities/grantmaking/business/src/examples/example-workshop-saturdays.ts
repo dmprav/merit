@@ -83,7 +83,7 @@ export const exampleWorkshopSaturdays = {
         contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
         reviewer: "Sam Morgan",
         applicationVersion: 1,
-        criteriaVersion: 1,
+        criteriaVersion: 2,
         criteria: criteria,
         status: "received",
         recorder: null,
@@ -94,7 +94,7 @@ export const exampleWorkshopSaturdays = {
         contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
         reviewer: "Jules Patel",
         applicationVersion: 2,
-        criteriaVersion: 1,
+        criteriaVersion: 2,
         criteria: criteria,
         status: "outstanding",
         recorder: null,
@@ -112,7 +112,7 @@ export const exampleWorkshopSaturdays = {
           {
             content: {
               applicationVersion: 1,
-              criteriaVersion: 1,
+              criteriaVersion: 2,
               date: "2027-01-14",
               position: "Fund",
               amount: encodeMoney(fromMinorUnits(1800000n)),

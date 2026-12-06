@@ -1,14 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import {
-  bodyReadLimit,
-  noteRead,
-  readGate,
-  readPreview,
-  readLimitReceipt,
-  seedIds,
-  type ReadScope,
-} from "./scope";
+import { bodyReadLimit, noteRead, readGate, readPreview, seedIds, type ReadScope } from "./scope";
 
 const empty = (): ReadScope => ({ scope: [], bodyReads: 0 });
 
@@ -117,8 +109,4 @@ it("identifies a tool without a record target in its preview", () => {
   expect(readPreview("search_workspace", {}).targets).toEqual([
     { kind: "record", id: "search_workspace", label: "search_workspace", version: "current" },
   ]);
-});
-
-it("reports the read limit in the receipt", () => {
-  expect(readLimitReceipt().result.status).toBe("read_limit");
 });

@@ -4,6 +4,7 @@ import { encodeMoney, sum, parseMoney } from "@merit/money";
 import { aiReviewInput, verifyAiReviewOutput } from "@merit/reviews/domain";
 
 import { exampleAiReviewProvider, exampleAiReviews } from "./example-ai-reviews";
+import { criteria, criteriaVersion1 } from "./example-criteria";
 import { exampleProjectsStart } from "./example-data";
 import { getExampleRound } from "./get-example-round";
 
@@ -48,7 +49,7 @@ it("counts conditional allocations in full and separates outdated from missing r
     remaining: { minorUnits: "800000", currency: "EUR" },
     committed: { minorUnits: "2400000", currency: "EUR" },
     available: { minorUnits: "3600000", currency: "EUR" },
-    reviews: { assigned: 6, submitted: 5, current: 4, outdated: 1, outstanding: 1, unknown: 0 },
+    reviews: { assigned: 6, submitted: 5, current: 3, outdated: 2, outstanding: 1, unknown: 0 },
   });
   assert.isDefined(round.applications[2]);
   assert.isDefined(round.applications[2].assessments[1]);
@@ -58,6 +59,52 @@ it("counts conditional allocations in full and separates outdated from missing r
   ]);
   expect(round.applications[2].assessments[1].submission).toBeNull();
   expect(encodeMoney(round.applications[2].managerRecommendation!.allocation).minorUnits).toBe("0");
+});
+
+it("leaves only Sam Morgan's Neighbour Table assessment on the first criteria version", () => {
+  const round = getExampleRound();
+  const reviews = round.applications.flatMap((application) => [
+    ...application.reviews.requests.map((request) => ({
+      reviewer: request.reviewer,
+      criteriaVersion: request.criteriaVersion,
+      application: application.title,
+      kind: "request",
+    })),
+    ...application.reviews.assessments.flatMap((assessment) =>
+      assessment.versions.map((version) => ({
+        reviewer: assessment.reviewer,
+        criteriaVersion: version.content.criteriaVersion,
+        application: application.title,
+        kind: "assessment",
+      })),
+    ),
+  ]);
+  const older = reviews.filter((review) => review.criteriaVersion === 1);
+
+  expect(round.criteriaVersion).toBe(2);
+  expect(round.criteriaHistory.map((entry) => entry.version)).toEqual([1, 2]);
+  expect(older.map(({ application, reviewer, kind }) => [application, reviewer, kind])).toEqual([
+    ["Neighbour Table", "Sam Morgan", "request"],
+    ["Neighbour Table", "Sam Morgan", "assessment"],
+  ]);
+  expect(round.criteriaHistory[0]?.criteria.map(({ id }) => id)).toEqual(
+    round.criteria.map(({ id }) => id),
+  );
+});
+
+it("differs between criteria versions only in the Community connection description", () => {
+  const changed = criteria.flatMap((criterion, index) => {
+    const earlier = criteriaVersion1[index]!;
+    return Object.keys(criterion)
+      .filter(
+        (field) =>
+          criterion[field as keyof typeof criterion] !== earlier[field as keyof typeof earlier],
+      )
+      .map((field) => `${criterion.title}.${field}`);
+  });
+
+  expect(criteria).toHaveLength(criteriaVersion1.length);
+  expect(changed).toEqual(["Community connection.description"]);
 });
 
 it("keeps each read independent", () => {

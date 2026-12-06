@@ -1,14 +1,13 @@
 import { and, eq } from "drizzle-orm";
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
-import type { Transaction } from "@merit/db";
+import type { LockedWorkspace } from "@merit/organizations/locks";
 
 import { reviewRequests } from "../schema";
 
 /** Applications where the contact still has an outstanding review request, which blocks archival. */
 export const outstandingContactRequests = (
-  tx: Transaction,
-  organizationId: string,
+  { tx, organizationId }: LockedWorkspace,
   contactId: string,
 ) =>
   tx

@@ -14,9 +14,9 @@ export type AssistantRuntimeCatalog = AssistantCatalog & {
   readObservation?: (input: Record<string, unknown>) => Promise<ReturnType<typeof readObservation>>;
   /**
    * Put the failed message of a saved ticket back to `pending`, in the retry's own transaction,
-   * so its workflow sends it again. Nothing else makes a failed message deliverable.
+   * so its workflow sends it again. Returns whether the message went back to pending.
    */
-  retryDelivery: (ticket: DeliveryTicket) => Promise<void>;
+  retryDelivery: (ticket: DeliveryTicket) => Promise<boolean>;
   /** Where the saved message stands now. `pending` means a later step asks again. */
   deliver: (ticket: DeliveryTicket) => Promise<"sent" | "failed" | "unavailable" | "pending">;
 };

@@ -7,6 +7,7 @@ import { Calendar } from "../../components/calendar/calendar";
 import { DateField } from "../../components/fields/date-field/date-field";
 import { Icon } from "../../components/icon/icon";
 import { Tooltip } from "../../components/tooltip/tooltip";
+import { isComposing } from "../../foundations/is-composing";
 import styles from "./date-choice.module.css";
 
 type DateChoiceProps = {
@@ -67,7 +68,7 @@ export const DateChoice = ({
     <div className={styles.picker}>
       <DateField
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing || isDisabled) {
+          if (event.key !== "Enter" || isComposing(event.nativeEvent) || isDisabled) {
             return;
           }
           event.preventDefault();

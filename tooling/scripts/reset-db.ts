@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
 import { resetWorktreeDatabase } from "../agents/worktree/reset.ts";
-import { loadRepoEnvLocal } from "../env.ts";
 import { REPO_ROOT } from "../paths.ts";
 import {
   DEFAULT_COMPOSE_DATABASE_URL,
@@ -137,18 +136,15 @@ export const resetLocalDatabase = async ({
   return target;
 };
 
-const readEnvLocalDatabaseUrl = (repoRoot: string): string | undefined => {
-  const envFile = resolve(repoRoot, ".env.local");
-  return existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8")).DATABASE_URL : undefined;
-};
-
 const runCli = async () => {
-  loadRepoEnvLocal(REPO_ROOT);
-  await resetLocalDatabase({
-    cwd: REPO_ROOT,
-    env: process.env,
-    worktreeDatabaseUrl: readEnvLocalDatabaseUrl(REPO_ROOT),
-  });
+  const envFile = resolve(REPO_ROOT, ".env.local");
+  let worktreeDatabaseUrl: string | undefined;
+  if (existsSync(envFile)) {
+    process.loadEnvFile(envFile);
+    worktreeDatabaseUrl = parseEnv(readFileSync(envFile, "utf8")).DATABASE_URL;
+  }
+
+  await resetLocalDatabase({ cwd: REPO_ROOT, env: process.env, worktreeDatabaseUrl });
 };
 
 if (import.meta.main) {

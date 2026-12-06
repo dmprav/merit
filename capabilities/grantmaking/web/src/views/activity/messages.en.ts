@@ -1,9 +1,9 @@
 export const activityMessages = {
   activity: {
     title: "Activity",
-    openDetails: "{{action}}: {{record}} — view event details",
+    details: "Details",
+    detailsLabel: "Details: {{action}}, {{record}}",
     record: "Record",
-    recordedAt: "Recorded at",
     source: "Source",
     reason: "Reason",
     person: "Person",

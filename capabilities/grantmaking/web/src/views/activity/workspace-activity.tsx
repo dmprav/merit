@@ -2,19 +2,16 @@ import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ActivityAction, ActivityEntry, ActivityPerson } from "@merit/grantmaking/api";
-import { ActionProvenance } from "@merit/ui/action-provenance";
 import { Attribution } from "@merit/ui/attribution";
 import { Button } from "@merit/ui/button";
 import { CollectionFilter, CollectionToolbar } from "@merit/ui/collection-toolbar";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
-import { DialogContent, SidePanel } from "@merit/ui/dialog";
-import { Reading, Stack } from "@merit/ui/layout";
+import { Disclosure } from "@merit/ui/disclosure";
 import { CollectionRecovery, useCollectionRecovery } from "@merit/ui/paged-content";
 import { Text } from "@merit/ui/text";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
-import { Timestamp } from "@merit/ui/timestamp";
 
 import type { ActivityFilters } from "../../contracts/pages";
+import { ActivityDetails, detailFacts } from "./activity-details";
 import styles from "./workspace-activity.module.css";
 
 export type { ActivityFilters };
@@ -316,26 +313,13 @@ const ActivityEvent = ({
   const { t } = useTranslation(["fundingRounds", "contacts"]);
   const recordTitle = entry.record?.title || entry.subject.name || t("activity.unavailableRecord");
   const action = t(actionLabel(entry.action));
+  const facts = detailFacts(entry);
   return (
     <TimelineEntry
       headingLevel={2}
       title={
         <span className={styles.action}>
-          <SidePanel
-            title={action}
-            trigger={
-              <Button
-                variant="inline"
-                aria-label={t("activity.openDetails", { action, record: recordTitle })}
-              >
-                {action}
-              </Button>
-            }
-          >
-            <DialogContent>
-              <ActivityDetails entry={entry} renderRecordLink={renderRecordLink} />
-            </DialogContent>
-          </SidePanel>
+          {action}
           <span className={styles.record}>
             {entry.record ? (
               renderRecordLink(entry.record, recordTitle)
@@ -352,47 +336,17 @@ const ActivityEvent = ({
           recordedAt={entry.recordedAt}
         />
       }
-    />
-  );
-};
-
-const ActivityDetails = ({
-  entry,
-  renderRecordLink,
-}: {
-  entry: ActivityEntry;
-  renderRecordLink: WorkspaceActivityProps["renderRecordLink"];
-}) => {
-  const { t } = useTranslation(["fundingRounds", "contacts"]);
-  const recordTitle = entry.record?.title || entry.subject.name || t("activity.unavailableRecord");
-  return (
-    <Stack gap={5}>
-      <DescriptionList layout="rows">
-        <DescriptionListItem label={t("activity.record")}>
-          {entry.record ? renderRecordLink(entry.record, recordTitle) : recordTitle}
-          {!entry.record && entry.subject.name && (
-            <Text variant="missing">{t("activity.unavailableRecord")}</Text>
-          )}
-        </DescriptionListItem>
-        <DescriptionListItem label={t("activity.person")}>
-          {entry.actor || t("contacts:unknownPerson")}
-        </DescriptionListItem>
-        <DescriptionListItem label={t("activity.recordedAt")}>
-          <Timestamp value={entry.recordedAt} />
-        </DescriptionListItem>
-        <DescriptionListItem label={t("activity.source")}>
-          <ActionProvenance value={entry.provenance} detail />
-        </DescriptionListItem>
-      </DescriptionList>
-      {entry.reason && (
-        <DescriptionList>
-          <DescriptionListItem label={t("activity.reason")}>
-            <Reading prose={false} as="p">
-              {entry.reason}
-            </Reading>
-          </DescriptionListItem>
-        </DescriptionList>
+    >
+      {facts && (
+        <div className={styles.details}>
+          <Disclosure
+            title={t("activity.details")}
+            aria-label={t("activity.detailsLabel", { action, record: recordTitle })}
+          >
+            <ActivityDetails facts={facts} />
+          </Disclosure>
+        </div>
       )}
-    </Stack>
+    </TimelineEntry>
   );
 };

@@ -8,6 +8,7 @@ import { maxContractMembers } from "./lint-contract-members.ts";
 import { noHardcodedMembershipRoleCheck } from "./lint-membership-roles.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
 import { noServerModuleLet } from "./lint-server-state.ts";
+import { preferSharedToolingClients } from "./lint-tooling-clients.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
 import { preferSharedFakeTimerWait } from "./lint-vitest-timers.ts";
 
@@ -103,5 +104,6 @@ export default definePlugin({
     "no-raw-app-route-literals": noRawAppRouteLiterals,
     "no-server-module-let": noServerModuleLet,
     "prefer-shared-fake-timer-wait": preferSharedFakeTimerWait,
+    "prefer-shared-tooling-clients": preferSharedToolingClients,
   },
 });

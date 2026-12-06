@@ -1,7 +1,6 @@
 import { posix } from "node:path";
 
 import { normalizeRepoPath } from "../../cli.ts";
-import { VISUAL_TARGETS } from "../../visual-targets.ts";
 import type {
   SelectedStory,
   StorybookIndexEntry,
@@ -15,7 +14,6 @@ export const MAX_CANDIDATE_STORIES = 40;
 /** i18n barrel files that aggregate messages across views; do not fan out through them transitively. */
 const isMessageAggregator = (path: string): boolean => /(?:^|\/)messages\.tsx$/u.test(path);
 
-const VISUAL_TARGET_IDS = VISUAL_TARGETS.map((target) => target.id);
 const BROAD_INDIRECT_THRESHOLD = 10;
 
 type IndexedStory = Omit<SelectedStory, "direct">;
@@ -242,20 +240,20 @@ const pickIndirectCandidates = ({
  * - Takes all variants of the nearest story files first (direct imports `distance <= 1`, or the
  *   closest non-preview distance when a CSS module or capability entrypoint sits between the edited
  *   file and its owning story), then fills remaining candidate budget from indirect files—prioritizing
- *   curated `VISUAL_TARGETS` when a change reaches every story or fans out broadly.
+ *   curated stories when a change reaches every story or fans out broadly.
  */
 export const selectStoriesForPr = ({
   changedPaths,
   indexEntries,
   importers,
   maxStories = MAX_CANDIDATE_STORIES,
-  priorityStoryIds = VISUAL_TARGET_IDS,
+  priorityStoryIds,
 }: {
   changedPaths: readonly string[];
   indexEntries: Readonly<Record<string, StorybookIndexEntry>>;
   importers: ReadonlyMap<string, ReadonlySet<string>>;
   maxStories?: number;
-  priorityStoryIds?: readonly string[];
+  priorityStoryIds: readonly string[];
 }): { selected: SelectedStory[]; affected: AffectedStoryFiles } => {
   const changed = [...new Set(changedPaths.map(normalizeRepoPath).filter(Boolean))];
   const storiesByFile = groupStoriesByFile(indexEntries);

@@ -1,4 +1,4 @@
-import { evaluateMemberAccess, type OrganizationSubject } from "@merit/access";
+import { evaluateMemberAccess, permits, type OrganizationSubject } from "@merit/access";
 import type { Provenance } from "@merit/identity";
 
 export * from "./audit-actions";
@@ -21,13 +21,19 @@ export const revokesIssuedInvitations = (
   after: OrganizationSubject["administration"] | null,
 ) => after === null || (before === "administrator" && after === "none");
 
+const canAssessGrants = (role: OrganizationSubject["role"]) => {
+  const organizationId = "workspace";
+  return permits(
+    { userId: "member", organizationId, active: true, administration: "none", role },
+    "assess_grants",
+    { organizationId },
+  );
+};
+
 export const revokesReviewAccess = (
   before: OrganizationSubject["role"],
   after: OrganizationSubject["role"] | null,
-) =>
-  (before === "reviewer" || before === "program_manager") &&
-  after !== "reviewer" &&
-  after !== "program_manager";
+) => canAssessGrants(before) && (after === null || !canAssessGrants(after));
 
 /** Team keeps a committee reader's existing role but cannot grant it to anyone else. */
 export const grantsCommitteeReadership = (
