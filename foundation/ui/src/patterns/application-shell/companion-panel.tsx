@@ -15,7 +15,6 @@ import {
   FrameOutlineContext,
   frameRoot,
 } from "../../components/dialog/frame";
-import framedStyles from "../../components/dialog/framed-dialog.module.css";
 import { ModalFrame } from "../../components/dialog/modal-frame";
 import { pushQuery, useMediaQuery } from "../../foundations/viewport";
 import styles from "./companion-panel.module.css";
@@ -117,7 +116,7 @@ const closeOnEscape = (onClose: () => void) => (event: KeyboardEvent<HTMLElement
   }
 };
 
-/** Below 1400 pixels the panel is a modal sheet, like a side panel. */
+/** Below 1400 pixels the panel is a modal sheet that slides in from the end edge. */
 const CompanionSheet = ({
   isOpen,
   onClose,
@@ -143,9 +142,9 @@ const CompanionSheet = ({
       }
     }}
     classNames={{
-      overlay: framedStyles.sidePanelOverlay,
-      modal: framedStyles.sidePanel,
-      dialog: framedStyles.sidePanelDialog,
+      overlay: styles.sheetOverlay,
+      modal: styles.sheet,
+      dialog: styles.sheetDialog,
     }}
     frame="end"
   >
