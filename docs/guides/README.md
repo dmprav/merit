@@ -41,4 +41,6 @@ repository root unless a guide says otherwise.
 | Write and maintain useful documentation                         | [Documentation](documentation.md)                   |
 | Provision organizations and verify invitation emails            | [Organizations](organizations.md)                   |
 
+For the Agent Desk switch, see [Pause Tier 1 auto-merge](repository-maintenance.md#pause-tier-1-auto-merge).
+
 [All documentation](../README.md)
