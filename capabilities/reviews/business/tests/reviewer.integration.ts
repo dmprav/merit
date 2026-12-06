@@ -4,12 +4,18 @@ import { sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
+import { lockApplicationCase } from "@merit/applications/locks";
 import { withAuditFailure, recordedEvents } from "@merit/audit/testing";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import { noContactGrantWork } from "@merit/contacts/testing";
 import { withDatabase } from "@merit/db";
 import { actor } from "@merit/organizations/testing/workspace";
-import { assignmentScope, writeScoped } from "@merit/organizations/transactions";
+import {
+  assignmentScope,
+  readWorkspace,
+  writeScoped,
+  writeWorkspace,
+} from "@merit/organizations/transactions";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import {
   createReviewerService,
@@ -18,10 +24,14 @@ import {
   saveApplicationReview,
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
+import { isCurrentAssessment } from "@merit/reviews/server/integrations";
 import { createInlineReviewerService } from "@merit/reviews/testing";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
+import { readCaseReviews } from "../src/server/persistence/commands/reviews";
+import { reviewStatuses } from "../src/server/persistence/overview";
 import { listPendingReviewerMessages } from "../src/server/persistence/reviewer-records";
+import { readReviewSummaryPage } from "../src/server/persistence/summary-entries";
 import { assessmentContent } from "./assessment-test";
 import { reviewerTest, sam } from "./reviewer-test";
 
@@ -614,6 +624,105 @@ it("requires an explanation for an amendment and records the new assessment vers
   );
   expect((await s.read()).assessment?.versions).toHaveLength(2);
   expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(1);
+});
+
+it("refuses a manager follow-up and keeps the reviewer's amendment current", async ({
+  database,
+  runtimeUrl,
+  restricted,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  expect(await s.submit(restricted)).toMatchObject({ status: "ok" });
+
+  await withDatabase(runtimeUrl, async (db) => {
+    const readReviews = () =>
+      readWorkspace(db, actor.userId, s.address.workspaceSlug, (tx) =>
+        readCaseReviews(tx, s.address.publicId),
+      );
+
+    const readEvents = () => recordedEvents(database.client, "target_type = 'assessment'");
+
+    const initial = await readReviews();
+    const events = await readEvents();
+    const content = assessmentContent();
+    const baseline = {
+      ...s.address,
+      expectedApplicationVersion: content.applicationVersion,
+      expectedCriteriaVersion: content.criteriaVersion,
+    };
+    const followUpId = randomUUID();
+    expect(
+      await saveApplicationReview(db, actor, {
+        ...baseline,
+        expectedRevision: initial.revision,
+        change: {
+          action: "record",
+          id: followUpId,
+          contactId: s.contactId,
+          previousId: s.assignmentId,
+          requestId: null,
+          content,
+        },
+      }),
+    ).toEqual({ status: "invalid", error: "reviewer_authored" });
+    expect(await readReviews()).toEqual(initial);
+    expect(await readEvents()).toEqual(events);
+
+    const reasoning = "Amended independent reasoning";
+    expect(await s.save(reasoning, "Corrected interpretation")).toMatchObject({ status: "ok" });
+    expect(await s.submit(restricted)).toMatchObject({ status: "ok" });
+    const amended = await readReviews();
+    expect(amended.assessments).toHaveLength(1);
+    expect(amended.assessments[0]?.versions.at(-1)?.content.reasoning).toBe(reasoning);
+
+    await writeWorkspace(db, actor.userId, s.address.workspaceSlug, async (tx) => {
+      const locked = await lockApplicationCase(tx, actor.userId, s.address);
+      assert(locked);
+      const { caseId, roundId } = locked;
+      const summary = await readReviewSummaryPage(
+        tx,
+        {
+          caseId,
+          roundId,
+          applicationVersion: content.applicationVersion,
+          criteriaVersion: content.criteriaVersion,
+          reviewRevision: amended.revision,
+        },
+        { limit: 10 },
+      );
+      expect(summary).toHaveLength(1);
+      expect(summary[0]).toMatchObject({
+        id: s.assignmentId,
+        kind: "assessment",
+        assessmentVersion: 2,
+      });
+      const statuses = reviewStatuses(
+        sql`${caseId}`,
+        sql`${content.applicationVersion}`,
+        sql`${roundId}`,
+        sql`${content.criteriaVersion}`,
+      );
+      expect(
+        (await tx.execute(sql`select id, assessment_version, status from ${statuses}`)).rows,
+      ).toEqual([{ id: s.assignmentId, assessment_version: 2, status: "current" }]);
+      expect(await isCurrentAssessment(locked, { id: s.assignmentId, version: 2 })).toBe(true);
+      expect(await isCurrentAssessment(locked, { id: s.assignmentId, version: 1 })).toBe(false);
+    });
+
+    const requestId = randomUUID();
+    expect(
+      await saveApplicationReview(db, actor, {
+        ...baseline,
+        expectedRevision: amended.revision,
+        change: { action: "request", id: requestId, contactId: s.contactId, replacesId: null },
+      }),
+    ).toMatchObject({ status: "ok" });
+    expect((await readReviews()).requests).toContainEqual(
+      expect.objectContaining({ id: requestId, status: "outstanding" }),
+    );
+  });
 });
 
 it("rejects a draft amount with more than two decimal places and leaves the draft unchanged", async ({

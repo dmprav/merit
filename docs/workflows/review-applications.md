@@ -77,12 +77,15 @@ and timestamps automatically. A change note is optional, and the manager does no
 have to classify the correction.
 
 Reviewers amend their own authenticated submissions with an explanation. Managers
-cannot edit those submissions or fulfil an invited assignment on the reviewer’s behalf.
+can request a follow-up from the reviewer. Managers cannot edit or record a
+follow-up assessment on an authenticated submission, or fulfil an invited
+assignment on the reviewer’s behalf.
 
-**Record follow-up assessment** captures a later judgment received from the reviewer,
-optionally fulfilling a follow-up request. Preserve the earlier assessment and its
-basis. Show the latest assessment first with earlier judgments and edit history
-available. Neither action makes the recording manager the author of the judgment.
+Use **Record follow-up assessment** on a manager-recorded assessment to capture
+a later judgment received from the reviewer, optionally fulfilling a follow-up
+request. Preserve the earlier assessment and its basis. Show the latest assessment
+first with earlier judgments and edit history available. Identify the manager who
+records or corrects the assessment separately from the reviewer.
 
 ## Ask Merit AI for another perspective
 
