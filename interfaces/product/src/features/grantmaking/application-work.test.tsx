@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterContextProvider,
 } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -193,9 +193,45 @@ it.each([
     );
     await user.click(screen.getByRole("button", { name: "Discard draft" }));
     expect(screen.queryByRole("button", { name: /Recover .* draft/ })).not.toBeInTheDocument();
+    const heading = kind === "decision" ? "Committee decision" : "Manager recommendation";
+    await waitFor(() => expect(screen.getByRole("heading", { name: heading })).toHaveFocus());
     expect(data[kind].save).toHaveBeenCalledOnce();
   },
 );
+
+it("reveals and focuses the reading heading after discarding an ended-round assessment", async () => {
+  const user = userEvent.setup();
+  const data = dataFor("ended-assessment");
+  data.reviews = {
+    draftKey: "ended-assessment",
+    workspaceSlug: "alder",
+    save: vi.fn(),
+    refresh: vi.fn(),
+  };
+  const { rerender } = renderApplication(data);
+  const assessment = data.application.reviews.assessments[0]!;
+  await user.click(screen.getByRole("button", { name: "All assessments" }));
+  await waitFor(() => expect(screen.getByRole("group", { name: "Reference" })).toHaveFocus());
+  await user.click(
+    screen.getByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: "Edit recorded assessment" }));
+  await user.type(
+    screen.getByRole("textbox", { name: "Assessment text" }),
+    " Some unfinished writing.",
+  );
+
+  rerender(view({ ...data, round: { ...data.round, endedAt: "2026-11-30T10:00:00.000Z" } }));
+  expect(screen.getByRole("region", { name: "Applicant submission" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+
+  expect(screen.queryByRole("region", { name: "Unsaved assessment" })).not.toBeInTheDocument();
+  await waitFor(() => {
+    const heading = screen.getByRole("heading", { name: /^Reviewer assessments/ });
+    expect(heading).toBeVisible();
+    expect(heading).toHaveFocus();
+  });
+});
 
 it("keeps assignment history accessible after ending the round and hides every reviewer command", async () => {
   const data = dataFor("history");

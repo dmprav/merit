@@ -44,6 +44,7 @@ type DecisionEditorProps = {
   onClose?: () => void | Promise<void>;
   children?: (slots: {
     summary: ReactNode;
+    headingRef: Ref<HTMLHeadingElement>;
     editor: ReactNode;
     action: ReactNode;
     recoveryAction: ReactNode;
@@ -71,7 +72,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
   } = props;
   const { t } = useTranslation("committeeDecisions");
   const unavailable = readOnlyReason(application, round);
-  const { editButton, markRestoreFocus } = useEditorFocusRestore();
+  const { editButton, headingRef, markRestoreFocus } = useEditorFocusRestore();
   const editor = useDecisionEditor({
     application,
     current: versions[0],
@@ -119,11 +120,16 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     onDraftChange,
     onSave: editor.save,
     close: editor.close,
+    onDiscard: () => {
+      markRestoreFocus(disabled || Boolean(unavailable));
+      void editor.close(true);
+    },
   };
 
   if (children) {
     return children({
       summary,
+      headingRef,
       action,
       closeAction,
       recoveryAction: !!unavailable && editor.canResume ? action : null,
@@ -133,7 +139,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
   return (
     <>
       <div className={localStyles.header}>
-        <SectionHeader title={t("section.title")} aside={action} />
+        <SectionHeader headingRef={headingRef} title={t("section.title")} aside={action} />
       </div>
       {summary}
       {renderDecisionWriting({ ...writingProps, closeAction })}
@@ -150,6 +156,7 @@ const renderDecisionWriting = ({
   ready: boolean;
   draft?: DecisionDraft;
   closeAction: ReactNode;
+  onDiscard: () => void;
 }): ReactNode => (isOpen ? <DecisionWriting {...props} /> : null);
 
 const DecisionWriting = ({
@@ -157,12 +164,14 @@ const DecisionWriting = ({
   unavailable,
   draft,
   closeAction,
+  onDiscard,
   ...props
 }: Omit<DecisionFormProps, "initialDraft"> & {
   ready: boolean;
   unavailable: ReadOnlyReason | null;
   draft?: DecisionDraft;
   closeAction: ReactNode;
+  onDiscard: () => void;
 }) => {
   const { t } = useTranslation("committeeDecisions");
   const [denied, setDenied] = useState<
@@ -196,7 +205,7 @@ const DecisionWriting = ({
           title={t("editor.retained")}
           message={t(reason)}
           textToCopy={text}
-          onDiscard={() => void props.close(true)}
+          onDiscard={onDiscard}
         />
         {closeAction}
       </DialogContent>

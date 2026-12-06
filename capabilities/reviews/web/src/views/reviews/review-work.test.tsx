@@ -227,6 +227,24 @@ it("keeps request and assessment actions disabled until a retained draft is disc
   expect(data.save).not.toHaveBeenCalled();
 });
 
+it("focuses the reading heading after discarding a draft in an ended round", async () => {
+  const { user, props, rerender } = renderReview();
+  const form = await openCorrection(user);
+  await user.type(
+    form.getByRole("textbox", { name: "Assessment text" }),
+    " Some unfinished writing.",
+  );
+
+  rerender(<ReviewWork {...props} readOnly />);
+  const retained = within(screen.getByRole("region", { name: "Unsaved assessment" }));
+  await user.click(retained.getByRole("button", { name: "Discard draft" }));
+
+  expect(screen.queryByRole("region", { name: "Unsaved assessment" })).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: /^Reviewer assessments/ })).toHaveFocus(),
+  );
+});
+
 it("disables all review actions during a request cancellation and restores them after failure", async () => {
   const { user, data } = renderReview({
     application: { ...application, reviews: { ...application.reviews, requests: [request] } },

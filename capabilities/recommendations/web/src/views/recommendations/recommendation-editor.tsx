@@ -53,6 +53,7 @@ type RecommendationEditorProps = {
   onClose?: () => void | Promise<void>;
   children?: (slots: {
     summary: ReactNode;
+    headingRef: Ref<HTMLHeadingElement>;
     editor: ReactNode;
     action: ReactNode;
     recoveryAction: ReactNode;
@@ -80,7 +81,7 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
   } = props;
   const { t } = useTranslation("fundingRecommendations");
   const unavailable = readOnlyReason(application, round);
-  const { editButton, markRestoreFocus } = useEditorFocusRestore();
+  const { editButton, headingRef, markRestoreFocus } = useEditorFocusRestore();
   const editor = useRecommendationEditor({
     application,
     ready,
@@ -131,11 +132,16 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
     onDraftChange,
     onSave: editor.save,
     close: editor.close,
+    onDiscard: () => {
+      markRestoreFocus(disabled || Boolean(unavailable));
+      void editor.close(true);
+    },
   };
 
   if (children) {
     return children({
       summary,
+      headingRef,
       action,
       closeAction,
       recoveryAction: !!unavailable && editor.canResume ? action : null,
@@ -144,6 +150,7 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
   }
   return (
     <RecommendationSection
+      headingRef={headingRef}
       action={action}
       summary={summary}
       editor={renderRecommendationWriting({ ...writingProps, closeAction })}
@@ -160,6 +167,7 @@ const renderRecommendationWriting = ({
   ready: boolean;
   draft?: RecommendationDraft;
   closeAction: ReactNode;
+  onDiscard: () => void;
 }): ReactNode => (isOpen ? <RecommendationWriting {...props} /> : null);
 
 const RecommendationSummaryContent = ({
@@ -180,10 +188,12 @@ const RecommendationSummaryContent = ({
 };
 
 const RecommendationSection = ({
+  headingRef,
   action,
   summary,
   editor,
 }: {
+  headingRef: Ref<HTMLHeadingElement>;
   action: ReactNode;
   summary: ReactNode;
   editor: ReactNode;
@@ -192,7 +202,11 @@ const RecommendationSection = ({
   return (
     <>
       <div className={localStyles.header}>
-        <SectionHeader title={t("applications.recommendation")} aside={action} />
+        <SectionHeader
+          headingRef={headingRef}
+          title={t("applications.recommendation")}
+          aside={action}
+        />
       </div>
       {summary}
       {editor}
@@ -205,12 +219,14 @@ const RecommendationWriting = ({
   unavailable,
   draft,
   closeAction,
+  onDiscard,
   ...props
 }: Omit<RecommendationFormProps, "initialDraft"> & {
   ready: boolean;
   unavailable: ReadOnlyReason | null;
   draft?: RecommendationDraft;
   closeAction: ReactNode;
+  onDiscard: () => void;
 }) => {
   const { t } = useTranslation("fundingRecommendations");
   const [denied, setDenied] = useState<
@@ -240,7 +256,7 @@ const RecommendationWriting = ({
           title={t("editor.retained")}
           message={t(reason)}
           textToCopy={text}
-          onDiscard={() => void props.close(true)}
+          onDiscard={onDiscard}
         />
         {closeAction}
       </DialogContent>

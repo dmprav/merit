@@ -1,4 +1,4 @@
-import { type ReactNode, type ComponentProps } from "react";
+import { type ReactNode, type ComponentProps, type Ref } from "react";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
 import { type ApplicationIntake, type IntakeSession } from "@merit/applications-web/work";
@@ -29,6 +29,8 @@ export type ApplicationViewProps = {
   /** The committee's decision versions, newest first, shown above the recommendation. */
   decisionVersions?: readonly DecisionVersion[];
   decisionAction?: ReactNode;
+  recommendationHeadingRef?: Ref<HTMLHeadingElement>;
+  decisionHeadingRef?: Ref<HTMLHeadingElement>;
   recoveryActions?: { recommendation?: ReactNode; decision?: ReactNode };
   /** Names the open editor in the work pane; the recommendation unless another is open. */
   editorTitle?: string;

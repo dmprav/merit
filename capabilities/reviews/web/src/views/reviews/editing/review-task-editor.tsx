@@ -139,9 +139,11 @@ const ReviewEditor = ({
 export const RetainedReview = ({
   work,
   ended = false,
+  onDiscard,
 }: {
   work: ReturnType<typeof useReview>;
   ended?: boolean;
+  onDiscard?: () => void;
 }) => {
   const { t } = useTranslation("reviews");
   const { draft } = work;
@@ -156,7 +158,7 @@ export const RetainedReview = ({
       message={t(ended ? "roundEndedDraft" : "assessmentUnavailable")}
       textToCopy={text}
       isDisabled={work.saving}
-      onDiscard={work.discard}
+      onDiscard={onDiscard ?? work.discard}
     >
       {text
         .split("\n\n")
