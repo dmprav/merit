@@ -3,12 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { MessagesProvider } from "@merit/i18n";
+
 import { MoneyField } from "./money-field";
 
 const Example = ({ initial = "" }: { initial?: string }) => {
   const [value, setValue] = useState(initial);
   return (
-    <>
+    <MessagesProvider messages={{}}>
       <MoneyField
         label="Amount"
         value={value}
@@ -20,7 +22,7 @@ const Example = ({ initial = "" }: { initial?: string }) => {
       <button type="button" onClick={() => setValue("")}>
         Discard
       </button>
-    </>
+    </MessagesProvider>
   );
 };
 
@@ -35,6 +37,22 @@ it("rejects typed excess precision with feedback associated with the field", asy
     "Use up to two decimal places. Euros Proposed funding.",
   );
 });
+
+it.each(["€1,000.00", "-", "10k"])(
+  "announces amount-entry guidance after rejecting %s",
+  async (text) => {
+    const user = userEvent.setup();
+    render(<Example />);
+    const input = screen.getByRole("textbox", { name: "Amount" });
+    await user.click(input);
+    await user.paste(text);
+
+    const guidance = "Amount unchanged. Enter an amount such as 1234.50.";
+    expect(input).toHaveValue("");
+    expect(screen.getByRole("status")).toHaveTextContent(guidance);
+    expect(input).toHaveAccessibleDescription(`${guidance} Euros Proposed funding.`);
+  },
+);
 
 it("clears rejection feedback when the value is replaced from outside the field", async () => {
   const user = userEvent.setup();
@@ -96,6 +114,7 @@ it("allows deleting a range from invalid text without allowing a shorter invalid
   await user.tripleClick(input);
   await user.paste("12.345");
   expect(input).toHaveValue("123.4567");
+  expect(screen.getByRole("status")).toHaveTextContent("Use up to two decimal places.");
   await user.keyboard("{Home}{ArrowRight>4/}{Delete}");
   expect(input).toHaveValue("123.567");
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
@@ -110,13 +129,15 @@ it("does not normalize a read-only value when focus leaves it", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(
-    <MoneyField
-      label="Amount"
-      value="12.5"
-      onChange={onChange}
-      isReadOnly
-      precisionMessage="Use up to two decimal places."
-    />,
+    <MessagesProvider messages={{}}>
+      <MoneyField
+        label="Amount"
+        value="12.5"
+        onChange={onChange}
+        isReadOnly
+        precisionMessage="Use up to two decimal places."
+      />
+    </MessagesProvider>,
   );
   await user.tab();
   await user.tab();

@@ -45,7 +45,8 @@ explanations inside the menu where people compare options.
 ## Enter money without rounding
 
 Use `MoneyField` for controlled decimal money text, or `FormMoneyField` with a
-shared form. Features supply the currency prefix, labels, and precision message, and retain
+shared form. Features supply the currency prefix, labels, and the message for excess decimals.
+The field provides shared amount-entry guidance for other rejected edits. Features retain
 responsibility for required amounts, allowed funding positions, and save validation.
 
 <Canvas of={MoneyFields.Default} />
