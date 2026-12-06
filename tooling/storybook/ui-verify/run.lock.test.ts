@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type * as AuditModule from "./audit.ts";
+import { runTargetsInBrowser } from "./audit.ts";
 import type { RunContext } from "./cleanup.ts";
 import { parseUiVerifyArgs } from "./cli.ts";
 import type * as OutputModule from "./output.ts";
@@ -51,10 +52,10 @@ vi.mock("./audit.ts", async (importOriginal) => ({
     launchesStarted += 1;
     return pendingLaunch ?? stubBrowser;
   },
-  runTargetsInBrowser: async () => {
+  runTargetsInBrowser: vi.fn(async () => {
     observe("targets checked");
     return [];
-  },
+  }),
 }));
 
 vi.mock("./output.ts", async (importOriginal) => {
@@ -97,6 +98,22 @@ describe("runUiVerify output lock", () => {
       { step: "Storybook stopped", locked: true, published: true },
     ]);
     expect(existsSync(join(observedOutDir, ".ui-verify.lock"))).toBe(false);
+  });
+
+  it("passes the CLI tab-stop limit to the host browser audit", async () => {
+    observedOutDir = mkdtempSync(join(tmpdir(), "merit-ui-verify-tab-stop-limit-"));
+
+    await runUiVerify(parseUiVerifyArgs(["--out", observedOutDir, "--max-tab-stops", "250"]), {
+      repoRoot: observedOutDir,
+      log: () => undefined,
+      runContainer: () => {
+        throw new Error("This run does not delegate to the container.");
+      },
+    });
+
+    expect(runTargetsInBrowser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ maxTabStops: 250 }),
+    );
   });
 
   it("closes a browser still launching when interrupted before releasing the output directory", async () => {

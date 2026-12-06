@@ -40,16 +40,20 @@ describe("planRun", () => {
       update: false,
       screenshotsDir: "/repo/.tmp/ui-verify/screenshots",
       viewports: ["desktop", "mobile"],
+      maxTabStops: undefined,
       storybook: { filters: [] },
     });
   });
 
   it("plans routes on the app server mode they need, without Storybook", () => {
-    expect(plan(["--route", "/demo,/app/alder/rounds", "--viewport", "mobile"])).toEqual({
+    expect(
+      plan(["--route", "/demo,/app/alder/rounds", "--viewport", "mobile", "--max-tab-stops", "80"]),
+    ).toEqual({
       kind: "host",
       update: false,
       screenshotsDir: "/repo/.tmp/ui-verify/screenshots",
       viewports: ["mobile"],
+      maxTabStops: 80,
       app: {
         mode: "workspace",
         targets: [
