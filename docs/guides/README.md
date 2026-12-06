@@ -31,14 +31,15 @@ repository root unless a guide says otherwise.
 
 ## Operate and maintain Merit
 
-| To…                                                             | Read…                                               |
-| --------------------------------------------------------------- | --------------------------------------------------- |
-| Connect an authenticated client to workspace data and actions   | [MCP connections](mcp.md)                           |
-| Configure a provider and use the workspace assistant backend    | [Merit AI](merit-ai.md)                             |
-| Configure MCP authentication and verify delegated access        | [MCP operations](mcp-operations.md)                 |
-| Configure hosting, preview, and publish the application         | [Deployment](deployment.md)                         |
-| Maintain GitHub branch rules, security, and pull request checks | [Repository maintenance](repository-maintenance.md) |
-| Write and maintain useful documentation                         | [Documentation](documentation.md)                   |
-| Provision organizations and verify invitation emails            | [Organizations](organizations.md)                   |
+| To…                                                             | Read…                                                                  |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Connect an authenticated client to workspace data and actions   | [MCP connections](mcp.md)                                              |
+| Configure a provider and use the workspace assistant backend    | [Merit AI](merit-ai.md)                                                |
+| Configure MCP authentication and verify delegated access        | [MCP operations](mcp-operations.md)                                    |
+| Configure hosting, preview, and publish the application         | [Deployment](deployment.md)                                            |
+| Maintain GitHub branch rules, security, and pull request checks | [Repository maintenance](repository-maintenance.md)                    |
+| Pause or resume automatic merges for Tier 1 agent pull requests | [Tier 1 auto-merge](repository-maintenance.md#pause-tier-1-auto-merge) |
+| Write and maintain useful documentation                         | [Documentation](documentation.md)                                      |
+| Provision organizations and verify invitation emails            | [Organizations](organizations.md)                                      |
 
 [All documentation](../README.md)
