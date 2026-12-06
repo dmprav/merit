@@ -199,6 +199,34 @@ const tokenLength = (page: Page, token: string) =>
     return height;
   }, token);
 
+const headerRowHeight = (heading: Locator) =>
+  heading.locator("..").evaluate((row) => row.getBoundingClientRect().height);
+
+test.describe("quiet section header heights on a coarse pointer", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("only a lone section without actions uses the compact row height", async ({ page }) => {
+    await open(page, "patterns-sections--work-pane");
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    const pane = page.getByRole("complementary", { name: "Application work" });
+    const touchHeight = await tokenLength(page, "--target-touch");
+
+    expect(await headerRowHeight(pane.getByRole("heading", { name: "Application details" }))).toBe(
+      touchHeight,
+    );
+    expect(await headerRowHeight(pane.getByRole("heading", { name: "Staff summary" }))).toBe(
+      touchHeight,
+    );
+
+    await open(page, "features-demo-guidance--open");
+    const heading = page
+      .getByRole("dialog", { name: "Demo guide" })
+      .getByRole("heading", { name: "Before the committee meets" });
+
+    expect(await headerRowHeight(heading)).toBe(await tokenLength(page, "--button-height"));
+  });
+});
+
 /** Each boundary between sibling sections in a Sections container, and the space above its footer. */
 const boundaries = (container: Locator) =>
   container.evaluate((node) => {

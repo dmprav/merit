@@ -11,6 +11,13 @@
   .header[data-emphasis="quiet"] > :first-child {
     min-height: var(--target-touch);
   }
+
+  /* Only sibling sections count here, so a footer can follow a lone section. */
+  [data-section]:nth-child(1 of [data-section]):nth-last-child(1 of [data-section])
+    > .header[data-emphasis="quiet"]
+    > :first-child:not(:has(> .aside > :not(:empty))) {
+    min-height: var(--button-height);
+  }
 }
 
 .meta {
