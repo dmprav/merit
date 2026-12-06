@@ -126,10 +126,28 @@ const readGitDirectory = (tokens, index) => {
 };
 
 /**
+ * Match a long option at or beyond its shortest unambiguous prefix.
+ * @param {string} token
+ * @param {string} full
+ * @param {number} minLength
+ */
+export const isOption = (token, full, minLength) => {
+  const name = token.split("=")[0] ?? "";
+  return name.length >= minLength && full.startsWith(name) && name.startsWith("--");
+};
+
+/** @param {string} token @param {string} next */
+const readConfigKey = (token, next) => {
+  const assignment =
+    token === "-c" || token === "--config-env" ? next : /^--config-env=(.*)$/.exec(token)?.[1];
+  return assignment?.split("=", 1)[0] ?? "";
+};
+
+/**
  * Parse a git invocation and resolve its working directory through wrappers and git options.
  * @param {string[]} segment
  * @param {string} cwd
- * @returns {{ subcommand: string; subArgs: string[]; targetCwd: string } | null}
+ * @returns {{ subcommand: string; subArgs: string[]; configKeys: string[]; targetCwd: string } | null}
  */
 export const parseGitInvocation = (segment, cwd) => {
   const command = unwrapCommand(segment, cwd);
@@ -140,17 +158,24 @@ export const parseGitInvocation = (segment, cwd) => {
   }
   index += 1;
 
+  const configKeys = [];
   while (index < tokens.length) {
     const token = tokens[index] ?? "";
     if (!token.startsWith("-")) {
-      return { subcommand: token, subArgs: tokens.slice(index + 1), targetCwd };
+      return {
+        subcommand: token,
+        subArgs: tokens.slice(index + 1),
+        configKeys: configKeys.filter(Boolean),
+        targetCwd,
+      };
     }
     if (!token.startsWith("-C")) {
+      configKeys.push(readConfigKey(token, tokens[index + 1] ?? ""));
       index += GLOBAL_VALUE_FLAGS.has(token) ? 2 : 1;
       continue;
     }
     const { dir, next } = readGitDirectory(tokens, index);
-    if (!dir) {
+    if (dir === undefined) {
       return null;
     }
     targetCwd = resolve(targetCwd, dir);

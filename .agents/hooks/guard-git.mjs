@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 
-import { parseGitInvocation } from "./git-invocation.mjs";
+import { isHooksPathKey, writesHooksPath } from "./git-hooks-config.mjs";
+import { isOption, parseGitInvocation } from "./git-invocation.mjs";
 import { readHookInput } from "./hook-input.mjs";
 import { tokenizeSegments } from "./shell-command.mjs";
 
@@ -50,18 +51,6 @@ const checkoutKey = (cwd) => {
   }
 };
 
-/**
- * Whether `token` is `full` or a long-option abbreviation of at least `minLength` characters,
- * which git's option parser resolves to `full` when no other option shares the prefix.
- * @param {string} token
- * @param {string} full
- * @param {number} minLength
- */
-const isOption = (token, full, minLength) => {
-  const name = token.split("=")[0] ?? "";
-  return name.length >= minLength && full.startsWith(name) && name.startsWith("--");
-};
-
 /** @param {string} token */
 const isCommitNoVerify = (token) =>
   // These short options take a value, so the rest of their cluster is an argument.
@@ -98,6 +87,20 @@ const bypassesHooks = (subcommand, args) => {
     }
   }
   return false;
+};
+
+/** @param {string} subcommand @param {string[]} args @param {string[]} configKeys */
+const checkHookOptions = (subcommand, args, configKeys) => {
+  if (subcommand === "config" && writesHooksPath(args)) {
+    return "git config core.hooksPath";
+  }
+  if (subcommand !== "commit" && subcommand !== "push") {
+    return null;
+  }
+  if (configKeys.some(isHooksPathKey)) {
+    return `git ${subcommand} with core.hooksPath override`;
+  }
+  return bypassesHooks(subcommand, args) ? `git ${subcommand} --no-verify` : null;
 };
 
 /** @param {string[]} tokens */
@@ -278,9 +281,10 @@ const checkSegment = (tokens, cwd, mayBeOnMain) => {
   if (!parsed) {
     return null;
   }
-  const { subcommand, subArgs, targetCwd } = parsed;
-  if ((subcommand === "commit" || subcommand === "push") && bypassesHooks(subcommand, subArgs)) {
-    return `git ${subcommand} --no-verify`;
+  const { subcommand, subArgs, configKeys, targetCwd } = parsed;
+  const blockedHookOption = checkHookOptions(subcommand, subArgs, configKeys);
+  if (blockedHookOption) {
+    return blockedHookOption;
   }
   if (extractSwitchedBranch(subcommand, subArgs) === "main") {
     mayBeOnMain.add(checkoutKey(targetCwd));

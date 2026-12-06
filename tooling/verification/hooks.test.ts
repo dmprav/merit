@@ -281,6 +281,53 @@ it("blocks Git hook bypass flags while allowing dry runs and flag-like arguments
   }
 });
 
+it("blocks Git hooks-path overrides and writes while allowing config reads", () => {
+  const repo = initTempRepo();
+  try {
+    for (const command of [
+      'git -c "core.hooksPath=/tmp/example-hooks" commit -m update',
+      "git -C . --config-env=CORE.HOOKSPATH=MERIT_TEST_HOOKS push origin main",
+      "git -C '' --config-env=core.hooksPath=MERIT_TEST_HOOKS push origin main",
+      "true && git --config-env core.hooksPath=MERIT_TEST_HOOKS commit -m update",
+      "git status; git config --local core.hookspath /tmp/example-hooks",
+      "git config set core.hooksPath /tmp/example-hooks",
+      'git config --replace-all core.hooksPath ""',
+      "git config --rep core.hooksPath /tmp/example-hooks",
+      "git config --local --add core.hooksPath /tmp/example-hooks",
+      "git config --unset-all core.hooksPath",
+      "git config unset --all -- core.hooksPath",
+    ]) {
+      const blocked = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
+      expect(blocked.status, command).toBe(2);
+      expect(blocked.stderr).toContain("core.hooksPath");
+    }
+
+    for (const command of [
+      "git config core.hooksPath",
+      "git config --get core.hooksPath",
+      "git config --file ./config core.hooksPath",
+      "git config --get-regexp core.hooksPath 'hooks$'",
+      "git config get --default .git/hooks core.hooksPath",
+      "git config --list --show-origin",
+      "git config set user.name core.hooksPath",
+      "git -c user.name=Test commit -m core.hooksPath",
+      "git -c core.hooksPath=.vite-hooks/_ status",
+    ]) {
+      const allowed = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
+      expect(allowed.status, `${command}: ${allowed.stderr}`).toBe(0);
+    }
+
+    const overridden = runHook(
+      "guard-git.mjs",
+      { tool_input: { command: "git config set core.hooksPath .vite-hooks/_" } },
+      { cwd: repo, env: { MERIT_ALLOW_DESTRUCTIVE_GIT: "1" } },
+    );
+    expect(overridden.status, overridden.stderr).toBe(0);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 it("blocks Bash writes to applied migrations while allowing reads and new migrations", () => {
   const repo = initTempRepo();
   const migrations = "foundation/db/database/migrations";
