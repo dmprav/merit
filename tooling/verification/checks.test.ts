@@ -347,6 +347,42 @@ it("caps exported contract members at twelve in check:code", () => {
   });
 }, 65_000);
 
+it("counts imported and inherited contract members once", () => {
+  const source = `import type { SharedFields as Base } from "./base";
+
+type Local = Base & { member0: string };
+
+export type AtLimitOperations = Local;
+
+type Label = "draft" | "final";
+
+export type LabelService = Label;
+
+export type ComposedOperations = Local & { added: string };
+
+export interface InheritedService extends Base {
+  added: string;
+}
+
+export type AliasedDependencies = ComposedOperations;
+`;
+  withSource("contracts.ts", source, (path) => {
+    writeFileSync(
+      join(dirname(path), "base.ts"),
+      `export interface SharedFields {
+${contractMembers(12).join("")}}
+`,
+    );
+    const rejected = run(["lint", "--format", "json", path]);
+
+    expect(rejected.status, rejected.stdout + rejected.stderr).toBe(1);
+    expect(rejected.stdout.match(/merit\(max-contract-members\)/g)).toHaveLength(3);
+    for (const name of ["ComposedOperations", "InheritedService", "AliasedDependencies"]) {
+      expect(rejected.stdout).toContain(`${name} has 13 top-level members (maximum 12)`);
+    }
+  });
+}, 30_000);
+
 it.each(["contracts.test.ts", "contracts.stories.tsx", "contracts.fixtures.ts"])(
   "excludes %s from the contract member cap",
   (name) => {
