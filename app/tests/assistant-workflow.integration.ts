@@ -142,6 +142,7 @@ const receipts = async (url: RequestInfo | URL, init?: RequestInit) => {
 const snapshot = z.object({
   id: z.string(),
   status: z.string(),
+  pendingDelivery: z.literal(true).optional(),
   messages: z.array(
     z.object({ role: z.string(), text: z.string(), citations: z.array(source).optional() }),
   ),
@@ -346,6 +347,7 @@ it(
       return vi.waitFor(
         async () => {
           const saved = await open();
+          expect(saved.pendingDelivery).toBeUndefined();
           expect(saved.status).not.toBe("running");
           return saved;
         },
@@ -551,13 +553,18 @@ it(
     );
     expect(delivered).toEqual(["jo@example.test", "lee@example.test"]);
 
-    fetchModel.mockImplementationOnce(async (...args) => {
-      const sources = (await receipts(...args)).flatMap((item) => item.evidence);
-      return answer(`Invitations delivered. ${sources.map((s) => `[${s.key}]`).join(" ")}`);
+    const modelCalls = fetchModel.mock.calls.length;
+    const retried = await command({
+      action: "retry",
+      id,
+      previewId: group.id,
+      actionId: failed.id,
     });
-    expect(
-      (await command({ action: "retry", id, previewId: group.id, actionId: failed.id })).status,
-    ).toBe(202);
+    expect(retried.status).toBe(202);
+    expect(snapshot.parse(await retried.json())).toMatchObject({
+      status: "completed",
+      pendingDelivery: true,
+    });
     const completed = await untilSettled();
     expect(completed.status).toBe("completed");
     expect(
@@ -571,6 +578,7 @@ it(
       originalMessage.id,
     ]);
     expect(delivered.toSorted()).toEqual(reviewers.map((reviewer) => reviewer.email).toSorted());
+    expect(fetchModel).toHaveBeenCalledTimes(modelCalls);
   },
 );
 
