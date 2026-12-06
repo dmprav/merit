@@ -303,29 +303,40 @@ it("keeps the editor disabled while saving and restores edit-button focus after 
   );
 });
 
-it("presents a typed validation failure, retains the edited recommendation, and retries it", async () => {
-  const user = userEvent.setup();
-  const onSave = vi
-    .fn<ComponentProps<typeof RecommendationEditor>["onSave"]>()
-    .mockResolvedValueOnce({ status: "invalid", error: "application_not_ready" })
-    .mockResolvedValueOnce(null);
-  render(<EditableRecommendation onSave={onSave} />, { wrapper: GrantmakingMessagesProvider });
-  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
-  const reasoning = screen.getByLabelText(/Reasoning/);
-  await user.clear(reasoning);
-  await user.type(reasoning, "Preserve this reasoning through a failed save.");
-  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+it.each([
+  {
+    error: "application_not_ready",
+    message:
+      "Mark the application ready before recommending funding. You can record a deferral while information is missing.",
+  },
+  {
+    error: "allocation_total_too_large",
+    message: "The total proposed allocation is too large.",
+  },
+] as const)(
+  "presents $error, retains the edited recommendation, and retries it",
+  async ({ error, message }) => {
+    const user = userEvent.setup();
+    const onSave = vi
+      .fn<ComponentProps<typeof RecommendationEditor>["onSave"]>()
+      .mockResolvedValueOnce({ status: "invalid", error })
+      .mockResolvedValueOnce(null);
+    render(<EditableRecommendation onSave={onSave} />, { wrapper: GrantmakingMessagesProvider });
+    await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
+    const reasoning = screen.getByLabelText(/Reasoning/);
+    await user.clear(reasoning);
+    await user.type(reasoning, "Preserve this reasoning through a failed save.");
+    await user.click(screen.getByRole("button", { name: "Save recommendation" }));
 
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "Mark the application ready before recommending funding. You can record a deferral while information is missing.",
-  );
-  expect(reasoning).toHaveValue("Preserve this reasoning through a failed save.");
-  expect(reasoning).toBeEnabled();
-  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(reasoning).toHaveValue("Preserve this reasoning through a failed save.");
+    expect(reasoning).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Save recommendation" }));
 
-  await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
-  expect(onSave.mock.calls[1]).toEqual(onSave.mock.calls[0]);
-});
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    expect(onSave.mock.calls[1]).toEqual(onSave.mock.calls[0]);
+  },
+);
 
 it("previews replacement allocations, deferrals and invalid amounts without saving", async () => {
   const user = userEvent.setup();

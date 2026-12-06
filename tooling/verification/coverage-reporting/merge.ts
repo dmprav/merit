@@ -99,7 +99,59 @@ const addBranchHits = (target: FileCoverage, other: FileCoverageData) => {
   }
 };
 
-const addFileHits = (target: FileCoverage, other: FileCoverageData) => {
+const removePhantomBuiltAppHits = (coverage: FileCoverageData) => {
+  const functions = Object.entries(coverage.fnMap)
+    .map(([id, fn]) => ({ loc: fn.loc, hits: coverage.f[id] }))
+    .sort(
+      (a, b) =>
+        positionOrder(b.loc.start, a.loc.start) ||
+        a.loc.end.line - b.loc.end.line ||
+        (a.loc.end.column ?? Infinity) - (b.loc.end.column ?? Infinity) ||
+        (b.hits ?? 0) - (a.hits ?? 0),
+    );
+
+  // Bundle remapping can assign hits inside a function that was never called.
+  // Leave enclosing statements and ranges with ambiguous endpoints alone.
+  const uncalled = (range: FunctionMapping["loc"]) => {
+    const owner = functions.find(
+      ({ loc }) =>
+        positionOrder(loc.start, range.start) <= 0 &&
+        (range.end.line < loc.end.line ||
+          (range.end.line === loc.end.line &&
+            (range.end.column == null ||
+              loc.end.column == null ||
+              range.end.column <= loc.end.column))),
+    );
+    return (
+      owner?.hits === 0 &&
+      (range.end.line < owner.loc.end.line ||
+        (range.end.column != null && owner.loc.end.column != null))
+    );
+  };
+
+  for (const [id, range] of Object.entries(coverage.statementMap)) {
+    if (coverage.s[id] && uncalled(range)) {
+      coverage.s[id] = 0;
+    }
+  }
+  for (const [id, branch] of Object.entries(coverage.branchMap)) {
+    const hits = coverage.b[id];
+    if (hits?.some((count) => count > 0) && uncalled(branch.loc)) {
+      coverage.b[id] = hits.map(() => 0);
+    }
+  }
+};
+
+const addFileHits = (
+  target: FileCoverage,
+  { producer, coverage: other }: Observation,
+  lines: string[],
+) => {
+  if (producer === "coverage-built-app") {
+    normalizeFunctions(other, lines);
+    removePhantomBuiltAppHits(other);
+  }
+
   // A hit on an enclosing bundled range does not establish that a statement ran.
   const observed = addHits(
     target.statementMap,
@@ -178,9 +230,10 @@ const mergeObservations = (root: string, observations: ReadonlyMap<string, Obser
     const reference = chooseReference(records, inventory);
     map.addFileCoverage(reference.coverage);
     const target = map.fileCoverageFor(file);
-    normalizeFunctions(target, readFileSync(join(root, file), "utf8").split("\n"));
+    const lines = readFileSync(join(root, file), "utf8").split("\n");
+    normalizeFunctions(target, lines);
     for (const record of records) {
-      const hits = record === reference ? hasHits(record) : addFileHits(target, record.coverage);
+      const hits = record === reference ? hasHits(record) : addFileHits(target, record, lines);
       if (hits) {
         measured.add(record.producer);
       }
@@ -238,7 +291,7 @@ export const mergeCoverage = (root: string, input: string, workspaceShards = 0) 
   return map;
 };
 
-const normalizeFunctions = ({ fnMap, f }: FileCoverage, lines: string[]) => {
+const normalizeFunctions = ({ fnMap, f }: Pick<FileCoverage, "fnMap" | "f">, lines: string[]) => {
   const declarations = new Map<string, string>();
   for (const [id, fn] of Object.entries(fnMap)) {
     // Vitest appends counters to duplicate names. Fallow matches the source spelling.
