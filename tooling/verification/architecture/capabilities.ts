@@ -179,11 +179,10 @@ export const checkPublicExampleImports = (root: string) => {
     const path = [...chain, relative(workspace, file)];
     for (const request of sourceImports(file, "runtime")) {
       const specifier = request.replace(/[?#].*$/, "");
-      const query = request.slice(specifier.length).replace(/#.*$/, "");
-      // Vite bundles worker entry points even when the import returns a URL.
+      // Vite classifies the full request and bundles worker entry points even when importing a URL.
       if (
-        /[?&](?:raw|url)(?:&|$)/.test(query) &&
-        !/[?&](?:worker|sharedworker)(?:&|$)/.test(query)
+        /[?&](?:raw|url)(?:&|$)/.test(request) &&
+        !/[?&](?:worker|sharedworker)(?:&|$)/.test(request)
       ) {
         continue;
       }
