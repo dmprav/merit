@@ -38,6 +38,8 @@ export const readDecisionState = async (
     decisionRevision: head?.revision ?? 0,
     title: row.title,
     roundId: row.roundId,
+    withdrawn: row.withdrawn,
+    roundEnded: row.roundEnded,
     application: {
       version: materialVersionSchema.parse(row.applicationVersion),
       intakeStatus: row.intakeStatus,

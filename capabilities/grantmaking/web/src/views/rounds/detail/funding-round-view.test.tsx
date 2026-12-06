@@ -92,7 +92,7 @@ describe("funding round overview", () => {
       token: "first",
       endedAt: null,
       endedBy: null,
-      conditionsConfirmed: [],
+      conditionsConfirmed: [{ publicId: "earlier", title: "Earlier award" }],
       funded: 1,
       committed: { minorUnits: "200000", currency: "EUR" },
       declined: 0,
@@ -144,12 +144,18 @@ describe("funding round overview", () => {
       </>,
       { wrapper: GrantmakingMessagesProvider },
     );
+    // An open round has no closing summary to read before the dialog opens.
+    expect(screen.queryByRole("region", { name: "How the round closed" })).not.toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "End round" }));
     expect(await screen.findByRole("link", { name: "Community project" })).toHaveAttribute(
       "href",
       "/applications/conditional",
     );
     expect(screen.getByText("Provide the permit")).toBeVisible();
+    // The dialog previews the closure; confirmed conditions are only reported once the round ended.
+    expect(screen.queryByText("Conditions confirmed")).not.toBeInTheDocument();
+    expect(screen.queryByText("Funded with conditions")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "End round permanently" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirm conditions met" }));
     expect(confirmConditions).toHaveBeenCalledWith("conditional", 3);
@@ -194,29 +200,33 @@ describe("funding round overview", () => {
       conditionsConfirmed: [{ publicId: "first", title: "Neighbour Table" }],
       unresolved: [],
     };
-    const read = vi
-      .fn<RoundClosureData["read"]>()
-      .mockResolvedValueOnce({ status: "unavailable" })
-      .mockResolvedValueOnce({ status: "ok", summary });
-    const closure = { read, end: vi.fn(), confirmConditions: vi.fn(), refresh: vi.fn() };
-    render(
-      <FundingRoundView
-        round={{
-          ...makeRoundWithReviewStates(),
-          budget: fromMinorUnits(4000000n),
-          endedAt: summary.endedAt,
-        }}
-        closure={closure}
-        renderApplicationLink={(app) => <a href={`/applications/${app.id}`}>{app.title}</a>}
-      />,
-      { wrapper: GrantmakingMessagesProvider },
-    );
+    const retry = vi.fn();
+    const closure = { read: vi.fn(), end: vi.fn(), confirmConditions: vi.fn(), refresh: vi.fn() };
+    const props = {
+      round: {
+        ...makeRoundWithReviewStates(),
+        budget: fromMinorUnits(4000000n),
+        endedAt: summary.endedAt,
+      },
+      closure,
+      renderApplicationLink: (app: { id: string; title: string }) => (
+        <a href={`/applications/${app.id}`}>{app.title}</a>
+      ),
+    };
+    const view = render(<FundingRoundView {...props} endedClosure={{ failed: false, retry }} />, {
+      wrapper: GrantmakingMessagesProvider,
+    });
     const closed = within(screen.getByRole("region", { name: "How the round closed" }));
 
-    expect(await closed.findByText("The round summary could not be loaded.")).toBeVisible();
-    await user.click(closed.getByRole("button", { name: "Reload summary" }));
+    expect(closed.getByText("Loading round summary…")).toBeVisible();
+    view.rerender(<FundingRoundView {...props} endedClosure={{ failed: true, retry }} />);
 
-    expect(await closed.findByText("€26,000 of €40,000")).toBeVisible();
+    expect(closed.getByText("The round summary could not be loaded.")).toBeVisible();
+    await user.click(closed.getByRole("button", { name: "Reload summary" }));
+    expect(retry).toHaveBeenCalledOnce();
+    view.rerender(<FundingRoundView {...props} endedClosure={{ failed: false, retry, summary }} />);
+
+    expect(closed.getByText("€26,000 of €40,000")).toBeVisible();
     expect(closed.getByText("Funded").closest("div")).toHaveTextContent("2");
     expect(closed.getByText("Declined").closest("div")).toHaveTextContent("1");
     expect(closed.getByRole("link", { name: "Neighbour Table" })).toHaveAttribute(
@@ -227,23 +237,8 @@ describe("funding round overview", () => {
     expect(closed.getByText("Recorded by Dana Reed")).toBeVisible();
     expect(closed.getByRole("time")).toHaveAttribute("datetime", summary.endedAt);
     expect(screen.queryByRole("button", { name: "End round" })).not.toBeInTheDocument();
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(closure.read).not.toHaveBeenCalled();
     expect(closure.end).not.toHaveBeenCalled();
-  });
-
-  it("leaves an open round's overview without a closing summary", () => {
-    const read = vi.fn<RoundClosureData["read"]>();
-    render(
-      <FundingRoundView
-        round={makeRoundWithReviewStates()}
-        closure={{ read, end: vi.fn(), confirmConditions: vi.fn(), refresh: vi.fn() }}
-      />,
-      { wrapper: GrantmakingMessagesProvider },
-    );
-
-    expect(screen.queryByRole("region", { name: "How the round closed" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "End round" })).toBeVisible();
-    expect(read).not.toHaveBeenCalled();
   });
 
   it("keeps round properties available beside both sections", async () => {

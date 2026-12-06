@@ -14,11 +14,8 @@ import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
-import type { RoundClosureData } from "../../../contracts/pages";
-import {
-  useEndedRoundClosure,
-  useRoundClosure,
-} from "../../../controllers/rounds/use-round-closure";
+import type { EndedRoundClosure, RoundClosureData } from "../../../contracts/pages";
+import { useRoundClosure } from "../../../controllers/rounds/use-round-closure";
 
 type Props = {
   data: RoundClosureData;
@@ -97,12 +94,11 @@ export const RoundClosure = ({ data, title, renderApplicationLink }: Props) => {
  * and declined, what it committed against the budget, and the awards whose conditions were met.
  */
 export const RoundClosed = ({
-  data,
+  closed: { summary, failed, retry },
   budget,
   renderApplicationLink,
-}: Pick<Props, "data" | "renderApplicationLink"> & { budget: Money | null }) => {
+}: Pick<Props, "renderApplicationLink"> & { closed: EndedRoundClosure; budget: Money | null }) => {
   const { t } = useTranslation("fundingRounds");
-  const { summary, failed, retry } = useEndedRoundClosure(data);
   return (
     <Section title={t("closure.howItClosed")}>
       {summary ? (

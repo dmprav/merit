@@ -27,9 +27,15 @@ export const openDemo = (withBudget: boolean) => async (call: Call) => {
   if (!withBudget) {
     return "[Open your sample workspace](" + demo.url + ")";
   }
-  const rows = z
-    .array(z.object({ roundId: z.string() }))
-    .parse((await checked(call, "list_funding_rounds", { workspaceSlug: demo.slug })).rounds);
+  const rows = z.array(z.object({ roundId: z.string() })).parse(
+    (
+      await checked(call, "list_funding_rounds", {
+        workspaceSlug: demo.slug,
+        lifecycle: "in_progress",
+      })
+    ).rounds,
+  );
+  // The demo also holds last year's ended round; the example round is the one in progress.
   const [round] = rows;
   assert(round);
   const budget = roundOverviewSchema.parse(

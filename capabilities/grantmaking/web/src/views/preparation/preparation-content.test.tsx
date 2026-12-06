@@ -65,7 +65,7 @@ it("keeps End round as the labelled action beside the empty round’s overflow m
 });
 
 it("removes closure actions when a save reveals the round already ended", async () => {
-  const read = vi.fn<RoundClosureData["read"]>().mockResolvedValue({ status: "unavailable" });
+  const read = vi.fn<RoundClosureData["read"]>();
   const { data, user } = setup({
     closure: { read, end: vi.fn(), confirmConditions: vi.fn(), refresh: vi.fn() },
   });
@@ -76,9 +76,8 @@ it("removes closure actions when a save reveals the round already ended", async 
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await screen.findByText("This funding round has ended.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "End round" })).not.toBeInTheDocument();
-  // The overview now reads how the round closed.
-  expect(screen.getByRole("region", { name: "How the round closed" })).toBeVisible();
-  expect(read).toHaveBeenCalledOnce();
+  // How the round closed arrives with the refreshed round, which then reports its end.
+  expect(read).not.toHaveBeenCalled();
 });
 
 const confirmDeletion = async (user: ReturnType<typeof userEvent.setup>) => {

@@ -17,7 +17,7 @@ import { insertDemoReviews } from "@merit/reviews/server/demo";
 import { deleteDemoRounds, endPreparedRound } from "@merit/rounds/server/demo";
 
 import { type encodeApplication, decodeApplication } from "../../../domain/encoding";
-import { readClosureFacts } from "../round-closure";
+import { readClosureFacts, readLatestClosureActivity } from "../round-closure";
 
 /** The decision, then its amendment replayed through the decision rules. */
 const insertPreparedDecisions = async (
@@ -152,7 +152,13 @@ export const closeExampleRound = async (
     roundId,
     actorUserId,
     endedAt: value.endedAt,
-    readFacts: (round) => readClosureFacts(db, { ...round, id: roundId, organizationId }),
+    readFacts: async (round) => {
+      const closing = { ...round, id: roundId, organizationId };
+      return {
+        ...(await readClosureFacts(db, closing)),
+        latestActivityAt: await readLatestClosureActivity(db, closing),
+      };
+    },
   });
 };
 

@@ -682,7 +682,7 @@ test("ends last year's round after its decisions, the amendment and the confirma
         changeExplanation: "Trying to change an ended round.",
       },
     }),
-  ).not.toMatchObject({ status: "ok" });
+  ).toEqual({ status: "invalid", error: "round_ended" });
 });
 
 // Calendar dates and timestamps anywhere in a read model, except the ones that look ahead.

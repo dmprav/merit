@@ -181,24 +181,20 @@ export const EndedRound: Story = {
     renderApplicationLink: (application) => (
       <a href={`/app/example/applications/${application.id}`}>{application.title}</a>
     ),
-    closure: {
-      read: async () => ({
-        status: "ok",
-        summary: {
-          token: "ended",
-          endedAt,
-          endedBy: "Dana Reed",
-          funded: 2,
-          committed: { minorUnits: "2600000", currency: "EUR" },
-          declined: 1,
-          outstandingReviews: 0,
-          conditionsConfirmed: [{ publicId: "B1", title: "Walking Football" }],
-          unresolved: [],
-        },
-      }),
-      end: async () => ({ status: "ended" }),
-      confirmConditions: async () => ({ status: "ok" }),
-      refresh: async () => {},
+    endedClosure: {
+      failed: false,
+      retry: () => {},
+      summary: {
+        token: "ended",
+        endedAt,
+        endedBy: "Dana Reed",
+        funded: 2,
+        committed: { minorUnits: "2600000", currency: "EUR" },
+        declined: 1,
+        outstandingReviews: 0,
+        conditionsConfirmed: [{ publicId: "B1", title: "Walking Football" }],
+        unresolved: [],
+      },
     },
   },
   play: async ({ canvas }) => {

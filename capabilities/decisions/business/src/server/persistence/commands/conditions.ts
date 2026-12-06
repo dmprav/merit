@@ -65,14 +65,20 @@ export const recordConditionConfirmation = async (
 
 /**
  * A dated confirmation that a prepared Fund with conditions decision's conditions were met,
- * through the rules a person's confirmation meets: the current decision funds with conditions
- * and was recorded before the confirmation. The actor is credited by their user name.
+ * through the rules a person's confirmation meets: the round is still open, the application is not
+ * withdrawn, and the current decision funds with conditions and was recorded before the confirmation. The actor is credited by their user name.
  */
 export const confirmPreparedConditions = async (
   tx: Transaction,
   value: { organizationId: string; caseId: string; actorUserId: string; confirmedAt: Date },
 ) => {
   const state = await readDecisionState(tx, value.organizationId, value.caseId);
+  if (state?.roundEnded) {
+    throw new Error("The prepared round has already ended.");
+  }
+  if (state?.withdrawn) {
+    throw new Error("The prepared application was withdrawn.");
+  }
   if (state?.current?.outcome !== "Fund with conditions") {
     throw new Error("The prepared decision to confirm does not fund with conditions.");
   }

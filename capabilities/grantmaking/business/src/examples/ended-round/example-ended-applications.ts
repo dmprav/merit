@@ -1,11 +1,9 @@
 import { encodeMoney, fromMinorUnits } from "@merit/money";
 
 import { criteriaVersion1 } from "../example-criteria";
-import { endedExampleApplications } from "../example-labels";
+import { endedExampleApplications, exampleReviewers } from "../example-labels";
 
-/** The same reviewers as this year's round, so they are the same workspace contacts. */
-const sam = { contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c", reviewer: "Sam Morgan" };
-const jules = { contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb", reviewer: "Jules Patel" };
+const { sam, jules } = exampleReviewers;
 
 type ReceivedReview = {
   by: typeof sam;

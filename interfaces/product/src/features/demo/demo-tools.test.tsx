@@ -81,6 +81,9 @@ it("opens each chapter in display order with its sentence and the meeting date",
   const { dialog } = await openGuide();
   const list = await within(dialog).findByRole("list");
 
+  // A chapter the guide gains must be described here too.
+  expect(demoGuideChapterIds).toEqual(Object.keys(chapters));
+
   expect(within(dialog).getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
   expect(
     within(dialog).getByText(

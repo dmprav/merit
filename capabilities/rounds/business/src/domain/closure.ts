@@ -26,3 +26,7 @@ export const roundClosureSummarySchema = z.object({
 });
 
 export type RoundClosureSummary = z.infer<typeof roundClosureSummarySchema>;
+
+/** What stops a round from ending: an application still undecided, deferred or awaiting conditions. */
+export const closureBlocker = (summary: Pick<RoundClosureSummary, "unresolved">) =>
+  summary.unresolved.length > 0 ? ("unresolved" as const) : null;

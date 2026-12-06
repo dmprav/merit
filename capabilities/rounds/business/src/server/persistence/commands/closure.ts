@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "@merit/db";
 import { actorProvenance, type Actor } from "@merit/identity";
 
-import type { RoundClosureSummary } from "../../../domain/closure";
+import { closureBlocker, type RoundClosureSummary } from "../../../domain/closure";
 import { roundAuditActions } from "../../../domain/preparation";
 import { fundingRounds } from "../schema";
 import { recordRoundAuditEvent } from "./audit-events";
@@ -77,9 +77,9 @@ export const recordRoundClosure = (
 
 /**
  * A dated closure of a prepared demo round, through the rules `endRound` applies: the round is
- * still open, and its facts show no unsettled application and no outstanding review. The caller
- * reads the facts, as `RoundClosureWork.readFacts` does for `endRound`. The actor is credited by
- * their user name.
+ * still open, its facts show no unsettled application and no outstanding review, and it ends no
+ * earlier than the newest decision or confirmation it closes over. The caller reads the facts, as
+ * `RoundClosureWork.readFacts` does for `endRound`. The actor is credited by their user name.
  */
 export const endPreparedRound = async (
   tx: Transaction,
@@ -88,10 +88,11 @@ export const endPreparedRound = async (
     roundId: string;
     actorUserId: string;
     endedAt: Date;
-    readFacts: (round: {
-      revision: number;
-      endedAt: Date | null;
-    }) => Promise<{ summary: ClosureTotals & Pick<RoundClosureSummary, "unresolved"> }>;
+    readFacts: (round: { revision: number; endedAt: Date | null }) => Promise<{
+      summary: ClosureTotals & Pick<RoundClosureSummary, "unresolved">;
+      /** When the newest decision version or condition confirmation in the round was recorded. */
+      latestActivityAt: Date | null;
+    }>;
   },
 ) => {
   const [round] = await tx
@@ -114,9 +115,12 @@ export const endPreparedRound = async (
   if (round.endedAt) {
     throw new Error("The prepared round has already ended.");
   }
-  const { summary } = await value.readFacts(round);
-  if (summary.unresolved.length > 0 || summary.outstandingReviews > 0) {
+  const { summary, latestActivityAt } = await value.readFacts(round);
+  if (closureBlocker(summary) || summary.outstandingReviews > 0) {
     throw new Error("The prepared round has unsettled applications or outstanding reviews.");
+  }
+  if (latestActivityAt && value.endedAt < latestActivityAt) {
+    throw new Error("The prepared round cannot end before its latest decision or confirmation.");
   }
   await writeRoundClosure(tx, value, {
     round,

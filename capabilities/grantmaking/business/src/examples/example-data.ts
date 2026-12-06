@@ -6,7 +6,7 @@ import { exampleHarbourChoir } from "./applications/example-harbour-choir";
 import { exampleWorkshopSaturdays } from "./applications/example-workshop-saturdays";
 import { criteria, criteriaVersion1 } from "./example-criteria";
 import type { ExampleDecisionAmendment, ExampleDecisionHistory } from "./example-decision-history";
-import { exampleApplications } from "./example-labels";
+import { exampleApplications, exampleReviewers } from "./example-labels";
 
 /** The committee meeting the authored example leads up to. */
 export const exampleMeetingDate = "2027-01-26";
@@ -92,7 +92,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
         requests: [
           {
             id: "865d9499-383d-51ad-b77c-443d996cfc1f",
-            contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
+            contactId: exampleReviewers.sam.contactId,
             reviewer: "Sam Morgan",
             applicationVersion: 1,
             criteriaVersion: 1,
@@ -103,7 +103,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           },
           {
             id: "d5c9141b-2628-50c7-9748-e066a8403b1d",
-            contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
+            contactId: exampleReviewers.jules.contactId,
             reviewer: "Jules Patel",
             applicationVersion: 1,
             criteriaVersion: 2,
@@ -116,7 +116,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
         assessments: [
           {
             id: "c58ea4b5-f34c-5419-a79d-a4cb24d69c35",
-            contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
+            contactId: exampleReviewers.sam.contactId,
             reviewer: "Sam Morgan",
             requestId: "865d9499-383d-51ad-b77c-443d996cfc1f",
             previousId: null,
@@ -140,7 +140,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           },
           {
             id: "4cf223f0-93e0-5fb4-8fcf-85395283057b",
-            contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
+            contactId: exampleReviewers.jules.contactId,
             reviewer: "Jules Patel",
             requestId: "d5c9141b-2628-50c7-9748-e066a8403b1d",
             previousId: null,
@@ -233,7 +233,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
         requests: [
           {
             id: "0a93f345-b11a-5cb9-ae94-34fb191330bf",
-            contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
+            contactId: exampleReviewers.sam.contactId,
             reviewer: "Sam Morgan",
             applicationVersion: 1,
             criteriaVersion: 2,
@@ -244,7 +244,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           },
           {
             id: "531f58d2-e4d6-5a8c-ad7f-872ec2157226",
-            contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
+            contactId: exampleReviewers.jules.contactId,
             reviewer: "Jules Patel",
             applicationVersion: 1,
             criteriaVersion: 2,
@@ -257,7 +257,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
         assessments: [
           {
             id: "0bfbed25-17c1-58ea-ba16-f50bc05c120a",
-            contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
+            contactId: exampleReviewers.sam.contactId,
             reviewer: "Sam Morgan",
             requestId: "0a93f345-b11a-5cb9-ae94-34fb191330bf",
             previousId: null,
@@ -281,7 +281,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           },
           {
             id: "63bd950f-49e5-505f-9b64-ff74e1979d43",
-            contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
+            contactId: exampleReviewers.jules.contactId,
             reviewer: "Jules Patel",
             requestId: "531f58d2-e4d6-5a8c-ad7f-872ec2157226",
             previousId: null,

@@ -16,6 +16,7 @@ import { closeReviewsForRoundClosure } from "@merit/reviews/server/integrations"
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import type { LockedFundingRound } from "@merit/rounds/locks";
 import { createFundingRound, endRound } from "@merit/rounds/server";
+import { endPreparedRound } from "@merit/rounds/server/demo";
 
 import {
   getFundingApplicationContent,
@@ -24,6 +25,10 @@ import {
   readLockedRoundClosureFacts,
   readRoundClosure,
 } from "../src/server";
+import {
+  readClosureFacts,
+  readLatestClosureActivity,
+} from "../src/server/persistence/round-closure";
 import { applicationWork } from "./application-work";
 import { contactWork } from "./contact-work";
 import { roundTest } from "./round-test";
@@ -81,7 +86,25 @@ const it = roundTest.extend("closure", async ({ db, rounds }) => {
       },
     );
 
-  return { address, preview, end };
+  /** A dated closure of the round through the prepared writer the demo seed uses. */
+  const endPrepared = (endedAt: Date) =>
+    db.transaction((tx) =>
+      endPreparedRound(tx, {
+        organizationId: "alder",
+        roundId: address.publicId,
+        actorUserId: actor.userId,
+        endedAt,
+        readFacts: async (round) => {
+          const closing = { ...round, id: address.publicId, organizationId: "alder" };
+          return {
+            ...(await readClosureFacts(tx, closing)),
+            latestActivityAt: await readLatestClosureActivity(tx, closing),
+          };
+        },
+      }),
+    );
+
+  return { address, preview, end, endPrepared };
 });
 
 it("records permanent closure of an empty round once, with actor, time and totals", async ({
@@ -316,4 +339,59 @@ it("waits for an in-flight amendment and refuses to end on the previous decision
   );
   expect(result).toEqual({ status: "conflict" });
   expect((await closure.preview()).endedAt).toBeNull();
+});
+
+it("refuses a prepared closure with an undecided application or an outstanding review", async ({
+  db,
+  rounds,
+  closure,
+}) => {
+  const soon = new Date(Date.now() + 3_600_000);
+  const application = await rounds.createApplication("Prepared grant");
+  await rounds.recommendApplication(application, "3000");
+
+  await expect(closure.endPrepared(soon)).rejects.toThrow("unsettled applications");
+
+  expect(
+    await recordCommitteeDecision(db, actor, {
+      ...application,
+      expectedRevision: 0,
+      decision: decisionOf({ outcome: "Decline", amount: { minorUnits: "0", currency: "EUR" } }),
+    }),
+  ).toMatchObject({ status: "ok" });
+  await requestReview(db, application);
+
+  await expect(closure.endPrepared(soon)).rejects.toThrow("outstanding reviews");
+  expect((await closure.preview()).endedAt).toBeNull();
+});
+
+it("refuses a prepared closure before the newest decision, and once the round has ended", async ({
+  db,
+  rounds,
+  closure,
+}) => {
+  const application = await rounds.createApplication("Declined grant");
+  await rounds.recommendApplication(application, "3000");
+  expect(
+    await recordCommitteeDecision(db, actor, {
+      ...application,
+      expectedRevision: 0,
+      decision: decisionOf({ outcome: "Decline", amount: { minorUnits: "0", currency: "EUR" } }),
+    }),
+  ).toMatchObject({ status: "ok" });
+
+  await expect(closure.endPrepared(new Date(Date.now() - 86_400_000))).rejects.toThrow(
+    "cannot end before its latest decision",
+  );
+  const endedAt = new Date(Date.now() + 3_600_000);
+  await closure.endPrepared(endedAt);
+  expect(await closure.preview()).toMatchObject({
+    endedAt: endedAt.toISOString(),
+    endedBy: "Dana Reed",
+    declined: 1,
+  });
+
+  await expect(closure.endPrepared(new Date(Date.now() + 7_200_000))).rejects.toThrow(
+    "already ended",
+  );
 });

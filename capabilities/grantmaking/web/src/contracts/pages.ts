@@ -42,8 +42,17 @@ export type RoundClosureData = {
   refresh: () => Promise<void>;
 };
 
+/** An ended round's closing summary as read: `retry` reads it again after a failure. */
+export type EndedRoundClosure = {
+  summary?: RoundClosureSummary;
+  failed: boolean;
+  retry: () => void;
+};
+
 export type RoundData = {
   closure?: RoundClosureData;
+  /** Present once the round has ended. */
+  endedClosure?: EndedRoundClosure;
   applicationList: ApplicationList;
   round: RoundPage;
   preparation: PreparationData | null;

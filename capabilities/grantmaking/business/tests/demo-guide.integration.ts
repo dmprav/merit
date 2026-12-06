@@ -140,14 +140,13 @@ const claims: { [K in DemoGuideChapterId]: (db: Database, chapter: Resolved<K>) 
     },
     seeTheTrail: async (db) => {
       const ids = await fundingExampleIds(organizationId);
-      // The trail is this year's round; last year's ended round has its own chapter.
-      const activity = await listWorkspaceActivity(db, actor, {
-        workspaceSlug,
-        roundId: ids.roundId,
-      });
+      // The chapter opens the whole workspace's Activity; the trail is this year's round, and last
+      // year's ended round has its own chapter.
+      const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
       assert(activity.status === "ok");
+      const trail = activity.entries.filter((entry) => entry.subject.roundId === ids.roundId);
 
-      const by = (action: string) => activity.entries.filter((entry) => entry.action === action);
+      const by = (action: string) => trail.filter((entry) => entry.action === action);
 
       const credited = (action: string) => by(action).map((entry) => entry.actor);
 
@@ -169,7 +168,7 @@ const claims: { [K in DemoGuideChapterId]: (db: Database, chapter: Resolved<K>) 
           after: encodeMoney(getExampleRound(seededAt).budget),
         },
       ]);
-      expect(new Set(activity.entries.map((entry) => entry.actor)).size).toBeGreaterThanOrEqual(2);
+      expect(new Set(trail.map((entry) => entry.actor)).size).toBeGreaterThanOrEqual(2);
     },
     howLastRoundClosed: async (db, { destination, facts }) => {
       const ids = await fundingExampleIds(organizationId);
