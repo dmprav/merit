@@ -1,14 +1,19 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { expect, test } from "vite-plus/test";
+import { z } from "zod";
 
-import { checkCapabilityDependencies } from "./capabilities.ts";
+import { checkCapabilityDependencies, checkPublicExampleImports } from "./capabilities.ts";
 
-const check = (files: Record<string, string>) => {
+const packageName = z.object({ name: z.string() });
+
+const check = (files: Record<string, string>, checkDependencies = checkCapabilityDependencies) => {
   const root = mkdtempSync(join(tmpdir(), "merit-capabilities-"));
   try {
+    const modules = join(root, "node_modules");
+    mkdirSync(join(modules, "@merit"), { recursive: true });
     for (const [path, contents] of Object.entries({
       "capabilities/rounds/business/package.json": '{"name":"@merit/rounds"}',
       "capabilities/access/package.json": '{"name":"@merit/access"}',
@@ -20,8 +25,12 @@ const check = (files: Record<string, string>) => {
     })) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), contents);
+      if (path.endsWith("/package.json")) {
+        const { name } = packageName.parse(JSON.parse(contents));
+        symlinkSync(dirname(join(root, path)), join(modules, name), "dir");
+      }
     }
-    return checkCapabilityDependencies(root);
+    return checkDependencies(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -67,5 +76,118 @@ test("permits composition within grantmaking, app assembly, interfaces and test 
       "capabilities/reviews/web/src/probe.stories.tsx": composition,
       "capabilities/reviews/web/src/probe.test.tsx": composition,
     }),
+  ).toEqual([]);
+});
+
+const guide = "interfaces/site/src/features/docs/recommendation-guide.tsx";
+const example = "capabilities/grantmaking/web/src/examples/recommendation-example.tsx";
+const editor = "capabilities/reviews/web/src/views/editor.tsx";
+
+test("reports the first runtime drafts import through a workspace subpath and relative module", () => {
+  expect(
+    check(
+      {
+        [guide]: 'export { editor } from "@merit/reviews-web/editor";',
+        "capabilities/reviews/web/package.json": JSON.stringify({
+          name: "@merit/reviews-web",
+          exports: {
+            "./editor": { types: "./src/editor.d.ts", import: "./src/editor.ts" },
+          },
+        }),
+        "capabilities/reviews/web/src/editor.d.ts": "export declare const editor: number;",
+        "capabilities/reviews/web/src/editor.ts": 'export { editor } from "./views/editor.js";',
+        [editor]: 'import "@merit/drafts"; import "dexie"; export const editor = 1;',
+      },
+      checkPublicExampleImports,
+    ),
+  ).toEqual([
+    expect.stringContaining(
+      [guide, "capabilities/reviews/web/src/editor.ts", editor, "@merit/drafts"].join(" -> "),
+    ),
+  ]);
+});
+
+test("reports a runtime Dexie import reached from a capability example despite a cycle", () => {
+  const helper = "capabilities/grantmaking/web/src/helper.ts";
+  expect(
+    check(
+      {
+        [example]: 'import "../helper";',
+        [helper]:
+          'import "./examples/recommendation-example"; export const load = () => import("dexie");',
+      },
+      checkPublicExampleImports,
+    ),
+  ).toEqual([expect.stringContaining([example, helper, "dexie"].join(" -> "))]);
+});
+
+test.each([
+  "?worker",
+  "?sharedworker&url",
+  "?variant=example#part",
+  "#part",
+  "?raw#part",
+  "?url#part",
+])("reports Dexie reached through a runtime module with the %s suffix", (suffix) => {
+  const helper = "capabilities/grantmaking/web/src/helper.ts";
+  expect(
+    check(
+      {
+        [example]: `import helper from "../helper.ts${suffix}"; export default helper;`,
+        [helper]: 'import "dexie"; export default 1;',
+      },
+      checkPublicExampleImports,
+    ),
+  ).toEqual([expect.stringContaining([example, helper, "dexie"].join(" -> "))]);
+});
+
+test("reports a forbidden package root imported with a query", () => {
+  expect(check({ [guide]: 'import "dexie?variant=example";' }, checkPublicExampleImports)).toEqual([
+    expect.stringContaining([guide, "dexie?variant=example"].join(" -> ")),
+  ]);
+});
+
+test.each(["?raw", "?variant=example&url", "?url&worker#part", "#part?raw"])(
+  "treats a %s import as an asset",
+  (suffix) => {
+    expect(
+      check(
+        {
+          [example]: `import asset from "../helper.ts${suffix}"; export default asset;`,
+          "capabilities/grantmaking/web/src/helper.ts": 'import "dexie";',
+        },
+        checkPublicExampleImports,
+      ),
+    ).toEqual([]);
+  },
+);
+
+test("allows the in-memory editor, type-only edges, and unreachable product drafts", () => {
+  expect(
+    check(
+      {
+        [guide]: [
+          'import { editor, type Editor } from "@merit/drafts/editor";',
+          'import type { Draft } from "@merit/drafts";',
+          'import { type Dexie } from "dexie";',
+          'export { type Draft } from "@merit/drafts";',
+          'export type * from "../editor-storage";',
+          'export type Storage = import("../editor-storage").Storage;',
+          "export const example: Editor = editor;",
+        ].join("\n"),
+        "foundation/drafts/package.json": JSON.stringify({
+          name: "@merit/drafts",
+          exports: { ".": "./src/index.ts", "./editor": "./src/editor.ts" },
+        }),
+        "foundation/drafts/src/index.ts": 'import "dexie"; export type Draft = string;',
+        "foundation/drafts/src/editor.ts": "export const editor = 1; export type Editor = number;",
+        "interfaces/site/src/features/editor-storage.ts":
+          'import "dexie"; export type Storage = number;',
+        [editor]: 'import "@merit/drafts";',
+        "capabilities/grantmaking/web/src/examples/recommendation-example.test.tsx":
+          'import "dexie";',
+      },
+      checkPublicExampleImports,
+    ),
   ).toEqual([]);
 });
