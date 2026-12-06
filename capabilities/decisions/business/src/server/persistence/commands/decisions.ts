@@ -7,7 +7,7 @@ import type { Transaction } from "@merit/db";
 import type { Provenance } from "@merit/identity";
 import { decodeMoney } from "@merit/money";
 
-import { parseDecision, type Decision, type DecisionInput } from "../../../domain/decision";
+import type { Decision, DecisionInput } from "../../../domain/decision";
 import { checkDecisionChange } from "../../../domain/decision-change";
 import {
   decisionDataSchema,
@@ -141,17 +141,28 @@ export const insertDemoDecision = async (
   value: PreparedDecisionTarget & { content: unknown },
 ) => {
   const decision = decodeDecision(decisionDataSchema.parse(value.content));
-  // A seeded decision obeys the rules a saved one does, such as no date after the recording.
-  const { outcome, amount, conditions, reason, decidedBy, decisionDate } = decision;
-  const content = { outcome, amount, conditions, reason, decidedBy, decisionDate };
-  if (!parseDecision(content, decision.recordedAt).ok) {
-    throw new Error("The demo decision breaks the decision rules");
-  }
-  const funding = await readCaseFundingContext(tx, value.organizationId, value.caseId);
-  if (!funding) {
+  const row = await readDecisionState(tx, value.organizationId, value.caseId);
+  if (!row) {
     throw new Error("Prepared decision case not found.");
   }
-  await insertPreparedDecisionVersion(tx, value, funding, { revision: 1, decision });
+  // A seeded decision obeys the rules a saved one does, such as no date after the recording.
+  const { outcome, amount, conditions, reason, decidedBy, decisionDate } = decision;
+  const checked = checkDecisionChange({
+    current: null,
+    input: { outcome, amount, conditions, reason, decidedBy, decisionDate },
+    recordedAt: decision.recordedAt,
+    recorder: decision.recorder,
+    applicationVersion: decision.applicationVersion,
+    application: row.application,
+    round: { budget: row.round.budget, committed: row.round.totals.committed },
+  });
+  if (checked.status !== "ok") {
+    throw new Error(`The demo decision was rejected: ${checked.status}`);
+  }
+  await insertPreparedDecisionVersion(tx, value, row, {
+    revision: 1,
+    decision: checked.decision,
+  });
 };
 
 /**
@@ -177,6 +188,8 @@ export const amendPreparedDecision = async (
     current: row.current,
     input: value.amendment,
     recordedAt,
+    recorder: { userId: value.actorUserId, name: value.recorderName },
+    applicationVersion: row.application.version,
     application: row.application,
     round: { budget: row.round.budget, committed: row.round.totals.committed },
   });
@@ -185,11 +198,6 @@ export const amendPreparedDecision = async (
   }
   await insertPreparedDecisionVersion(tx, value, row, {
     revision: row.decisionRevision + 1,
-    decision: {
-      ...checked.decision,
-      recorder: { userId: value.actorUserId, name: value.recorderName },
-      recordedAt,
-      applicationVersion: row.application.version,
-    },
+    decision: checked.decision,
   });
 };

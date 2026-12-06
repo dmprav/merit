@@ -13,7 +13,8 @@ vi.mock("./example-data", () => ({
   get exampleRound() {
     return example.read();
   },
-  exampleDecisions: {},
+  exampleDecisionHistory: {},
+  currentExampleDecision: vi.fn(),
 }));
 
 afterEach(() => vi.resetAllMocks());

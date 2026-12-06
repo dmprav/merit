@@ -10,7 +10,7 @@ import {
   type DemoGuideChapterId,
   type RoundDestination,
 } from "../api/demo-guide";
-import { exampleNeighbourTableDecision } from "./example-data";
+import { currentExampleDecision } from "./example-data";
 import { exampleApplications, type ExampleApplicationLabel } from "./example-labels";
 import {
   exampleWorkshopOriginalRequest,
@@ -58,7 +58,11 @@ const demoGuideCatalogue: { [K in DemoGuideChapterId]: CatalogueEntry<K> } = {
   },
   commitWithinBudget: {
     candidate: roundApplications,
-    facts: { committed: encodeMoney(commitmentOf(exampleNeighbourTableDecision)) },
+    facts: {
+      committed: encodeMoney(
+        commitmentOf(currentExampleDecision(exampleApplications.neighbourTable)),
+      ),
+    },
   },
   seeTheTrail: { candidate: workspaceActivity, facts: {} },
 };

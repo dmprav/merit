@@ -8,14 +8,12 @@ import { encodeRoundOverview } from "../domain/encoding";
 import { exampleAiReviewProvider, exampleAiReviews } from "./example-ai-reviews";
 import { criteria, criteriaVersion1 } from "./example-criteria";
 import {
-  exampleDecisionAmendments,
-  exampleDecisions,
-  exampleNeighbourTableDecision,
+  currentExampleDecision,
+  exampleDecisionHistory,
   exampleProjectsStart,
   exampleRound,
 } from "./example-data";
 import { exampleApplications } from "./example-labels";
-import { exampleWorkshopPdfSamples } from "./example-workshop-saturdays";
 import { exampleWorkshopOriginalMaterial, exampleWorkshopPdfs } from "./example-workshop-versions";
 import { getExampleRound } from "./get-example-round";
 
@@ -212,27 +210,29 @@ it("starts every authored project in the round's year, no earlier than the proje
 });
 
 it("amends the Neighbour Table decision the day after, passing the decision rules", () => {
-  const amendment = exampleDecisionAmendments[exampleApplications.neighbourTable];
+  const [original, amendment] = exampleDecisionHistory[exampleApplications.neighbourTable] ?? [];
+  assert.isDefined(original);
   assert.isDefined(amendment);
-  const { recorder: _recorder, applicationVersion: _version, ...content } = amendment;
+  const { recorder: _recorder, ...content } = amendment;
 
-  expect(amendment.decisionDate > exampleNeighbourTableDecision.decisionDate).toBe(true);
+  expect(amendment.decisionDate > original.decisionDate).toBe(true);
   expect(amendment.decisionDate < exampleRound.snapshotDate).toBe(true);
-  expect(
-    prepareDecision(
-      exampleDecisions[exampleApplications.neighbourTable] ?? null,
-      content,
-      `${amendment.decisionDate}T16:00:00Z`,
-    ),
-  ).toMatchObject({ ok: true, unchanged: false });
+  expect(prepareDecision(original, content, `${amendment.decisionDate}T16:00:00Z`)).toMatchObject({
+    ok: true,
+    unchanged: false,
+  });
+});
+
+it("takes the decision in force from the end of an application's history", () => {
+  expect(currentExampleDecision(exampleApplications.neighbourTable)).toMatchObject({
+    outcome: "Fund with conditions",
+  });
+  expect(() => currentExampleDecision(exampleApplications.rideTogether)).toThrow(
+    "The example has no decision",
+  );
 });
 
 it("carries the proposal across Workshop Saturdays' versions and replaces its budget", () => {
-  expect(exampleWorkshopPdfSamples).toEqual({
-    original: ["proposal", "budget"],
-    revised: ["proposal", "revised-budget"],
-  });
-
   let next = 0;
   const pdfs = exampleWorkshopPdfs(-45, () => `10000000-0000-4000-8000-00000000000${++next}`);
 

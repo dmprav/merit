@@ -60,6 +60,8 @@ export const recordCommitteeDecision = async (
       current: row.current,
       input: { ...request.decision, amount },
       recordedAt,
+      recorder: recorderOf(identity, actor),
+      applicationVersion: row.application.version,
       application: row.application,
       round: { budget: round.budget, committed: round.totals.committed },
     });
@@ -94,9 +96,8 @@ export const recordCommitteeDecision = async (
       actor,
       row,
       request,
-      next: checked.decision,
+      decision: checked.decision,
       totals: checked.totals,
-      recordedAt,
     });
     if (saved.status === "ok") {
       changed(identity.organizationId, identity.organizationKind);
@@ -107,6 +108,12 @@ export const recordCommitteeDecision = async (
 
 type Identity = NonNullable<Awaited<ReturnType<typeof lockApplicationCase>>>;
 
+const recorderOf = (identity: Identity, actor: Actor): Decision["recorder"] => ({
+  userId: identity.actor.userId,
+  name: identity.actor.name ?? "",
+  provenance: actorProvenance(actor),
+});
+
 /** Appends the next version and its audit event in the caller's transaction. */
 const appendDecision = async (
   tx: Transaction,
@@ -115,29 +122,17 @@ const appendDecision = async (
     actor,
     row,
     request,
-    next,
+    decision,
     totals,
-    recordedAt,
   }: {
     identity: Identity;
     actor: Actor;
     row: DecisionState;
     request: RecordDecisionRequest;
-    next: Omit<Decision, "recorder" | "recordedAt" | "applicationVersion">;
+    decision: Decision;
     totals: { committed: Money; available: Money | null };
-    recordedAt: string;
   },
 ) => {
-  const decision: Decision = {
-    ...next,
-    recorder: {
-      userId: identity.actor.userId,
-      name: identity.actor.name ?? "",
-      provenance: actorProvenance(actor),
-    },
-    recordedAt,
-    applicationVersion: row.application.version,
-  };
   const revision = row.decisionRevision + 1;
   const written = await writeDecision(tx, {
     publicId: request.publicId,

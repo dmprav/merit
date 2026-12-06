@@ -27,6 +27,8 @@ const check = (
     current,
     input: { ...current, changeExplanation: "Reconsidered.", ...input },
     recordedAt,
+    recorder: { name: "Dana Reed" },
+    applicationVersion: 1,
     application: ready,
     round,
     ...overrides,
@@ -35,6 +37,7 @@ const check = (
 it("accepts an explained change the round can cover and reports the new totals", () => {
   expect(check({ amount: euros(200) })).toMatchObject({
     status: "ok",
+    decision: { recorder: { name: "Dana Reed" }, recordedAt, applicationVersion: 1 },
     totals: { committed: euros(200), available: euros(300) },
   });
 });

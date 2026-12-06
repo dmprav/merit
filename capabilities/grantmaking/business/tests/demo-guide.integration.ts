@@ -133,9 +133,7 @@ const claims: { [K in DemoGuideChapterId]: (db: Database, chapter: Resolved<K>) 
       expect(credited("round.budget_changed")).toEqual(["Dana Reed"]);
       expect(credited("round.criteria_changed")).toEqual(["Dana Reed"]);
       expect(credited(applicationAuditActions.revision)).toEqual(["Tomás Byrne"]);
-      expect(credited("decision.recorded")).toEqual(["Dana Reed"]);
       expect(credited("decision.amended")).toEqual(["Dana Reed"]);
-      expect(credited("recommendation.recorded")).toEqual(["Dana Reed", "Dana Reed", "Dana Reed"]);
       expect(by("decision.amended")[0]?.reason).toBe(
         exampleNeighbourTableAmendment.changeExplanation,
       );

@@ -34,16 +34,15 @@ const insertPreparedDecisions = async (
   }
 };
 
-const insertPreparedRecommendation = async (
-  db: Transaction,
-  value: Omit<Parameters<typeof insertDemoRecommendation>[1], "recordedAt"> & {
-    recordedAt: Date | undefined;
-  },
-) => {
-  if (!value.recordedAt) {
+/**
+ * The noon the manager recorded the prepared recommendation, on the date it names: before the
+ * afternoon a prepared decision is recorded.
+ */
+const recommendationRecordedAt = (recorded: { date: string } | undefined) => {
+  if (!recorded) {
     throw new Error("A prepared recommendation needs the date it was recorded.");
   }
-  await insertDemoRecommendation(db, { ...value, recordedAt: value.recordedAt });
+  return new Date(`${recorded.date}T12:00:00Z`);
 };
 
 export const insertExampleApplication = async (
@@ -51,8 +50,6 @@ export const insertExampleApplication = async (
   value: Parameters<typeof insertIntakeApplication>[1] & {
     snapshot: ReturnType<typeof encodeApplication>;
     decision?: unknown;
-    /** When the manager recorded the prepared recommendation. */
-    recommendationRecordedAt?: Date;
     /** A later version of `decision`, replayed through the decision rules. */
     decisionAmendment?: {
       content: DecisionInput;
@@ -107,12 +104,12 @@ export const insertExampleApplication = async (
     application.reviews,
   );
   if (application.managerRecommendation) {
-    await insertPreparedRecommendation(db, {
+    await insertDemoRecommendation(db, {
       organizationId: value.organizationId,
       caseId: saved.id,
       content: value.snapshot.managerRecommendation,
       actorUserId: value.preparedByUserId,
-      recordedAt: value.recommendationRecordedAt,
+      recordedAt: recommendationRecordedAt(application.managerRecommendation.recorded),
     });
   }
   if (value.decision !== undefined) {
