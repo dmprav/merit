@@ -214,23 +214,49 @@ it.each([
   },
 );
 
-it("omits the assessment menu when a reviewer-authored assessment already has a pending request", () => {
-  renderReview({
+it("keeps focus in the reviews when requesting a follow-up removes the assessment menu", async () => {
+  const { user, data, props, rerender } = renderReview({
     application: {
       ...application,
       reviews: {
         ...application.reviews,
         assessments: [{ ...assessment, authorUserId: "sam" }],
-        requests: [{ ...request, contactId: assessment.contactId, reviewer: assessment.reviewer }],
       },
     },
   });
+  vi.mocked(data.refresh).mockImplementation(async () => {
+    rerender(
+      <ReviewWork
+        {...props}
+        application={{
+          ...props.application,
+          reviews: {
+            ...props.application.reviews,
+            revision: reviewRevisionSchema.parse(application.reviews.revision + 1),
+            requests: [
+              { ...request, contactId: assessment.contactId, reviewer: assessment.reviewer },
+            ],
+          },
+        }}
+      />,
+    );
+  });
+
+  const trigger = await screen.findByRole("button", {
+    name: `Assessment actions for ${assessment.reviewer}`,
+  });
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("menuitem", { name: "Request follow-up" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+
   expect(
-    screen.queryByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: `Request actions for ${assessment.reviewer}` }),
+    await screen.findByRole("button", { name: `Request actions for ${assessment.reviewer}` }),
   ).toBeVisible();
+  expect(trigger).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: /^Reviewer assessments/ })).toHaveFocus(),
+  );
 });
 
 const openRequestedAssessment = async (user: ReturnType<typeof userEvent.setup>) => {

@@ -20,6 +20,7 @@ export const reviewItemActions = ({
   disabled,
   workspaceSlug,
   readOnly,
+  reviewHeading,
 }: {
   work: ReturnType<typeof useReview>;
   participation: ReturnType<typeof useManagerReviewers>;
@@ -27,6 +28,7 @@ export const reviewItemActions = ({
   disabled: boolean;
   workspaceSlug: string;
   readOnly: boolean;
+  reviewHeading: RefObject<HTMLHeadingElement | null>;
 }) => {
   if (readOnly) {
     return {};
@@ -40,6 +42,7 @@ export const reviewItemActions = ({
       work={work}
       onStart={start}
       disabled={actionsDisabled}
+      reviewHeading={reviewHeading}
     />
   );
 
@@ -64,17 +67,40 @@ const AssessmentActions = ({
   work,
   onStart,
   disabled,
+  reviewHeading,
 }: {
   assessment: ReviewState["assessments"][number];
   work: ReturnType<typeof useReview>;
   onStart: ReturnType<typeof useReview>["start"];
   disabled: boolean;
+  reviewHeading: RefObject<HTMLHeadingElement | null>;
 }) => {
   const { t } = useTranslation("reviews");
+  const restoreFocus = useRef(false);
   const items = assessmentItems(assessment, work.pending, t);
-  if (items.length === 0) {
+  const hasActions = items.length > 0;
+  useEffect(() => {
+    if (hasActions || !restoreFocus.current) {
+      return;
+    }
+    restoreFocus.current = false;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body) {
+        reviewHeading.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hasActions, reviewHeading]);
+
+  if (!hasActions) {
     return null;
   }
+
+  const requestFollowUp = () => {
+    restoreFocus.current = Boolean(assessment.authorUserId);
+    void work.requestFollowUp(assessment.contactId);
+  };
+
   return (
     <ActionMenu
       label={t("reviewActions", { name: assessment.reviewer })}
@@ -93,7 +119,7 @@ const AssessmentActions = ({
         action === "edit"
           ? onStart("edit", assessment.contactId, assessment.id)
           : action === "request"
-            ? void work.requestFollowUp(assessment.contactId)
+            ? requestFollowUp()
             : onStart("record", assessment.contactId)
       }
     />
