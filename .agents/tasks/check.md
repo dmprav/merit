@@ -51,9 +51,8 @@ work.
    - a comment, review, or reply from a trusted human (`OWNER`, `MEMBER`, `COLLABORATOR`,
      not an agent), for `HUMAN_COMMENT_WAIT_HOURS`.
 
-   A bot's output needs an answer only as a review that requests changes or a comment in
-   an unresolved review thread; its summaries, walkthroughs, Review Packet, and edits
-   never do. A pull request waiting on the maintainer is not listed, nor one whose
+   A bot's review needs an answer if it requests changes, reports findings in its body,
+   or leaves a comment in an unresolved thread. A pull request waiting on the maintainer is not listed, nor one whose
    takeover marker, with no owner activity after it, is younger than
    `DISPATCH_TIMEOUT_HOURS`.
 
@@ -68,22 +67,27 @@ work.
 4. **Desk** (`desk --apply`): rewrites the [agent desk](#agent-desk). A newly created desk
    and duplicate desks are named in `notes`.
 5. **Auto-merge**: only while the desk issue carries `agent:auto-merge` and the desk's Tier 1
-   gate passed, turns on squash auto-merge for each open `agent:pr` pull request that is
+   gate passed, squash-merges into `main` each open `agent:pr` pull request that is
    `agent:skim` (not `agent:read` or `agent:needs-human`), not a draft, still earns `agent:skim`
    from its current diff excluding its own verification record, changes no protected path,
-   has `verify`, `agent-policy`, and `CodeRabbit` completed with success on its head
-   commit and every other check on it completed without failing, has no inline bot finding
-   (resolved or outdated) or review requesting changes, has no comment, review, or review
-   comment from any person that no agent session wrote, and whose session reported last: an
+   has `verify`, `agent-policy`, and the Gitar Bot app's `Gitar` check completed with success
+   on its head commit, has a clean Gitar dashboard verdict from that run, and has every other
+   check completed without failing. A bot finding in an inline comment or review body,
+   a review requesting changes, or any comment, review, or review
+   comment from a person that no agent session wrote holds the merge. The session reports last in an
    agent-written comment, review, or reply later than the head commit, with no takeover
-   marker after it. It turns auto-merge off for every
+   marker after it. GitHub rejects the merge if the evaluated head changed. The check
+   tries to turn native GitHub auto-merge off for every
    open `agent:pr` pull request that has it but no longer qualifies or cannot be read (an
    unreadable pull request is turned off blind), including one the maintainer armed by hand,
    or while the label is missing or the gate has not passed; pull requests without `agent:pr`
-   are left alone. Each
-   change is a line in `notes` (`auto-merge on #<n>`, `auto-merge off #<n>: <reason>`), and one
+   are left alone. Each merge or cancellation is a line in `notes`, and one
    more names the missing label or gate when it holds back a pull request that would qualify.
    Without `--apply` it reports the same and changes nothing.
+
+Run `vpx tooling/agents/queue.ts auto-merge` to preview just the merge step from any
+checkout with authenticated GitHub access. Add `--apply` to run it with merge access.
+This command reads the desk and skips issue dispatch, takeovers, and desk writes.
 
 Every session carries the tag `merit-agent` too, so
 [Archive finished sessions](#archive-finished-sessions) can tell what each was for, and

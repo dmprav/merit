@@ -7,9 +7,10 @@ import {
 import { recordPath } from "../../verification/verification-record.ts";
 import type { RestPullReview, RestPullReviewComment, IssueComment } from "../github.ts";
 import { reviewLabelFor } from "./open-pr.ts";
+import { botReviewBodyHasFindings, GITAR_CHECK, gitarReviewIsClean } from "./review-findings.ts";
 
-/** The checks Tier 1 auto-merge needs on the head commit; `CodeRabbit` is its independent reviewer. */
-const AUTO_MERGE_REQUIRED_CHECKS = ["verify", "agent-policy", "CodeRabbit"] as const;
+/** The checks Tier 1 auto-merge needs on the head commit. */
+const AUTO_MERGE_REQUIRED_CHECKS = ["verify", "agent-policy", GITAR_CHECK] as const;
 
 /** Conclusions of a check outside the required three that do not hold a merge back. */
 const HARMLESS_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
@@ -22,6 +23,7 @@ export type AutoMergeActivity = {
   comments: readonly IssueComment[];
   reviews: readonly RestPullReview[];
   reviewComments: readonly RestPullReviewComment[];
+  gitarStartedAt: string | null | undefined;
   /** The head commit's date, in milliseconds. */
   headMs: number;
   /** When the owner's session last wrote a comment, review, or reply (not a takeover marker), or null. */
@@ -84,11 +86,9 @@ const sessionBlocker = ({
 /**
  * Why an `agent:pr` pull request may not auto-merge, or null when it may (Tier 1). `activity` is
  * read only once the labels and draft state allow it. Every check on the head must have finished
- * without failing. Anyone's text that no agent session wrote, any inline finding from a bot
- * (resolved or outdated, since neither an agent resolving its thread nor a moved line shows it was
- * fixed), or a review requesting changes leaves the merge to the maintainer. The owner's session
- * must also have spoken last: after the head commit and after CI finished, with no takeover since,
- * so a session that may still push is never raced.
+ * without failing. A bot finding, a review requesting changes, or a person's comment or review
+ * leaves the merge to the maintainer. Gitar must also publish a clean review after it starts
+ * checking this head. The session reports after the head commit with no takeover since.
  */
 export const autoMergeBlocker = (
   pull: { number: number; labels: readonly string[]; draft: boolean },
@@ -106,7 +106,8 @@ export const autoMergeBlocker = (
   if (pull.draft) {
     return "a draft";
   }
-  const { files, checks, comments, reviews, reviewComments, ...times } = readActivity();
+  const { files, checks, comments, reviews, reviewComments, gitarStartedAt, ...times } =
+    readActivity();
   if (files === null) {
     return "its changed files could not be listed";
   }
@@ -144,8 +145,14 @@ export const autoMergeBlocker = (
   if (reviewComments.some((comment) => comment.isBot)) {
     return "a bot left an inline review finding";
   }
+  if (reviews.some(botReviewBodyHasFindings)) {
+    return "a bot left a finding in its review body";
+  }
   if (reviews.some((review) => review.state.toUpperCase() === "CHANGES_REQUESTED")) {
     return "a review requests changes";
+  }
+  if (!gitarReviewIsClean(comments, gitarStartedAt)) {
+    return "Gitar did not publish a clean review for the head commit";
   }
   return textBlocker({ comments, reviews, reviewComments }) ?? sessionBlocker(times);
 };

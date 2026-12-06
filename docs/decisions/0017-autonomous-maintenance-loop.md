@@ -42,7 +42,7 @@ session applies `agent:read` itself, so the label is a review-effort hint, not
 proof of maintainer review; that is safe only because the maintainer merges every
 pull request. The required `agent-policy` check runs on every head commit and
 refreshes independently of `verify` after a label change. Before Tier 1 merges
-automatically, the GitHub branch rule must require `CodeRabbit` alongside
+automatically, the GitHub branch rule must require `Gitar` from the Gitar Bot app alongside
 `verify` and `agent-policy` on the head commit. Agents open pull requests
 under the maintainer's login, so GitHub cannot require the maintainer's approval of
 them; `agent-policy` is the guard instead, failing `agent:skim` on a protected-path
@@ -51,28 +51,23 @@ change and so keeping those pull requests `agent:read`.
 Tier 1 merges automatically once at least 90% of ten or more `agent:skim` pull
 requests merged without a maintainer change, and none needed a revert or a fix, and
 only while the maintainer has opted in by labeling the agent desk issue
-`agent:auto-merge`. CodeRabbit is Tier 1's independent review: the check turns on
-squash auto-merge for an `agent:skim` pull request only when `verify`, `agent-policy`,
-and `CodeRabbit` passed on its head commit, every other check on it finished without
-failing, and no protected path changed. Any inline CodeRabbit finding blocks it, resolved
-or outdated, because neither an agent resolving a thread nor a moved line shows the
-finding was fixed; so does any comment or review from a person, trusted or not, that no
-agent session wrote, which leaves that pull request to the maintainer to merge. Each
-check turns auto-merge off again for a pull request that stops qualifying or whose
-activity or state it cannot read, and for every agent pull request while the label is
-missing or the gate fails. That includes auto-merge the maintainer set by hand on an
-agent pull request that does not qualify, because the check cannot tell who armed it.
+`agent:auto-merge`. Gitar is Tier 1's independent reviewer. The check squash-merges
+into `main` when `verify`, `agent-policy`, and the Gitar Bot app's `Gitar` check passed
+on the head commit, every other check finished without failing, and the current diff
+still earns `agent:skim`. Gitar can report a successful run with findings, so its
+dashboard must also record a clean approval from that run. Any inline bot finding
+blocks the merge, even if resolved or outdated. Bot findings reported in a review body,
+reviews requesting changes, and comments or reviews by people also leave the pull
+request for the maintainer to merge. The check tries to cancel native GitHub auto-merge
+on ineligible or unreadable agent pull requests, including when the switch is off.
 
-The check enables auto-merge only once the pull request's session has reported on the
+The check merges only once the pull request's session has reported on the
 head commit, with an agent-written comment, review, or reply later than it, and no
 takeover holds the pull request (a takeover marker later than that report blocks it).
 Everything that could send a session back to push after its report, a failed check or
 anyone's comment or finding, also blocks auto-merge, and a check that passes later gives
-the session nothing to answer. A session that is still working can therefore race the
-check only in the moment between the check's read and its write, which GitHub's
-auto-merge endpoint cannot bind to a head. A session turns auto-merge off before it
-pushes and again right after, and the next check turns it off on a head the session has
-not reported on; the maintainer accepted that remaining window when opting in.
+the session nothing to answer. The dispatcher supplies the evaluated head SHA to GitHub's
+squash merge API, which rejects the merge if the session pushed a different head.
 
 ## Require evidence before filing
 
@@ -136,9 +131,9 @@ that:
 - The scout fetches `origin main` before it reads the scan tip, and fails if the fetch
   does, so a fresh clone cannot audit and advance an old commit, which made the same run
   due again every hour.
-- `stale` treats a bot's output as needing an answer only when it is a review that requests
-  changes or a comment in an unresolved review thread. CodeRabbit's and the Review Packet's
-  issue comments, edited again with every push, never count. A trusted human's comment,
+- `stale` treats a bot review as needing an answer when it requests changes, reports
+  findings in its body, or leaves a comment in an unresolved thread. Bot issue
+  comments such as the Review Packet are informational. A trusted human's comment,
   review, or reply is answered after two hours, while a red `verify`, bot output, or an
   untrusted comment waits six, as dispatch expiry does.
 - A work session unsubscribes and ends once its pull request has green CI, no unresolved

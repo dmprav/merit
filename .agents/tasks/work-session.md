@@ -118,12 +118,10 @@ over: stop, and do not reply or push.
   them. Without `--dispatched-at` it never creates a pull request: if it refuses
   because no open pull request matches, the maintainer closed it, so follow
   [On close without merge](#on-close-without-merge). If the pull request has auto-merge
-  on (the [check](check.md) turned it on), turn it off first with
-  `gh api -X DELETE repos/dmprav/merit/pulls/<pr>/ccr/auto_merge`, so the new head
-  cannot merge before CodeRabbit reviews it (a second guard: the check enables it only after
-  your report on the head); the next check turns it back on only if the new head still
-  qualifies. Then push, read the pull request's `auto_merge` once more, and turn it off
-  again if a check that was already running enabled it meanwhile.
+  on, turn it off first with
+  `gh api -X DELETE repos/dmprav/merit/pulls/<pr>/ccr/auto_merge`. The [check](check.md)
+  supplies the head it evaluated when merging, so GitHub rejects the merge if you
+  pushed a new head after the check read the pull request.
 - **Reject** a finding only with a concrete citation from the brief, a guide, or a
   precedent, reply with it, and record it under `## Dismissed review findings`.
 - **Escalate** with `queue.ts escalate <pr> --reason "<reason>"` when a fix would

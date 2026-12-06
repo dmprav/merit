@@ -17,10 +17,19 @@ let commentIds = 0;
 export const commentAgo = (
   hours: number,
   body: string,
-  { authorAssociation = "OWNER", isBot = false } = {},
+  fields: Partial<
+    Pick<IssueComment, "authorAssociation" | "isBot" | "authorLogin" | "updatedAt">
+  > = {},
 ): IssueComment => {
   commentIds += 1;
-  return { id: commentIds, authorAssociation, body, createdAt: hoursAgo(hours), isBot };
+  return {
+    id: commentIds,
+    authorAssociation: "OWNER",
+    body,
+    createdAt: hoursAgo(hours),
+    isBot: false,
+    ...fields,
+  };
 };
 
 export const dispatchComment = (hours: number, authorAssociation = "OWNER"): IssueComment =>
@@ -46,6 +55,7 @@ export type FakeItem = {
 };
 
 export type FakePull = {
+  baseRefName?: string;
   headSha?: string;
   draft?: boolean;
   mergeable?: boolean | null;
@@ -53,13 +63,7 @@ export type FakePull = {
   mergedAt?: string | null;
   closedAt?: string | null;
   committedAt?: string;
-  checkRuns?: Array<{
-    id: number;
-    name: string;
-    status: string;
-    conclusion: string | null;
-    completedAt?: string | null;
-  }>;
+  checkRuns?: ReturnType<GitHubRestClient["listCommitChecks"]>["checkRuns"];
   /** Reviews and replies come from the shared maintainer login unless they name another author. */
   reviews?: Array<{
     body: string;
@@ -125,6 +129,7 @@ export const fakeRepository = (
     number: number,
   ): Required<Omit<FakePull, "threads">> & Pick<FakePull, "threads"> => ({
     headSha: "abcdef1234567",
+    baseRefName: "main",
     headRefName: `claude/issue-${number}`,
     draft: false,
     mergeable: null,
@@ -181,6 +186,7 @@ export const fakeRepository = (
         mergeable: data.mergeable,
         autoMerge: autoMergeOn.get(number) ?? data.autoMerge,
         labels: entry.labels,
+        baseRefName: data.baseRefName,
         headRefName: data.headRefName,
         headSha: data.headSha,
       };
@@ -226,9 +232,8 @@ export const fakeRepository = (
       }
       return threads;
     },
-    enableAutoMerge: (number) => {
-      writes.push(`auto-merge on ${number}`);
-      autoMergeOn.set(number, true);
+    squashMerge: (number, sha) => {
+      writes.push(`auto-merge squash ${number} ${sha}`);
     },
     disableAutoMerge: (number) => {
       writes.push(`auto-merge off ${number}`);
