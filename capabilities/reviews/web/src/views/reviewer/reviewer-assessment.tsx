@@ -37,8 +37,10 @@ export const ReviewerAssessment = ({
 }) => {
   const { t } = useTranslation("reviewer");
   const { page } = work;
+  const writingHelp = page.assessment ? "amendmentHelp" : "privacy";
   const writing = work.canWrite && Boolean(work.draft) && (!page.assessment || work.amending);
   const form = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEventToast(work.submittedVersion, {
     tone: "success",
     message: t(work.submittedVersion > 1 ? "amended" : "submitted"),
@@ -57,10 +59,11 @@ export const ReviewerAssessment = ({
       as="section"
       label={t("assessment")}
       title={t("assessment")}
+      titleRef={heading}
       titleMeta={
         <AssessmentRequest
           assignment={page.assignment}
-          note={writing ? t(page.assessment ? "amendmentHelp" : "privacy") : undefined}
+          note={writing ? t(writingHelp) : undefined}
         />
       }
       titleActions={
@@ -78,7 +81,7 @@ export const ReviewerAssessment = ({
           {!writing && <ReviewerFeedback work={work} />}
           {writing ? <ReviewerDraftForm work={work} /> : <SubmittedAssessment work={work} />}
           <EarlierVersions page={page} />
-          <RetainedDraft work={work} />
+          <RetainedDraft work={work} heading={heading} />
           {children}
         </Stack>
       </div>

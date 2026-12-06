@@ -488,8 +488,41 @@ it.each([
     await user.click(screen.getByRole("button", { name: "Discard draft" }));
     expect(save).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Copy draft" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Change decision for/ })).toHaveFocus(),
+    );
   },
 );
+
+it("focuses the decision heading after discarding a draft in an ended round", async () => {
+  const user = userEvent.setup();
+  render(
+    <Editable
+      round={{ ...decisionRound, endedAt: "2026-02-01T00:00:00.000Z" }}
+      versions={oneVersion}
+      draft={{
+        outcome: "Fund",
+        amount: "24000.00",
+        conditions: "",
+        reason: "Unsaved reason written before the round ended.",
+        decidedBy: "Funding committee",
+        decisionDate: "2026-01-18",
+        changeExplanation: "Draft explanation.",
+      }}
+      onSave={vi.fn()}
+    />,
+    { wrapper: GrantmakingMessagesProvider },
+  );
+
+  await user.click(screen.getByRole("button", { name: /Recover decision draft for/ }));
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+
+  expect(screen.queryByRole("region", { name: "Decision draft" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Change decision for/ })).toBeDisabled();
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Committee decision" })).toHaveFocus(),
+  );
+});
 
 it("records an amendment explicitly using the retained draft and its explanation", async () => {
   const user = userEvent.setup();

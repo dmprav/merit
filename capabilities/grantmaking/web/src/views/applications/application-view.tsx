@@ -123,7 +123,7 @@ const ApplicationWorkspace = (
 
 const ApplicationLayout = (props: ApplicationLayoutProps) => {
   const { t } = useTranslation(["fundingRounds", "reviews"]);
-  const { editor, content, review, aiReview } = props;
+  const { editor, content, review, aiReview, state } = props;
   const labels: Record<ApplicationReference, string> = {
     evidence: t("workspace.submission"),
     // The AI review shares the reviews pane but is not an assessment, so it names itself while shown.
@@ -144,7 +144,15 @@ const ApplicationLayout = (props: ApplicationLayoutProps) => {
       after={
         <>
           {content.feedback}
-          {review.feedback}
+          {review.feedback?.(() => {
+            aiReview?.reading.close();
+            state.changeReference("reviews", false);
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body) {
+                review.reading.heading.current?.focus();
+              }
+            });
+          })}
           {aiReview && <AiReviewFeedback work={aiReview} />}
         </>
       }
