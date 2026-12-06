@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { parseSync } from "vite-plus";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { REPO_ROOT } from "../paths.ts";
@@ -161,6 +162,52 @@ describe("ci-changes", () => {
     expect(result.run_storybook).toBe(true);
     expect(result.run_release_image).toBe(file === ".github/workflows/verify.yml");
     expect(result.run_tooling).toBe(true);
+  });
+
+  test.each([
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    ".node-version",
+    "vite.config.ts",
+    "tsconfig.json",
+    "tsconfig.base.json",
+    "stylelint.config.mjs",
+    ".fallowrc.jsonc",
+    "commitlint.config.mjs",
+    "compose.yaml",
+    "tooling/react-compiler.ts",
+  ])("triggers full_run for root infrastructure %s", (file) => {
+    const result = classifyChangedFiles({
+      eventName: "pull_request",
+      changedFiles: [file],
+      workspacePackages,
+    });
+    expect(result.full_run).toBe(true);
+  });
+
+  test.each([
+    ["tooling/storybook/visual-targets.ts", "../visual-targets.ts", false],
+    ["tooling/testing/env.ts", "../env.ts", true],
+  ])("keeps %s package-owned and selects its browser jobs", (file, formerRootImport, runApp) => {
+    const { module, errors } = parseSync(file, readFileSync(join(REPO_ROOT, file), "utf8"));
+    expect(errors).toEqual([]);
+    const dependencies = [
+      ...module.staticImports.map(({ moduleRequest }) => moduleRequest.value),
+      ...module.staticExports.flatMap(({ entries }) =>
+        entries.map(({ moduleRequest }) => moduleRequest?.value),
+      ),
+    ];
+    expect(dependencies).not.toContain(formerRootImport);
+
+    const result = classifyChangedFiles({
+      eventName: "pull_request",
+      changedFiles: [file],
+      workspacePackages,
+    });
+    expect(result.full_run).toBe(false);
+    expect(result.run_storybook).toBe(true);
+    expect(result.run_app).toBe(runApp);
   });
 
   test("builds and tests stories for transitive changes to packages they import", () => {

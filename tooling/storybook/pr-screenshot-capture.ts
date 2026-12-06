@@ -20,6 +20,7 @@ import {
 } from "../verification/pr-screenshots.ts";
 import { resolvePrRange } from "../verification/verification-record.ts";
 import { captureStories } from "./capture-stories.ts";
+import { VISUAL_TARGETS } from "./visual-targets.ts";
 
 const buildStorybook = (cwd: string, dist: string, extraArgs: string[] = []) => {
   execFileSync(
@@ -118,6 +119,7 @@ export const capturePrScreenshots = async ({
       index: join(headDist, "index.json"),
       stats: join(headDist, "preview-stats.json"),
       maxStories: MAX_CANDIDATE_STORIES,
+      priorityStoryIds: VISUAL_TARGETS.map((target) => target.id),
     });
     writeFileSync(paths.selection, `${JSON.stringify(selection, null, 2)}\n`);
     if (selection.storyIds.length === 0) {

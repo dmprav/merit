@@ -38,11 +38,12 @@ type SelectPrStoriesOptions = {
   index: string;
   stats: string;
   maxStories: number;
+  priorityStoryIds: readonly string[];
 };
 
 export const selectPrStories = (
   repoRoot: string,
-  { baseRef, headRef, index, stats, maxStories }: SelectPrStoriesOptions,
+  { baseRef, headRef, index, stats, maxStories, priorityStoryIds }: SelectPrStoriesOptions,
 ): PrStorySelection => {
   const indexPath = resolve(repoRoot, index);
   const statsPath = resolve(repoRoot, stats);
@@ -56,6 +57,7 @@ export const selectPrStories = (
     indexEntries: parsedIndex.entries,
     importers: buildImporterGraph(parsedStats),
     maxStories,
+    priorityStoryIds,
   });
 
   return {
