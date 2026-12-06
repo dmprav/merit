@@ -7,9 +7,9 @@ import { Button } from "@merit/ui/button";
 import { PickerPopover } from "@merit/ui/dialog";
 import { Inline } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
-import { PanelSection } from "@merit/ui/panel-section";
 import { PersonIdentity } from "@merit/ui/person-identity";
 import { PropertyButton } from "@merit/ui/property-button";
+import { Section } from "@merit/ui/sections";
 import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
 import type { ApplicationContactData } from "../../../contracts/intake";
@@ -56,7 +56,7 @@ export const ApplicationContact = (props: ContactSectionProps) => {
   };
 
   return (
-    <PanelSection
+    <Section
       title={t("workspace.details")}
       actions={
         editing ? undefined : (
@@ -107,7 +107,7 @@ export const ApplicationContact = (props: ContactSectionProps) => {
           onClose={close}
         />
       </div>
-    </PanelSection>
+    </Section>
   );
 };
 

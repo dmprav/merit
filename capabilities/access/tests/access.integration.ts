@@ -106,19 +106,40 @@ it("SQL denies absent or null facts and unknown actions, and handles operator de
     expect(result.rows[0]!.allowed).toBe(false);
   }
 
-  const nulls = await db.execute(
-    sql`SELECT ${accessScope("remove_member", {
+  const owner = {
+    active: true,
+    organizationId: "alder",
+    administration: "owner",
+    userId: "actor",
+  } as const;
+  const member = { organizationId: "alder", administration: "none" } as const;
+  const memberFacts = {
+    "subject.active": sql`${owner.active}::boolean`,
+    "subject.organizationId": sql`${owner.organizationId}::text`,
+    "subject.administration": sql`${owner.administration}::text`,
+    "subject.userId": sql`${owner.userId}::text`,
+    "resource.organizationId": sql`${member.organizationId}::text`,
+    "resource.administration": sql`${member.administration}::text`,
+  };
+  const canRemove = permits(owner, "remove_member", member);
+  expect(canRemove).toBe(false);
+  for (const facts of [memberFacts, { ...memberFacts, "resource.userId": sql`null::text` }]) {
+    const result = await db.execute(sql`SELECT ${accessScope("remove_member", facts)} AS allowed`);
+
+    expect(result.rows[0]!.allowed).toBe(canRemove);
+  }
+
+  const canRead = permits({ active: true }, "read_workspace", {});
+  expect(canRead).toBe(false);
+  const nullWorkspaces = await db.execute(
+    sql`SELECT ${accessScope("read_workspace", {
       "subject.active": sql`true`,
-      "subject.organizationId": sql`'alder'`,
-      "subject.administration": sql`'owner'`,
-      "subject.userId": sql`'actor'`,
-      "resource.organizationId": sql`'alder'`,
-      "resource.administration": sql`'none'`,
-      "resource.userId": sql`null::text`,
+      "subject.organizationId": sql`null::text`,
+      "resource.organizationId": sql`null::text`,
     })} AS allowed`,
   );
 
-  expect(nulls.rows[0]!.allowed).toBe(false);
+  expect(nullWorkspaces.rows[0]!.allowed).toBe(canRead);
 
   for (const operator of [true, false]) {
     const result = await db.execute(
@@ -131,45 +152,63 @@ it("SQL denies absent or null facts and unknown actions, and handles operator de
   }
 });
 
-it("agrees on reviewer identity, status, account activation, and membership lifetime", async () => {
+it("agrees on reviewer role, workspace, identity, status, account activation, and membership lifetime", async () => {
   const db = drizzle(database.client);
-  for (const active of [true, false]) {
-    for (const reviewerUserId of ["sam", "other", null]) {
-      for (const reviewStatus of [
-        "invited",
-        "accepted",
-        "submitted",
-        "conflict",
-        "cancelled",
-        "declined",
-      ] as const) {
-        for (const reviewMembershipCurrent of [true, false]) {
-          const result = await db.execute(
-            sql`SELECT ${accessScope("work_on_review", {
-              "subject.userId": sql`'sam'::text`,
-              "subject.active": sql`${active}::boolean`,
-              "subject.organizationId": sql`'alder'::text`,
-              "subject.role": sql`'reviewer'::text`,
-              "resource.organizationId": sql`'alder'::text`,
-              "resource.reviewerUserId": sql`${reviewerUserId}::text`,
-              "resource.reviewStatus": sql`${reviewStatus}::text`,
-              "resource.reviewMembershipCurrent": sql`${reviewMembershipCurrent}::boolean`,
-            })} AS allowed`,
-          );
-          expect(result.rows[0]!.allowed).toBe(
-            permits(
-              { userId: "sam", active, organizationId: "alder", role: "reviewer" },
-              "work_on_review",
-              {
-                organizationId: "alder",
-                reviewerUserId,
-                reviewStatus,
-                reviewMembershipCurrent,
-              },
-            ),
-          );
-        }
-      }
+  const reviewer = {
+    userId: "sam",
+    active: true,
+    organizationId: "alder",
+    role: "reviewer",
+  } as const;
+  const assignment = {
+    organizationId: "alder",
+    reviewerUserId: "sam",
+    reviewStatus: "accepted",
+    reviewMembershipCurrent: true,
+  } as const;
+  const reviewStatuses = [
+    "invited",
+    "accepted",
+    "submitted",
+    "conflict",
+    "cancelled",
+    "declined",
+  ] as const;
+  const cases = [
+    ...[true, false].flatMap((active) =>
+      ["sam", "other", null].flatMap((reviewerUserId) =>
+        reviewStatuses.flatMap((reviewStatus) =>
+          [true, false].map((reviewMembershipCurrent) => ({
+            subject: { ...reviewer, active },
+            resource: { ...assignment, reviewerUserId, reviewStatus, reviewMembershipCurrent },
+            expected: undefined,
+          })),
+        ),
+      ),
+    ),
+    { subject: { ...reviewer, role: "member" }, resource: assignment, expected: false },
+    { subject: { ...reviewer, role: "committee_reader" }, resource: assignment, expected: false },
+    { subject: reviewer, resource: { ...assignment, organizationId: "birch" }, expected: false },
+  ] as const;
+
+  for (const { subject, resource, expected } of cases) {
+    const result = await db.execute(
+      sql`SELECT ${accessScope("work_on_review", {
+        "subject.userId": sql`${subject.userId}::text`,
+        "subject.active": sql`${subject.active}::boolean`,
+        "subject.organizationId": sql`${subject.organizationId}::text`,
+        "subject.role": sql`${subject.role}::text`,
+        "resource.organizationId": sql`${resource.organizationId}::text`,
+        "resource.reviewerUserId": sql`${resource.reviewerUserId}::text`,
+        "resource.reviewStatus": sql`${resource.reviewStatus}::text`,
+        "resource.reviewMembershipCurrent": sql`${resource.reviewMembershipCurrent}::boolean`,
+      })} AS allowed`,
+    );
+    const description = JSON.stringify({ subject, resource });
+    const allowed = result.rows[0]!.allowed;
+    expect(allowed, description).toBe(permits(subject, "work_on_review", resource));
+    if (expected !== undefined) {
+      expect(allowed, description).toBe(expected);
     }
   }
 });

@@ -5,6 +5,7 @@ import { afterEach, assert, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
 import { waitForWithTimers } from "@merit/test-support/ui/timers";
+import { Section } from "@merit/ui/sections";
 import { Toasts } from "@merit/ui/toast";
 
 import { teamFixture as initial } from "../tests/team.fixtures";
@@ -76,6 +77,31 @@ const show = (data = initial, draftScope?: string) =>
       </OrganizationMessagesProvider>
     </QueryClientProvider>,
   );
+
+it("puts workspace settings under the page title as the page's first section", () => {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <OrganizationMessagesProvider>
+        <TeamWork
+          initial={initial}
+          transport={transport}
+          revalidateAccess={revalidateAccess}
+          settings={
+            <Section title="Merit AI">
+              <p>Chat and AI reviews are enabled.</p>
+            </Section>
+          }
+        />
+      </OrganizationMessagesProvider>
+    </QueryClientProvider>,
+  );
+
+  const outline = screen
+    .getAllByRole("heading")
+    .map((heading) => `${heading.tagName} ${heading.textContent}`);
+  expect(outline.slice(0, 2)).toEqual(["H1 Members & access", "H2 Merit AI"]);
+  expect(screen.getByRole("region", { name: "Merit AI" })).toBeVisible();
+});
 
 it("shows a read-only directory to program managers", () => {
   show({

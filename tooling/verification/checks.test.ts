@@ -1163,6 +1163,53 @@ it("keeps type, color, and surfaces out of feature styles", async () => {
   expect(await rules("foundation/ui/src/components/probe.module.css")).toEqual([]);
 });
 
+it("leaves the space between sections to Sections in feature styles", async () => {
+  const configFile = join(REPO_ROOT, "stylelint.config.mjs");
+  // Feature screens spaced their own sections apart with the section token this way.
+  const flagged = [
+    ".detailSection + .detailSection { margin-top: var(--space-section); }",
+    ".sections { display: grid; gap: var(--space-section); }",
+    ".sections { row-gap: var(--space-section); }",
+    ".section { padding-block-start: var(--space-section); }",
+  ];
+  const allowed = [
+    ".history { margin-top: var(--space-6); gap: var(--space-4); }",
+    ".preview { min-height: var(--space-section); }",
+  ];
+
+  const warnings = async (code: string, path: string) =>
+    (
+      await stylelint.lint({ code, codeFilename: join(REPO_ROOT, path), configFile })
+    ).results.flatMap((result) => result.warnings);
+
+  const feature = "capabilities/rounds/web/src/views/probe.module.css";
+  for (const code of flagged) {
+    const found = await warnings(code, feature);
+    expect(
+      found.map(({ rule }) => rule),
+      code,
+    ).toEqual(["declaration-property-value-disallowed-list"]);
+    expect(found[0]?.text, code).toContain(
+      'Mark sections with Sections from @merit/ui/sections instead of setting "--space-section"',
+    );
+  }
+  for (const code of allowed) {
+    expect(await warnings(code, feature), code).toEqual([]);
+  }
+
+  // The negative-margin rule keeps its own message.
+  expect((await warnings(".row { margin-inline-start: -4px; }", feature))[0]?.text).toContain(
+    "Use a shared alignment option instead of a negative inline margin",
+  );
+  // Shared UI owns the section spacing.
+  expect(
+    await warnings(
+      ".sections { gap: var(--space-section); }",
+      "foundation/ui/src/patterns/probe/probe.module.css",
+    ),
+  ).toEqual([]);
+});
+
 it("keeps the base rules in examples, development tools, and third-party appearance files", async () => {
   const configFile = join(REPO_ROOT, "stylelint.config.mjs");
   const code = ".one { font-weight: 700; color: var(--muted); }\n";
@@ -1325,6 +1372,8 @@ it.each(["ts", "tsx"])("requires the shared fake-timer wait in .test.%s", (exten
   withSource(
     `timer-poll.test.${extension}`,
     `import { beforeEach, describe, expect, it, vi as clock } from "vite-plus/test";
+import { screen as page, waitFor as poll } from "@testing-library/react";
+import { waitForElementToBeRemoved } from "@testing-library/dom";
 import { waitForWithTimers } from "@merit/test-support/ui/timers";
 
 describe("fake clocks in setup", () => {
@@ -1344,6 +1393,39 @@ describe("fake clocks in setup", () => {
     clock.useRealTimers();
     await clock.waitFor(() => expect(clock.isFakeTimers()).toBe(false));
   });
+
+  it("rejects Testing Library polling with fake timers", async () => {
+    await poll(() => expect(page.getByText("Saved")).toBeVisible());
+    await waitForElementToBeRemoved(() => page.queryByText("Saving"));
+    await page.findByText("Saved");
+    await page["findAllByText"]("Saved");
+  });
+
+  it("allows Testing Library polling after restoring real timers", async () => {
+    clock.useRealTimers();
+    await poll(() => expect(page.getByText("Saved")).toBeVisible());
+    await page.findByText("Saved");
+  });
+});
+
+describe("auto-advancing clocks in setup", () => {
+  beforeEach(() => clock.useFakeTimers({ shouldAdvanceTime: true }));
+
+  it("allows Testing Library polling", async () => {
+    await poll(() => expect(page.getByText("Saved")).toBeVisible());
+    await waitForElementToBeRemoved(() => page.queryByText("Saving"));
+    await page.findByText("Saved");
+  });
+
+  it("still rejects Vitest polling", async () => {
+    await clock.waitFor(() => expect(clock.isFakeTimers()).toBe(true));
+  });
+
+  it("rejects Testing Library polling after installing manual timers", async () => {
+    clock.useRealTimers();
+    clock.useFakeTimers({ shouldAdvanceTime: false });
+    expect(await page.findByText("Saved")).toBeVisible();
+  });
 });
 
 it("rejects fake-timer polling in an ad-hoc helper", async () => {
@@ -1360,11 +1442,55 @@ it("allows a real-timer wait before switching to fake timers", async () => {
 `,
     (path) => {
       const result = run(["lint", "--format", "json", path]);
-      const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
-      expect(diagnostics.map(({ code }) => code)).toEqual([
-        "merit(prefer-shared-fake-timer-wait)",
-        "merit(prefer-shared-fake-timer-wait)",
-      ]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+      expect(codes).toEqual(Array(8).fill("merit(prefer-shared-fake-timer-wait)"));
+    },
+  );
+});
+
+it.each([
+  ["beforeEach(clock.useFakeTimers);", "beforeEach", 1],
+  ["beforeAll(clock.useFakeTimers);", "beforeAll", 1],
+  [
+    "beforeAll(() => clock.useFakeTimers()); beforeEach(clock.useRealTimers);",
+    "beforeAll, beforeEach",
+    0,
+  ],
+  ["beforeAll(() => clock.useFakeTimers()); beforeAll(clock.useRealTimers);", "beforeAll", 0],
+])("checks Testing Library polling after %s", (hooks, hookImports, expected) => {
+  withSource(
+    "timer-hook.test.tsx",
+    `import { ${hookImports}, expect, it, vi as clock } from "vite-plus/test";
+import { screen, waitFor } from "@testing-library/react";
+
+${hooks}
+
+it("waits for the saved item", async () => {
+  await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
+});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+      expect(codes).toEqual(Array(expected).fill("merit(prefer-shared-fake-timer-wait)"));
+    },
+  );
+});
+
+it("keeps Vitest polling diagnostics unchanged for a direct timer hook", () => {
+  withSource(
+    "vitest-timer-hook.test.ts",
+    `import { beforeEach, expect, it, vi } from "vite-plus/test";
+
+beforeEach(vi.useFakeTimers);
+
+it("waits with Vitest", async () => {
+  await vi.waitFor(() => expect(vi.isFakeTimers()).toBe(true));
+});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      expect(lintResult.parse(JSON.parse(result.stdout)).diagnostics).toEqual([]);
     },
   );
 });

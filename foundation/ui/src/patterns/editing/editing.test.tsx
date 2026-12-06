@@ -93,14 +93,18 @@ it("cancels a rename with Escape without saving, even when blur follows, and ret
   expect(screen.getByRole("button", { name: "Community grants" })).toHaveFocus();
 });
 
-it.each(["Enter", "Escape"])("keeps the name draft open after composing %s", async (key) => {
+it.each([
+  ["Enter", { key: "Enter", isComposing: true }],
+  ["Escape", { key: "Escape", isComposing: true }],
+  ["Safari Enter", { key: "Enter", keyCode: 229 }],
+] as const)("keeps the name draft open after composing %s", async (_key, event) => {
   const save = vi.fn(async () => null);
   render(<InlineName {...props} onSave={save} />);
   const user = userEvent.setup();
   const input = await openEditor(user);
   await user.type(input, " 2027");
 
-  fireEvent.keyDown(input, { key, isComposing: true });
+  fireEvent.keyDown(input, event);
 
   expect(save).not.toHaveBeenCalled();
   expect(screen.getByRole("textbox", { name: props.label })).toHaveValue("Community grants 2027");
@@ -368,8 +372,11 @@ it("does not commit a typed date when Enter confirms an IME composition", async 
   await user.type(input, "2027-02-20");
 
   fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
 
   expect(choose).not.toHaveBeenCalled();
+  await user.keyboard("{Enter}");
+  expect(choose).toHaveBeenCalledExactlyOnceWith("2027-02-20");
 });
 
 it("commits a calendar choice directly and shows it in the field", async () => {

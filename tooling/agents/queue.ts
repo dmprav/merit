@@ -84,7 +84,8 @@ const runDispatchCheck = (
       now,
       sweep: (applied) => sweepDispatches(client, { apply: applied, nowMs: now() }),
       stale: () => findStalePrs(client, now(), warn),
-      takePr: (number) => takePr(client, number, now()),
+      takePr: (number, takeoverCommentId) =>
+        takePr(client, number, now(), { expectedCommentId: takeoverCommentId }),
       closedTags: () => closedAgentTags(client, now()),
       ready: () => buildReadyReport(client),
       take: (numbers) => takeIssues(client, numbers, now()),
@@ -114,7 +115,11 @@ const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
   },
   stale: {
     pretty: true,
-    run: (_command, { client, now, warn }) => ({ prs: findStalePrs(client, now(), warn) }),
+    run: (_command, { client, now, warn }) => ({
+      prs: findStalePrs(client, now(), warn).map(
+        ({ takeoverCommentId: _takeoverCommentId, ...pr }) => pr,
+      ),
+    }),
   },
   desk: {
     pretty: true,

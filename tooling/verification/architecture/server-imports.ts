@@ -45,6 +45,12 @@ export const serverImports: DependenciesPolicy[] = [
     business("organizations", "command-persistence"),
   ),
   permitServer(
+    business("contacts", "grant-work"),
+    "@merit/organizations/locks",
+    business("organizations", "command-persistence"),
+    "type",
+  ),
+  permitServer(
     business("{applications,reviews}", "command-persistence"),
     "@merit/rounds/locks",
     business("rounds", "command-persistence"),

@@ -1,7 +1,9 @@
 import { createElement, type ReactNode, type Ref } from "react";
 
 import { Count } from "../../components/count/count";
+import { useFrameOutline } from "../../components/dialog/frame";
 import { Inline } from "../../components/layout/layout";
+import { frameTreatment } from "./frame-treatment";
 import styles from "./section-header.module.css";
 
 /**
@@ -19,8 +21,10 @@ import styles from "./section-header.module.css";
  * size, all in heading weight. emphasis="quiet" renders the heading smaller than a section heading,
  * still a heading and distinct from muted labels. `id` lets content refer to the heading. With
  * headingRef, the heading is programmatically focusable, not a control. It sets the space below
- * itself, and the title wraps rather than truncating. Use PageHeader for the page's own title and one labelled
- * action.
+ * itself, and the title wraps rather than truncating. The frame around it sets its scale: in a
+ * work pane, side panel or dialog body, levels 3 to 5 never outrank the frame's title, and in a
+ * reading body they stay as large as the text they introduce. Use PageHeader for the page's own
+ * title and one labelled action, and Section for the sections of a page, pane or dialog.
  */
 export const SectionHeader = ({
   title,
@@ -40,26 +44,36 @@ export const SectionHeader = ({
   level?: 2 | 3 | 4 | 5;
   emphasis?: "default" | "quiet";
   headingRef?: Ref<HTMLHeadingElement>;
-}) => (
-  <div className={styles.header} data-emphasis={emphasis} data-level={level}>
-    <Inline gap={3} justify="between">
-      {createElement(
-        `h${level}`,
-        { id, ref: headingRef, tabIndex: headingRef ? -1 : undefined, className: styles.title },
-        title,
-        count != null && (
-          <>
-            {" "}
-            <Count>{count}</Count>
-          </>
-        ),
-      )}
-      {aside != null && (
-        <div className={styles.aside} data-header-actions>
-          {aside}
-        </div>
-      )}
-    </Inline>
-    {meta != null && <div className={styles.meta}>{meta}</div>}
-  </div>
-);
+}) => {
+  const { capped, readingScale } = frameTreatment(useFrameOutline().kind);
+
+  return (
+    <div
+      className={styles.header}
+      data-emphasis={emphasis}
+      data-level={level}
+      data-capped={capped || undefined}
+      data-scale={readingScale ? "reading" : undefined}
+    >
+      <Inline gap={3} justify="between">
+        {createElement(
+          `h${level}`,
+          { id, ref: headingRef, tabIndex: headingRef ? -1 : undefined, className: styles.title },
+          title,
+          count != null && (
+            <>
+              {" "}
+              <Count>{count}</Count>
+            </>
+          ),
+        )}
+        {aside != null && (
+          <div className={styles.aside} data-header-actions>
+            {aside}
+          </div>
+        )}
+      </Inline>
+      {meta != null && <div className={styles.meta}>{meta}</div>}
+    </div>
+  );
+};

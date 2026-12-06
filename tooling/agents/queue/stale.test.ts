@@ -108,6 +108,7 @@ describe("findStalePrs", () => {
         headRefName: "claude/issue-121",
         issueNumber: 21,
         reason: "verify failed on f00dfee",
+        takeoverCommentId: null,
       },
     ]);
   });

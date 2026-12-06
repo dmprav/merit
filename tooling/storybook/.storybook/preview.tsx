@@ -158,7 +158,7 @@ const preview: Preview = {
     return () => channel.off(STORY_FINISHED, onFinished);
   },
   // Storybook runs afterEach hooks in reverse annotation order, so this precedes addon-a11y.
-  afterEach: async ({ canvasElement }) => {
+  afterEach: async ({ canvasElement, title }) => {
     const doc = canvasElement.ownerDocument;
     await settleMotion(doc);
     await clearDanglingAnnouncements(doc);
@@ -182,6 +182,15 @@ const preview: Preview = {
       if (actions.querySelectorAll(":is(button, a):not([data-icon-only])").length > 1) {
         throw new Error("Give a page header one labelled action and move the rest into a menu.");
       }
+    }
+
+    // Sections owns the boundary between sections, so shared stories give it only sections and its
+    // footer. Feature screens still moving to Sections are reported by the story sweep instead.
+    if (
+      /^(Patterns|Components)\//.test(title) &&
+      doc.querySelector("[data-sections] > :not([data-section], [data-sections-footer])")
+    ) {
+      throw new Error("Give Sections only Section children; put trailing actions in its footer.");
     }
 
     // Headers orient; a filled button there would outweigh the work it heads.
