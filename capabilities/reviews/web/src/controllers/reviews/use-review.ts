@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+import { sameDraftValue } from "@merit/drafts";
 import { useWorkflowRefresh } from "@merit/query/refresh";
 import type { AssessmentInput, ReviewChange } from "@merit/reviews/domain";
 
@@ -11,7 +12,12 @@ import type {
   ReviewRequest,
   ReviewBaseline,
 } from "../../contracts/reviews";
-import { useReviewDrafts, type ReviewDraft, type ReviewFormValues } from "./drafts";
+import {
+  reviewDraftOpening,
+  useReviewDrafts,
+  type ReviewDraft,
+  type ReviewFormValues,
+} from "./drafts";
 import { reviewCommand } from "./review-command";
 import { valuesFromContent } from "./values";
 
@@ -256,6 +262,7 @@ const newReviewDraft = (
     criteriaVersion,
     ...(mode === "edit" && assessment ? { assessmentVersion: assessment.versions.length } : {}),
     ...(mode === "record" && contactId ? { requestId: request?.id ?? null, previousId } : {}),
+    openingContactId: contactId,
     values: valuesFromContent(content, contactId),
   };
 };
@@ -263,23 +270,23 @@ const newReviewDraft = (
 const useDeferredReviewOpening = ({
   ready,
   editing,
-  hasDraft,
+  hasChangedDraft,
   initialize,
 }: {
   ready: boolean;
   editing: boolean;
-  hasDraft: boolean;
+  hasChangedDraft: boolean;
   initialize: (request: ReviewOpening) => void;
 }) => {
   const [opening, setOpening] = useState<ReviewOpening | null>(null);
   useEffect(() => {
     if (ready && opening && editing) {
-      if (!hasDraft) {
+      if (!hasChangedDraft) {
         initialize(opening);
       }
       setOpening(null);
     }
-  }, [ready, opening, editing, hasDraft, initialize]);
+  }, [ready, opening, editing, hasChangedDraft, initialize]);
   return [opening, setOpening] as const;
 };
 
@@ -322,20 +329,23 @@ const useReviewEditing = (
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<ReviewProblem | null>(null);
   const [refusedSave, setRefusedSave] = useState(0);
-  const initialValues = useRef<string | null>(null);
+  const hasChangedDraft =
+    draft !== undefined &&
+    !sameDraftValue(draft, {
+      ...newReviewDraft(application, criteriaVersion, reviewDraftOpening(draft)),
+      openingContactId: draft.openingContactId,
+    });
 
   const initialize = useCallback(
     (request: ReviewOpening) => {
-      const next = newReviewDraft(application, criteriaVersion, request);
-      initialValues.current = JSON.stringify(next.values);
-      setReviewEdit(key, next);
+      setReviewEdit(key, newReviewDraft(application, criteriaVersion, request), true);
     },
     [application, criteriaVersion, key, setReviewEdit],
   );
   const [opening, setOpening] = useDeferredReviewOpening({
     ready,
     editing,
-    hasDraft: Boolean(draft),
+    hasChangedDraft,
     initialize,
   });
 
@@ -359,8 +369,8 @@ const useReviewEditing = (
 
   const close = () => {
     setOpening(null);
-    if (draft && initialValues.current === JSON.stringify(draft.values)) {
-      setReviewEdit(key, undefined);
+    if (draft && !hasChangedDraft) {
+      setReviewEdit(key, undefined, true);
     }
     setEditing(false);
     setRefusedSave(0);
@@ -368,6 +378,7 @@ const useReviewEditing = (
 
   return {
     draft,
+    hasChangedDraft,
     ready,
     mode: draft?.mode ?? opening?.mode,
     editing,

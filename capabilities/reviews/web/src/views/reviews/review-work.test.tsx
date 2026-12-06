@@ -18,6 +18,7 @@ import { Toasts } from "@merit/ui/toast";
 
 import type { ManagerReviewerData } from "../../contracts/reviewer";
 import type { ReviewData, ReviewProps } from "../../contracts/reviews";
+import { reviewDraftSchema, useReviewDrafts } from "../../controllers/reviews/drafts";
 import { makeApplication, makeRound } from "../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
 import { GrantmakingDrafts } from "../../testing/providers";
@@ -75,6 +76,11 @@ afterEach(() => {
 
 const savedRefreshFailure = "Saved, but the latest reviews could not be loaded.";
 
+const DraftRestoration = () => {
+  const { ready } = useReviewDrafts();
+  return <output aria-label="Draft restoration">{ready ? "ready" : "restoring"}</output>;
+};
+
 const renderReview = (
   overrides: Partial<ReviewProps> = {},
   scope = "dana",
@@ -95,6 +101,7 @@ const renderReview = (
       <QueryClientProvider client={client}>
         <GrantmakingMessagesProvider>
           <GrantmakingDrafts storageScope={scope}>
+            <DraftRestoration />
             {contactsSource ? (
               <ContactDrafts>
                 <ContactsProvider source={contactsSource}>{children}</ContactsProvider>
@@ -171,6 +178,144 @@ it("closes an untouched assessment without leaving a resumable draft", async () 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(screen.queryByRole("button", { name: "Resume editing" })).not.toBeInTheDocument();
   expect(data.save).not.toHaveBeenCalled();
+});
+
+const openRequestedAssessment = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(
+    await screen.findByRole("button", { name: `Request actions for ${request.reviewer}` }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: "Record assessment" }));
+  return within(await screen.findByRole("form", { name: "Record assessment" }));
+};
+
+it.each([
+  { mode: "edit", open: openCorrection },
+  { mode: "record", open: openRequestedAssessment },
+])("keeps an untouched $mode draft out of recovery after reload", async ({ mode, open }) => {
+  const applicationWithRequest = {
+    ...application,
+    reviews: { ...application.reviews, requests: [request] },
+  };
+  const source: ContactsSource = {
+    scope: (workspace) => [workspace],
+    read: vi.fn().mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [] }),
+    save: vi.fn(),
+  };
+  const first = renderReview({ application: applicationWithRequest }, "dana", source);
+  await open(first.user);
+  await waitFor(async () =>
+    expect(await readDraftStorage("dana", "reviews")).toMatchObject({
+      [draftKey]: {
+        mode,
+        values: { contactId: mode === "edit" ? assessment.contactId : request.contactId },
+      },
+    }),
+  );
+  first.unmount();
+
+  const reopened = renderReview({ application: applicationWithRequest }, "dana", source);
+  await waitFor(() =>
+    expect(screen.getByRole("status", { name: "Draft restoration" })).toHaveTextContent("ready"),
+  );
+  expect(screen.queryByRole("button", { name: "Resume editing" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
+  ).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: `Request actions for ${request.reviewer}` }),
+  ).toBeEnabled();
+
+  const form = await open(reopened.user);
+  await reopened.user.click(form.getByRole("button", { name: "Close" }));
+  await waitFor(async () =>
+    expect(await readDraftStorage("dana", "reviews")).not.toHaveProperty(draftKey),
+  );
+  expect(reopened.data.save).not.toHaveBeenCalled();
+});
+
+it.each(["current", "legacy"] as const)(
+  "recovers a manually chosen reviewer after close and reload with a %s draft",
+  async (format) => {
+    const source: ContactsSource = {
+      scope: (workspace) => [workspace],
+      read: vi.fn().mockResolvedValue({
+        status: "ok",
+        workspaceName: "Alder",
+        contacts: [
+          {
+            id: "another-reviewer",
+            name: "Pat Reviewer",
+            email: "pat@example.test",
+            affiliation: "",
+            archived: false,
+            revision: 0,
+            applicationTitles: [],
+          },
+        ],
+      }),
+      save: vi.fn(),
+    };
+    const first = renderReview({}, "dana", source);
+    const { user } = first;
+    await user.click(await screen.findByRole("button", { name: "Add" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Record assessment" }));
+    const form = within(await screen.findByRole("form", { name: "Record assessment" }));
+    await user.click(form.getByRole("button", { name: /reviewer/i }));
+    await user.click(await screen.findByRole("option", { name: /Pat Reviewer/ }));
+    await waitFor(async () =>
+      expect(await readDraftStorage("dana", "reviews")).toMatchObject({
+        [draftKey]: { values: { contactId: "another-reviewer" } },
+      }),
+    );
+    await user.click(form.getByRole("button", { name: "Close" }));
+    await waitFor(async () =>
+      expect(await readDraftStorage("dana", "reviews")).toHaveProperty(draftKey),
+    );
+    expect(await screen.findByRole("button", { name: "Resume editing" })).toBeVisible();
+    first.unmount();
+    if (format === "legacy") {
+      const saved = await readDraftStorage("dana", "reviews");
+      const legacy = reviewDraftSchema.omit({ openingContactId: true }).parse(saved[draftKey]);
+      await seedDraftStorage("dana", "reviews", { [draftKey]: legacy });
+    }
+
+    const reopened = renderReview({}, "dana", source);
+    await reopened.user.click(await screen.findByRole("button", { name: "Resume editing" }));
+    const resumed = within(await screen.findByRole("form", { name: "Record assessment" }));
+    expect(resumed.getByRole("button", { name: /Pat Reviewer/ })).toBeVisible();
+  },
+);
+
+it("recovers an untouched correction when its assessment basis changed before reload", async () => {
+  const first = renderReview();
+  await openCorrection(first.user);
+  await waitFor(async () =>
+    expect(await readDraftStorage("dana", "reviews")).toHaveProperty(draftKey),
+  );
+  first.unmount();
+
+  const { user } = renderReview({
+    application: {
+      ...application,
+      reviews: {
+        ...application.reviews,
+        revision: reviewRevisionSchema.parse(4),
+        assessments: [
+          { ...assessment, versions: [...assessment.versions, assessment.versions[0]!] },
+        ],
+      },
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: "Resume editing" }));
+  expect(
+    await screen.findByRole("alertdialog", {
+      name: "The review changed. Your draft is still here.",
+    }),
+  ).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Assessment text" })).toHaveValue(
+    "Local participation.",
+  );
 });
 
 it("keeps the assessment editor open while its save is pending", async () => {

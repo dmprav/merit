@@ -15,6 +15,7 @@ export const reviewDraftSchema = z.object({
   assessmentVersion: z.number().int().positive().optional(),
   requestId: reviewIdSchema.nullable().optional(),
   previousId: reviewIdSchema.nullable().optional(),
+  openingContactId: text.optional(),
   values: z.object({
     contactId: text,
     applicationVersion: text,
@@ -31,6 +32,13 @@ export const reviewDraftSchema = z.object({
 export type ReviewDraft = z.infer<typeof reviewDraftSchema>;
 
 export type ReviewFormValues = ReviewDraft["values"];
+
+// Older recordings cannot distinguish an opening reviewer from a picked reviewer.
+export const reviewDraftOpening = ({ mode, id, openingContactId, values }: ReviewDraft) => ({
+  mode,
+  id,
+  contactId: openingContactId ?? (mode === "edit" ? values.contactId : ""),
+});
 
 export const {
   DraftContext,
