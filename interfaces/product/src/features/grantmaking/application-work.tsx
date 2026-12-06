@@ -119,7 +119,6 @@ export const ApplicationWork = ({
   const { t } = useTranslation("committeeDecisions");
   const { aiReview, dialog } = useDemoReviewConsent(data.aiReview, demoConsentWorkspace);
   const ended = Boolean(data.round.endedAt);
-  const { managerRecommendation } = data.application;
   return (
     <>
       <ApplicationDecision
@@ -128,15 +127,13 @@ export const ApplicationWork = ({
         application={data.application}
         round={data.round}
         data={data.decision}
-        recommendation={
-          managerRecommendation && (
-            <RecommendationJudgment
-              recommendation={managerRecommendation}
-              manager={data.round.manager}
-              applicationVersion={data.application.version}
-            />
-          )
-        }
+        renderRecommendation={(recommendation) => (
+          <RecommendationJudgment
+            recommendation={recommendation}
+            manager={data.round.manager}
+            applicationVersion={data.application.version}
+          />
+        )}
       >
         {(decision) => (
           <ApplicationRecommendation

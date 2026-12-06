@@ -18,6 +18,7 @@ import {
   useTranslatedSchema,
 } from "@merit/forms";
 import { useFormat } from "@merit/i18n/format";
+import type { Recommendation } from "@merit/recommendations/domain";
 import { Stack } from "@merit/ui/layout";
 import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
@@ -42,7 +43,7 @@ export type DecisionFormProps = {
   versions: readonly DecisionVersion[];
   initialDraft: DecisionDraft;
   /** How the manager recommendation is presented; the caller owns it. */
-  recommendation?: ReactNode;
+  renderRecommendation: (recommendation: Recommendation) => ReactNode;
   conflict?: DecisionConflict | null;
   onDraftChange: (draft: DecisionDraft) => void;
 
@@ -70,7 +71,7 @@ export const DecisionForm = ({
   round,
   versions,
   initialDraft,
-  recommendation,
+  renderRecommendation,
   conflict = null,
   onDraftChange,
   onSave,
@@ -123,8 +124,8 @@ export const DecisionForm = ({
     >
       <Sections>
         <ReferenceSections
-          missingRecommendation={!application.managerRecommendation}
-          recommendation={recommendation}
+          recommendation={application.managerRecommendation}
+          renderRecommendation={renderRecommendation}
           versions={versions}
         />
         <Section title={t("editor.decisionSection")}>
@@ -155,24 +156,24 @@ export const DecisionForm = ({
 
 /** The records the decision answers to: the manager recommendation, and the decision being amended. */
 const ReferenceSections = ({
-  missingRecommendation,
   recommendation,
+  renderRecommendation,
   versions,
 }: {
-  missingRecommendation: boolean;
-  recommendation: ReactNode;
+  recommendation: Recommendation | null;
+  renderRecommendation: (recommendation: Recommendation) => ReactNode;
   versions: readonly DecisionVersion[];
 }) => {
   const { t } = useTranslation("committeeDecisions");
   return (
     <>
       <Section title={t("comparison.title")}>
-        {missingRecommendation ? (
+        {recommendation ? (
+          renderRecommendation(recommendation)
+        ) : (
           <Text as="p" variant="missing">
             {t("comparison.none")}
           </Text>
-        ) : (
-          recommendation
         )}
       </Section>
       {versions.length > 0 && (

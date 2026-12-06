@@ -720,16 +720,44 @@ const sectionTitles = () =>
     .getAllByRole("heading", { level: 3 })
     .map((heading) => heading.textContent);
 
-it("sets a saved recommendation, the draft, and its budget impact apart as sections", async () => {
+it.each([
+  {
+    name: "a saved recommendation above the draft and its budget impact when revising",
+    saved: true,
+    open: /Edit recommendation for/,
+    titles: ["Saved recommendation", "Your recommendation", "Budget impact"],
+  },
+  {
+    name: "only the draft and its budget impact for a first recommendation",
+    saved: false,
+    open: /Add recommendation for/,
+    titles: ["Your recommendation", "Budget impact"],
+  },
+])("sets apart $name as sections", async ({ saved, open, titles }) => {
   const user = userEvent.setup();
-  render(<EditableRecommendation onSave={vi.fn()} />, { wrapper: GrantmakingMessagesProvider });
-  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
+  render(
+    <EditableRecommendation
+      application={{
+        ...application,
+        managerRecommendation: saved ? application.managerRecommendation : null,
+      }}
+      onSave={vi.fn()}
+    />,
+    { wrapper: GrantmakingMessagesProvider },
+  );
+  await user.click(screen.getByRole("button", { name: open }));
 
-  expect(sectionTitles()).toEqual(["Saved recommendation", "Recommendation", "Budget impact"]);
-  const saved = screen.getByRole("region", { name: "Saved recommendation" });
-  expect(within(saved).getByText(application.managerRecommendation!.reasoning)).toBeVisible();
+  expect(sectionTitles()).toEqual(titles);
+  // The saved recommendation shows once, in its own section, while the form is open.
+  const reasoning = application.managerRecommendation!.reasoning;
+  expect(screen.queryAllByText(reasoning, { ignore: "textarea" })).toHaveLength(saved ? 1 : 0);
+  if (saved) {
+    expect(
+      within(screen.getByRole("region", { name: "Saved recommendation" })).getByText(reasoning),
+    ).toBeVisible();
+  }
   expect(
-    within(screen.getByRole("region", { name: "Recommendation" })).getByRole("textbox", {
+    within(screen.getByRole("region", { name: "Your recommendation" })).getByRole("textbox", {
       name: "Reasoning",
     }),
   ).toBeVisible();
@@ -740,18 +768,18 @@ it("sets a saved recommendation, the draft, and its budget impact apart as secti
   ).toBeVisible();
 });
 
-it("offers no saved recommendation section for a first recommendation", async () => {
+it("keeps the saved recommendation visible beside the retained draft after a denied save", async () => {
   const user = userEvent.setup();
   render(
-    <EditableRecommendation
-      application={{ ...application, managerRecommendation: null }}
-      onSave={vi.fn()}
-    />,
+    <EditableRecommendation onSave={vi.fn(async () => ({ status: "signed_out" as const }))} />,
     { wrapper: GrantmakingMessagesProvider },
   );
-  await user.click(screen.getByRole("button", { name: /Add recommendation for/ }));
+  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
+  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
 
-  expect(sectionTitles()).toEqual(["Recommendation", "Budget impact"]);
+  expect(await screen.findByText(/Sign in again/)).toBeVisible();
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  expect(screen.getByText(application.managerRecommendation!.reasoning)).toBeVisible();
 });
 
 it("shows the newer saved recommendation after a concurrent change refreshes the record", async () => {

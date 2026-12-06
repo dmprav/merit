@@ -16,7 +16,7 @@ export const recommendationsMessages = {
     close: "Close recommendation",
     budgetPreview: "Budget preview",
     savedRecommendation: "Saved recommendation",
-    recommendationSection: "Recommendation",
+    recommendationSection: "Your recommendation",
     budgetImpact: "Budget impact",
     availableBefore: "Available before this recommendation",
     withdrawnNotCounted_one: "{{count}} withdrawn application not counted.",

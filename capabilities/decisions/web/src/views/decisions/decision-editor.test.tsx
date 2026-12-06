@@ -36,14 +36,7 @@ const Editable = ({
   Partial<
     Pick<
       ComponentProps<typeof DecisionEditor>,
-      | "application"
-      | "round"
-      | "versions"
-      | "recommendation"
-      | "draft"
-      | "conflict"
-      | "disabled"
-      | "children"
+      "application" | "round" | "versions" | "draft" | "conflict" | "disabled" | "children"
     >
   >) => {
   const [draft, setDraft] = useState<DecisionDraft | undefined>(initialDraft);
@@ -53,6 +46,7 @@ const Editable = ({
       round={decisionRound}
       versions={[]}
       disabled={false}
+      renderRecommendation={(recommendation) => <p>{recommendation.reasoning}</p>}
       {...props}
       draft={draft}
       onDraftChange={setDraft}
@@ -114,7 +108,7 @@ it("keeps the action unavailable for a withdrawn application or a disabled edito
 
 it("starts the first decision from the manager recommendation and shows the one the composer passes", async () => {
   const user = userEvent.setup();
-  render(<Editable recommendation={<p>Recommended by the manager.</p>} onSave={vi.fn()} />, {
+  render(<Editable onSave={vi.fn()} />, {
     wrapper: GrantmakingMessagesProvider,
   });
   await user.click(screen.getByRole("button", { name: /Record decision for/ }));
@@ -123,7 +117,7 @@ it("starts the first decision from the manager recommendation and shows the one 
   expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("20000.00");
   expect(screen.getByLabelText(/Conditions/)).toHaveValue("");
   const comparison = screen.getByRole("region", { name: "Manager recommendation" });
-  expect(within(comparison).getByText("Recommended by the manager.")).toBeVisible();
+  expect(within(comparison).getByText("Confirm the venue before funding.")).toBeVisible();
   expect(screen.getByLabelText(/Reason/)).toHaveValue("");
   expect(screen.getByLabelText(/Decided by/)).toHaveValue("");
   expect(screen.queryByLabelText(/changing this decision/)).not.toBeInTheDocument();
@@ -134,14 +128,37 @@ const sectionTitles = () =>
     .getAllByRole("heading", { level: 3 })
     .map((heading) => heading.textContent);
 
-it("sets the record, the decision, and its budget impact apart as sections", async () => {
+it.each([
+  {
+    name: "the manager recommendation, the decision, and its budget impact",
+    versions: [],
+    open: /Record decision for/,
+    titles: ["Manager recommendation", "Decision", "Budget impact"],
+  },
+  {
+    name: "the saved decision above the form only when amending",
+    versions: oneVersion,
+    open: /Change decision for/,
+    titles: ["Manager recommendation", "Current decision", "Decision", "Budget impact"],
+  },
+])("sets apart $name as sections", async ({ versions, open, titles }) => {
   const user = userEvent.setup();
-  render(<Editable recommendation={<p>Recommended.</p>} onSave={vi.fn()} />, {
+  render(<Editable versions={versions} onSave={vi.fn()} />, {
     wrapper: GrantmakingMessagesProvider,
   });
+  await user.click(screen.getByRole("button", { name: open }));
+
+  expect(sectionTitles()).toEqual(titles);
+  // The saved decision shows once, in its own section, while the form is open.
+  expect(screen.queryAllByText("Funded")).toHaveLength(versions.length > 0 ? 1 : 0);
+  expect(screen.queryByText("No decision recorded")).not.toBeInTheDocument();
+});
+
+it("keeps each section's closing line last", async () => {
+  const user = userEvent.setup();
+  render(<Editable onSave={vi.fn()} />, { wrapper: GrantmakingMessagesProvider });
   await user.click(screen.getByRole("button", { name: /Record decision for/ }));
 
-  expect(sectionTitles()).toEqual(["Manager recommendation", "Decision", "Budget impact"]);
   const decision = screen.getByRole("region", { name: "Decision" });
   expect(within(decision).getByRole("button", { name: /Outcome/ })).toBeVisible();
   const note = within(decision).getByText(/Merit records who saves this decision/);
@@ -150,24 +167,6 @@ it("sets the record, the decision, and its budget impact apart as sections", asy
   expect(within(budget).getByRole("status", { name: "Budget preview" })).toBeVisible();
   const guide = within(budget).getByRole("link");
   expect(guide.closest("p")?.parentElement?.lastElementChild).toBe(guide.closest("p"));
-});
-
-it("shows the saved decision above the form only when amending", async () => {
-  const user = userEvent.setup();
-  render(<Editable versions={oneVersion} recommendation={<p>Recommended.</p>} onSave={vi.fn()} />, {
-    wrapper: GrantmakingMessagesProvider,
-  });
-  await user.click(screen.getByRole("button", { name: /Change decision for/ }));
-
-  expect(sectionTitles()).toEqual([
-    "Manager recommendation",
-    "Current decision",
-    "Decision",
-    "Budget impact",
-  ]);
-  expect(
-    within(screen.getByRole("region", { name: "Current decision" })).getByText("Funded"),
-  ).toBeVisible();
 });
 
 it("shows the other person's newer decision once a conflict refreshes the record", async () => {
@@ -190,6 +189,7 @@ it("shows the other person's newer decision once a conflict refreshes the record
       application={decisionApplication}
       round={decisionRound}
       versions={versions}
+      renderRecommendation={(recommendation) => <p>{recommendation.reasoning}</p>}
       draft={draft}
       conflict={conflict}
       onDraftChange={vi.fn()}
@@ -572,6 +572,8 @@ it.each([
     await user.click(screen.getByRole("button", { name: "Save decision" }));
     expect(await screen.findByText(message)).toBeVisible();
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    // With the form gone, the saved decision is back as the summary.
+    expect(screen.getByText("Funded")).toBeVisible();
     const copy = screen.getByRole("button", { name: "Copy draft" });
     expect(screen.getByRole("region", { name: "Decision draft" })).toHaveFocus();
     await user.click(copy);
@@ -650,6 +652,7 @@ const page = (data: DecisionData) => (
       applicationKey="alder/application"
       application={decisionApplication}
       round={decisionRound}
+      renderRecommendation={(recommendation) => <p>{recommendation.reasoning}</p>}
       data={data}
     />
   </Store>
@@ -739,6 +742,7 @@ it("keeps newer shared writing when a pending save closes the editor", async () 
       application={decisionApplication}
       round={decisionRound}
       versions={[]}
+      renderRecommendation={(recommendation) => <p>{recommendation.reasoning}</p>}
       draft={{
         outcome: "Fund",
         amount: "250",

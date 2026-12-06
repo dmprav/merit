@@ -60,7 +60,7 @@ const twoVersions = [version(2, amendedDecision), version(1, firstDecision)];
 
 type PreviewProps = Omit<
   ComponentProps<typeof DecisionEditor>,
-  "round" | "application" | "onSave" | "versions" | "onDraftChange" | "recommendation"
+  "round" | "application" | "onSave" | "versions" | "onDraftChange" | "renderRecommendation"
 > & {
   round: FundingRoundOverviewData;
   application: { id: string };
@@ -102,15 +102,13 @@ const EditablePreview = ({ versions: encodedVersions, ...args }: PreviewProps) =
       <DecisionEditor
         {...args}
         versions={versions}
-        recommendation={
-          application.managerRecommendation && (
-            <RecommendationJudgment
-              recommendation={application.managerRecommendation}
-              manager={round.manager}
-              applicationVersion={application.version}
-            />
-          )
-        }
+        renderRecommendation={(recommendation) => (
+          <RecommendationJudgment
+            recommendation={recommendation}
+            manager={round.manager}
+            applicationVersion={application.version}
+          />
+        )}
         draft={draft}
         onDraftChange={setDraft}
         application={application}

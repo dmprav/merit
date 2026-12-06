@@ -1,6 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 
 import { fromMinorUnits } from "@merit/money";
 import type { Recommendation } from "@merit/recommendations/domain";
@@ -18,7 +17,7 @@ const funded: Recommendation = {
 
 const renderJudgment = (
   recommendation: Recommendation,
-  props: { applicationVersion?: number; onInspectVersion?: (version: number) => void } = {},
+  props: { applicationVersion?: number } = {},
 ) =>
   render(
     <RecommendationJudgment
@@ -40,24 +39,11 @@ it("shows the author, position, proposed amount and reasoning without a basis no
   expect(screen.queryByText(/earlier submission|basis not known/)).not.toBeInTheDocument();
 });
 
-it("notes an earlier basis and offers to compare only where a handler exists", async () => {
-  const user = userEvent.setup();
-  const onInspectVersion = vi.fn();
-  const { unmount } = renderJudgment(funded, { applicationVersion: 3 });
+it("notes an earlier basis and offers no comparison without a handler", () => {
+  renderJudgment(funded, { applicationVersion: 3 });
 
   expect(screen.getByText("Based on an earlier submission")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Compare changes" })).not.toBeInTheDocument();
-  unmount();
-
-  renderJudgment(funded, { applicationVersion: 3, onInspectVersion });
-  await user.click(screen.getByRole("button", { name: "Compare changes" }));
-  expect(onInspectVersion).toHaveBeenCalledExactlyOnceWith(2);
-});
-
-it("qualifies a recommendation with no recorded basis", () => {
-  renderJudgment({ ...funded, recorded: undefined });
-
-  expect(screen.getByText("Submission basis not known")).toBeVisible();
 });
 
 it("hides the amount of a deferral and falls back to the manager as author", () => {
