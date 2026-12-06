@@ -311,6 +311,16 @@ it("keeps demo and local identities static without offering a false sign-out act
 const changeViewport = (changes: { compact?: boolean; wide?: boolean }) =>
   act(() => updateViewport({ [compactQuery]: changes.compact, [pushQuery]: changes.wide }));
 
+const blurBeforeViewportUpdates = (control: HTMLElement, compact: boolean) => {
+  // CSS can hide and blur the focused control before the shell receives the media change.
+  const matchMedia = window.matchMedia;
+  const media = vi
+    .spyOn(window, "matchMedia")
+    .mockImplementationOnce((query) => Object.assign(matchMedia(query), { matches: compact }));
+  control.blur();
+  media.mockRestore();
+};
+
 it("focuses the matching sidebar link when widening removes the open drawer", async () => {
   const user = userEvent.setup();
   render(shell);
@@ -433,6 +443,37 @@ it.each([false, true])(
   },
 );
 
+it("focuses main when narrowing removes the focused account menu item", async () => {
+  changeViewport({ compact: false });
+  const user = userEvent.setup();
+  render(
+    cloneElement(shell, {
+      footer: (
+        <ApplicationAccount
+          name="Dana Reed"
+          loadingLabel="Loading account"
+          menuLabel="Account menu"
+          signOut={{
+            label: "Sign out",
+            pendingLabel: "Signing out",
+            errorMessage: "Sign out failed",
+            run: vi.fn().mockResolvedValue(undefined),
+          }}
+        />
+      ),
+    }),
+  );
+  screen.getByRole("button", { name: "Dana Reed: Account menu" }).focus();
+  await user.keyboard("{Enter}");
+  const signOut = screen.getByRole("menuitem", { name: "Sign out" });
+  expect(signOut).toHaveFocus();
+
+  changeViewport({ compact: true });
+
+  expect(signOut).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+});
+
 it.each(["Search", "Open navigation"])(
   "focuses main when resizing removes %s without a visible counterpart",
   async (name) => {
@@ -447,14 +488,21 @@ it.each(["Search", "Open navigation"])(
   },
 );
 
-it.each([false, true])(
-  "keeps focus on the utility when resizing (from compact: %s)",
-  async (compact) => {
+it.each([
+  { compact: false, blurBeforeRemoval: false },
+  { compact: true, blurBeforeRemoval: false },
+  { compact: true, blurBeforeRemoval: true },
+])(
+  "keeps focus on the utility when resizing (from compact: $compact, blur before removal: $blurBeforeRemoval)",
+  async ({ compact, blurBeforeRemoval }) => {
     changeViewport({ compact });
     render(shell);
     const utility = screen.getByRole("button", { name: "Demo guide" });
     utility.focus();
 
+    if (blurBeforeRemoval) {
+      blurBeforeViewportUpdates(utility, !compact);
+    }
     changeViewport({ compact: !compact });
 
     expect(utility).not.toBeInTheDocument();
@@ -494,13 +542,7 @@ it.each([false, true])(
     link.focus();
 
     if (blurBeforeRemoval) {
-      // A browser can hide and blur the link before it notifies the shell of the media change.
-      const matchMedia = window.matchMedia;
-      const media = vi
-        .spyOn(window, "matchMedia")
-        .mockImplementationOnce((query) => Object.assign(matchMedia(query), { matches: true }));
-      link.blur();
-      media.mockRestore();
+      blurBeforeViewportUpdates(link, true);
     }
     changeViewport({ compact: true });
 
