@@ -35,12 +35,23 @@ const reviewComment = (over: Partial<RestPullReviewComment> = {}): RestPullRevie
   ...over,
 });
 
+const gitarDashboard = issueComment({
+  isBot: true,
+  authorLogin: "gitar-bot[bot]",
+  updatedAt: "2026-12-01T00:02:00Z",
+  body: "<summary><b>Code Review</b> <kbd>✅ Approved</kbd> <kbd>🟢 Low risk</kbd></summary>",
+});
+
 const clean: AutoMergeActivity = {
   files: ["docs/guide.md"],
-  checks: [passed("verify"), passed("agent-policy"), passed("CodeRabbit")],
-  comments: [issueComment({ body: withAgentFooter("Clean."), authorAssociation: "OWNER" })],
-  reviews: [review()],
+  checks: [passed("verify"), passed("agent-policy"), passed("Gitar")],
+  comments: [
+    issueComment({ body: withAgentFooter("Clean."), authorAssociation: "OWNER" }),
+    gitarDashboard,
+  ],
+  reviews: [review({ body: "**Actionable comments posted: 0**" })],
   reviewComments: [],
+  gitarStartedAt: "2026-12-01T00:01:00Z",
   headMs: 1000,
   ownerTextMs: 3000,
   takeoverMs: null,
@@ -103,9 +114,9 @@ describe("autoMergeBlocker", () => {
       blocker: "its changed files require agent:read",
     },
     {
-      rule: "needs CodeRabbit",
+      rule: "needs Gitar",
       activity: { checks: [passed("verify"), passed("agent-policy")] },
-      blocker: "CodeRabbit did not pass",
+      blocker: "Gitar did not pass",
     },
     {
       rule: "needs agent-policy to succeed",
@@ -113,7 +124,7 @@ describe("autoMergeBlocker", () => {
         checks: [
           passed("verify"),
           { name: "agent-policy", status: "COMPLETED", conclusion: "FAILURE" },
-          passed("CodeRabbit"),
+          passed("Gitar"),
         ],
       },
       blocker: "agent-policy did not pass",
@@ -124,7 +135,7 @@ describe("autoMergeBlocker", () => {
         checks: [
           { name: "verify", status: "COMPLETED", conclusion: "SKIPPED" },
           passed("agent-policy"),
-          passed("CodeRabbit"),
+          passed("Gitar"),
         ],
       },
       blocker: "verify did not pass",
@@ -136,7 +147,7 @@ describe("autoMergeBlocker", () => {
           passed("verify"),
           { name: "verify", status: "COMPLETED", conclusion: "FAILURE" },
           passed("agent-policy"),
-          passed("CodeRabbit"),
+          passed("Gitar"),
         ],
       },
       blocker: "verify did not pass",
@@ -161,13 +172,82 @@ describe("autoMergeBlocker", () => {
       blocker: "a bot left an inline review finding",
     },
     {
+      rule: "refuses a CodeRabbit finding that could not be attached to a diff line",
+      activity: {
+        reviews: [
+          review({
+            body: [
+              "**Actionable comments posted: 0**",
+              "<summary>⚠️ Outside diff range comments (1)</summary><blockquote>",
+              "`12-14`: **The documented command no longer exists.**",
+              "</blockquote>",
+            ].join("\n"),
+          }),
+        ],
+      },
+      blocker: "a bot left a finding in its review body",
+    },
+    {
+      rule: "refuses an actionable finding reported in a bot review body",
+      activity: { reviews: [review({ body: "**Actionable comments posted: 2**" })] },
+      blocker: "a bot left a finding in its review body",
+    },
+    {
+      rule: "refuses Gitar success without a review dashboard",
+      activity: { comments: [] },
+      blocker: "Gitar did not publish a clean review",
+    },
+    {
+      rule: "refuses a Gitar dashboard older than the check on the current head",
+      activity: { gitarStartedAt: "2026-12-01T00:03:00Z" },
+      blocker: "Gitar did not publish a clean review",
+    },
+    {
+      rule: "refuses a dashboard with findings even when Gitar approved",
+      activity: {
+        comments: [
+          {
+            ...gitarDashboard,
+            updatedAt: "2026-12-01T00:02:30Z",
+            body: gitarDashboard.body.replace(
+              "</summary>",
+              " <kbd>1 closed / 1 findings</kbd></summary>",
+            ),
+          },
+          gitarDashboard,
+        ],
+      },
+      blocker: "Gitar did not publish a clean review",
+    },
+    {
+      rule: "refuses a dashboard written by a different bot",
+      activity: { comments: [{ ...gitarDashboard, authorLogin: "another[bot]" }] },
+      blocker: "Gitar did not publish a clean review",
+    },
+    {
+      rule: "uses the dashboard verdict ahead of any approved header quoted later",
+      activity: {
+        comments: [
+          {
+            ...gitarDashboard,
+            body:
+              gitarDashboard.body.replace("✅ Approved", "⚠️ Changes requested") +
+              "\n```\n" +
+              gitarDashboard.body +
+              "\n```",
+          },
+        ],
+      },
+      blocker: "Gitar did not publish a clean review",
+    },
+    {
       rule: "refuses changes requested",
       activity: { reviews: [review({ state: "CHANGES_REQUESTED" })] },
       blocker: "requests changes",
     },
     {
       rule: "refuses a maintainer comment",
-      activity: { comments: [issueComment({ body: "Please wait." })] },
+      activity: { comments: [issueComment({ body: "Please wait." }), gitarDashboard] },
       blocker: "maintainer",
     },
     {
@@ -190,13 +270,18 @@ describe("autoMergeBlocker", () => {
     },
     {
       rule: "refuses a comment from a person who is not trusted",
-      activity: { comments: [issueComment({ authorAssociation: "NONE", body: "Hi." })] },
+      activity: {
+        comments: [issueComment({ authorAssociation: "NONE", body: "Hi." }), gitarDashboard],
+      },
       blocker: "a person commented or reviewed",
     },
     {
       rule: "refuses a footer typed by a person who is not trusted",
       activity: {
-        comments: [issueComment({ authorAssociation: "NONE", body: withAgentFooter("Fixed.") })],
+        comments: [
+          issueComment({ authorAssociation: "NONE", body: withAgentFooter("Fixed.") }),
+          gitarDashboard,
+        ],
       },
       blocker: "a person commented or reviewed",
     },
@@ -247,6 +332,7 @@ describe("autoMergeBlocker", () => {
         comments: [
           issueComment({ body: withAgentFooter("Fixed.") }),
           issueComment({ isBot: true }),
+          gitarDashboard,
         ],
       }),
     ).toBeNull();

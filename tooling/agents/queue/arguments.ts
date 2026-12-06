@@ -9,6 +9,7 @@ type QueueCommandOptions = {
   stale: Record<never, never>;
   desk: { apply: boolean };
   check: { apply: boolean };
+  "auto-merge": { apply: boolean };
   "open-pr": {
     title: string;
     head: string;
@@ -34,6 +35,7 @@ const SWEEP_USAGE = "Usage: queue.ts sweep [--apply]";
 const STALE_USAGE = "Usage: queue.ts stale";
 const DESK_USAGE = "Usage: queue.ts desk [--apply]";
 const CHECK_USAGE = "Usage: queue.ts check [--apply]";
+const AUTO_MERGE_USAGE = "Usage: queue.ts auto-merge [--apply]";
 const OPEN_PR_USAGE =
   "Usage: queue.ts open-pr --title <title> --head <branch> [--base main] (--body-file <path> | --body <text>) [--dispatched-at <time>]";
 const ESCALATE_USAGE = "Usage: queue.ts escalate <issue-or-pr-number> --reason <text>";
@@ -154,10 +156,11 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
       });
       return { command, apply: values.apply ?? false };
     }
-    case "check": {
+    case "check":
+    case "auto-merge": {
       const { values } = parseCliArgs(rest, {
         options: { apply: { type: "boolean" } },
-        usage: CHECK_USAGE,
+        usage: command === "check" ? CHECK_USAGE : AUTO_MERGE_USAGE,
       });
       return { command, apply: values.apply ?? false };
     }
@@ -167,7 +170,7 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
       return parseEscalateArgs(rest);
     default:
       throw new Error(
-        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "take-pr", "sweep", "stale", "desk", "check", "open-pr", or "escalate".`,
+        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "take-pr", "sweep", "stale", "desk", "check", "auto-merge", "open-pr", or "escalate".`,
       );
   }
 };

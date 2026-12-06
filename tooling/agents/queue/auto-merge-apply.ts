@@ -4,6 +4,13 @@ import type { GitHubRestClient } from "../github.ts";
 import { autoMergeBlocker } from "./auto-merge.ts";
 import { normalizeRestChecks } from "./check-status.ts";
 import { latestDispatchMs, onlyPullRequests } from "./dispatch-state.ts";
+import { GITAR_APP_ID, GITAR_CHECK } from "./review-findings.ts";
+
+const CHECK_APPS = new Map([
+  ["verify", 15368],
+  ["agent-policy", 15368],
+  [GITAR_CHECK, GITAR_APP_ID],
+]);
 import { latestOwnerTextMs } from "./stale.ts";
 
 /**
@@ -14,18 +21,31 @@ const readAutoMergeBlocker = (
   client: GitHubRestClient,
   pull: ReturnType<GitHubRestClient["getPull"]>,
 ): string | null => {
+  if (pull.baseRefName !== "main") {
+    return "it does not target main";
+  }
   try {
     return autoMergeBlocker(pull, () => {
       const checks = client.listCommitChecks(pull.headSha);
+      const checkRuns = checks.checkRuns.filter(
+        ({ name, appId }) => !CHECK_APPS.has(name) || CHECK_APPS.get(name) === appId,
+      );
+      const gitar = checkRuns
+        .filter(({ name }) => name === GITAR_CHECK)
+        .toSorted((a, b) => b.id - a.id)[0];
       const comments = client.listIssueComments(pull.number);
       const reviews = client.listReviews(pull.number);
       const reviewComments = client.listReviewComments(pull.number);
       return {
         files: client.listPullFiles(pull.number),
-        checks: normalizeRestChecks(checks),
+        checks: normalizeRestChecks({
+          checkRuns,
+          statuses: checks.statuses.filter(({ context }) => !CHECK_APPS.has(context)),
+        }),
         comments,
         reviews,
         reviewComments,
+        gitarStartedAt: gitar?.startedAt,
         headMs: Date.parse(client.getCommitDate(pull.headSha)),
         ownerTextMs: latestOwnerTextMs({ comments, reviews, replies: reviewComments }),
         takeoverMs: latestDispatchMs(comments),
@@ -76,11 +96,15 @@ const settleAutoMerge = (
   }
   const blocker = pull.autoMerge && blockedBy !== null ? null : readAutoMergeBlocker(client, pull);
   const reason = blocker ?? blockedBy;
-  if (reason === null && !pull.autoMerge) {
+  if (reason === null) {
     if (apply) {
-      client.enableAutoMerge(number);
+      client.squashMerge(number, pull.headSha);
     }
-    return { notes: [`auto-merge on #${number}`], heldBack: false };
+    const action = apply ? "merged" : "would merge";
+    return {
+      notes: [`auto-merge ${action} #${number} at ${pull.headSha.slice(0, 7)}`],
+      heldBack: false,
+    };
   }
   if (reason !== null && pull.autoMerge) {
     if (apply) {
@@ -92,11 +116,9 @@ const settleAutoMerge = (
 };
 
 /**
- * Turns GitHub squash auto-merge on for each open `agent:pr` pull request that qualifies for Tier 1,
- * and off for each that has it on but does not qualify, or while `blockedBy` (why the switch or the
- * gate holds everything back) is set. Returns one note per change, one when `blockedBy` holds back
- * pull requests that would otherwise qualify, and one per pull request that could not be read or
- * changed. Without `apply`, reports the same and writes nothing.
+ * Squash-merges open `agent:pr` pull requests that qualify for Tier 1 and cancels native
+ * auto-merge on ineligible ones. Reports each action or error and any desk-level blocker that
+ * held back qualifying pull requests. In preview, it reports proposed actions without writing.
  */
 export const applyAutoMerge = (
   client: GitHubRestClient,
