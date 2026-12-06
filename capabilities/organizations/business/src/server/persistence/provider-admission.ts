@@ -5,16 +5,10 @@ import type { Transaction } from "@merit/db";
 import {
   providerAdmissionLimits,
   type ProviderAdmissionBlock,
-  type ProviderAdmissionRefusal,
 } from "../../domain/provider-admission";
 import { providerAdmissions, type ProviderCallKind } from "./membership-schema";
 
-export {
-  providerAdmissionLimits,
-  type ProviderAdmissionBlock,
-  type ProviderAdmissionRefusal,
-  type ProviderCallKind,
-};
+export { providerAdmissionLimits, type ProviderAdmissionBlock, type ProviderCallKind };
 
 /** A second conversation cannot become running while this person already has one. */
 export class AssistantConversationBusy extends Error {

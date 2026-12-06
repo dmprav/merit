@@ -10,7 +10,7 @@ import type {
 } from "../../contracts/ai-review";
 
 /** Why a run is not offered. A shared-limit refusal carries when it frees, so the two cannot drift. */
-export type AiReviewRefusal =
+type AiReviewRefusal =
   | { availability: Exclude<AiReviewAvailability, "available" | "rate_limited"> }
   | { availability: "rate_limited"; retryAt: string };
 
