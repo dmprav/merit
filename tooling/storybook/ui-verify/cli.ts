@@ -1,4 +1,5 @@
-import { parseCliArgs } from "../../cli.ts";
+import { parseCliArgs, parseWholeNumber } from "../../cli.ts";
+import { MAX_TAB_STOPS } from "./focus/traversal.ts";
 import {
   CONTAINER_ROUTE_ERROR,
   normalizeRoutePattern,
@@ -13,6 +14,7 @@ export type UiVerifyCliOptions = {
   routes: string[];
   mode?: AppMode;
   viewport: ViewportOption;
+  maxTabStops?: number;
   update: boolean;
   container: boolean;
   outDir: string;
@@ -28,6 +30,7 @@ Options:
   --mode demo|workspace        App server mode for --route (auto-inferred when omitted)
   --viewport desktop|mobile|both
                                Viewports to check (default: both)
+  --max-tab-stops <number>     Positive tab-stop limit for the host keyboard audit (default: ${MAX_TAB_STOPS})
   --update                     Refresh output artifacts (use --container --update to update Linux visual baselines)
   --container                  Delegate pixel-exact Linux visual baseline check/update to Docker Playwright
   --out <dir>                  Output directory for report.md, results.json, screenshots/ (default: .tmp/ui-verify)
@@ -91,6 +94,7 @@ const readCliValues = (args: readonly string[]) =>
       route: { type: "string", multiple: true },
       mode: { type: "string" },
       viewport: { type: "string" },
+      "max-tab-stops": { type: "string" },
       update: { type: "boolean" },
       container: { type: "boolean" },
       out: { type: "string" },
@@ -104,11 +108,17 @@ export const parseUiVerifyArgs = (args: readonly string[]): UiVerifyCliOptions =
   const values = readCliValues(args);
   const mode = parseMode(values.mode);
   const viewport = parseViewport(values.viewport ?? "both");
+  const rawMaxTabStops = values["max-tab-stops"];
+  const maxTabStops =
+    rawMaxTabStops === undefined ? undefined : parseWholeNumber(rawMaxTabStops, "--max-tab-stops");
   const outDir = parseOutDir(values.out);
   const routes = (values.route ?? []).flatMap(parseRoutePatterns);
   const container = values.container ?? false;
   if (container && routes.length > 0) {
     throw new Error(CONTAINER_ROUTE_ERROR);
+  }
+  if (container && maxTabStops !== undefined) {
+    throw new Error("--max-tab-stops requires a host keyboard audit without --container.");
   }
 
   return {
@@ -116,6 +126,7 @@ export const parseUiVerifyArgs = (args: readonly string[]): UiVerifyCliOptions =
     routes,
     mode,
     viewport,
+    maxTabStops,
     update: values.update ?? false,
     container,
     outDir,
