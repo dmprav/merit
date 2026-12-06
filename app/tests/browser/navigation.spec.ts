@@ -11,6 +11,7 @@ import { createFundingRound } from "@merit/rounds/server";
 import { settleAnimations } from "@merit/test-support/browser";
 import { openNavigation, closeNavigation } from "@merit/test-support/browser/navigation";
 
+import { exampleRoundTitle } from "./demo-navigation.ts";
 import { workspaceOrigin } from "./ports.ts";
 import { test, expect } from "./workspace-test.ts";
 
@@ -153,7 +154,7 @@ test(
       title: "Next year's meals",
     });
     const preceding = 25;
-    await addPrecedingApplications(db, "Local Connections 2027", preceding);
+    await addPrecedingApplications(db, exampleRoundTitle, preceding);
     await page.goto("/app/alder/rounds");
     await expect(page.getByRole("main")).toBeFocused();
     const navigation = await openNavigation(page);
@@ -168,8 +169,8 @@ test(
     await expect(page.getByRole("button", { name: "Add application", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     await page.getByRole("button", { name: "Round All rounds", exact: true }).click();
-    await page.getByRole("option", { name: "Local Connections 2027", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Round Local Connections 2027" })).toBeFocused();
+    await page.getByRole("option", { name: exampleRoundTitle, exact: true }).click();
+    await expect(page.getByRole("button", { name: `Round ${exampleRoundTitle}` })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(
       page
@@ -460,7 +461,7 @@ test("application list preserves search, filter, sort, and position when returni
 
   await expect(page.getByRole("main")).toBeFocused();
 
-  await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+  await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
   await page.getByRole("tab", { name: /Applications/ }).click();
   await page.getByRole("button", { name: "Filter", exact: true }).click();
   await page.getByRole("searchbox", { name: "Search applications" }).fill("repair");
@@ -504,7 +505,7 @@ test("application list preserves search, filter, sort, and position when returni
 
   await page
     .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Local Connections 2027", exact: true })
+    .getByRole("link", { name: exampleRoundTitle, exact: true })
     .click();
 
   await expect(page).toHaveURL(/section=applications/);
@@ -576,8 +577,8 @@ test("opening another round starts at its top instead of carrying the scroll pos
     .getByRole("navigation", { name: "Breadcrumb" })
     .getByRole("link", { name: "Funding rounds", exact: true })
     .click();
-  await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Local Connections 2027" })).toBeVisible();
+  await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
+  await expect(page.getByRole("heading", { name: exampleRoundTitle })).toBeVisible();
   await scrollBy(page, roundRegions, 15);
   expect(await scrollPosition(page, roundRegions)).toBeGreaterThan(0);
 
@@ -635,15 +636,12 @@ test("personal pins stay under their object type and survive reloads @cross-brow
   await page.goto("/app/alder/rounds");
   // Wait for hydration before a link can interrupt the initial module loading.
   await expect(page.getByRole("main")).toBeFocused();
+  await page.getByRole("main").getByRole("link", { name: exampleRoundTitle, exact: true }).click();
   await page
-    .getByRole("main")
-    .getByRole("link", { name: "Local Connections 2027", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Pin Local Connections 2027 to sidebar", exact: true })
+    .getByRole("button", { name: `Pin ${exampleRoundTitle} to sidebar`, exact: true })
     .click();
   await expect(
-    page.getByRole("button", { name: "Pin Local Connections 2027 to sidebar", exact: true }),
+    page.getByRole("button", { name: `Pin ${exampleRoundTitle} to sidebar`, exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.goto(`/app/alder/rounds/${round.publicId}`);
   await expect(page.getByRole("main")).toBeFocused();
@@ -736,20 +734,14 @@ test("personal pins stay under their object type and survive reloads @cross-brow
   await expect(pinActions).toBeFocused();
   await pinActions.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
-  await expect(rounds.getByRole("link")).toHaveText([
-    "Community grants 2028",
-    "Local Connections 2027",
-  ]);
+  await expect(rounds.getByRole("link")).toHaveText(["Community grants 2028", exampleRoundTitle]);
   await expect(pinActions).toBeFocused();
   if (!testInfo.project.use.isMobile) {
     const currentUrl = page.url();
-    const source = rounds.getByRole("link", { name: "Local Connections 2027", exact: true });
+    const source = rounds.getByRole("link", { name: exampleRoundTitle, exact: true });
     const target = rounds.getByRole("link", { name: "Community grants 2028", exact: true });
     await source.dragTo(target, { targetPosition: { x: 10, y: 3 } });
-    await expect(rounds.getByRole("link")).toHaveText([
-      "Local Connections 2027",
-      "Community grants 2028",
-    ]);
+    await expect(rounds.getByRole("link")).toHaveText([exampleRoundTitle, "Community grants 2028"]);
     expect(page.url()).toBe(currentUrl);
     await expect(
       rounds.getByRole("button", { name: "Unpin Community grants 2028 from sidebar" }),
@@ -762,10 +754,7 @@ test("personal pins stay under their object type and survive reloads @cross-brow
       sourcePosition: { x: 10, y: 16 },
       targetPosition: { x: 10, y: 3 },
     });
-    await expect(rounds.getByRole("link")).toHaveText([
-      "Community grants 2028",
-      "Local Connections 2027",
-    ]);
+    await expect(rounds.getByRole("link")).toHaveText(["Community grants 2028", exampleRoundTitle]);
     expect(page.url()).toBe(currentUrl);
     await page.mouse.move(700, 500);
     await page.mouse.up();
@@ -804,7 +793,7 @@ test("personal pins stay under their object type and survive reloads @cross-brow
     ).toBeVisible();
     await expect(
       serverPage.getByRole("link", {
-        name: "Workshop Saturdays Local Connections 2027",
+        name: `Workshop Saturdays ${exampleRoundTitle}`,
         exact: true,
       }),
     ).toBeVisible();
@@ -815,13 +804,13 @@ test("personal pins stay under their object type and survive reloads @cross-brow
   const applications = navigation.getByRole("list", { name: "Pinned applications", exact: true });
   await expect(
     applications.getByRole("link", {
-      name: "Workshop Saturdays Local Connections 2027",
+      name: `Workshop Saturdays ${exampleRoundTitle}`,
       exact: true,
     }),
   ).toHaveAttribute("aria-current", "page");
   await expect(
     navigation.getByRole("list", { name: "Pinned funding rounds", exact: true }).getByRole("link"),
-  ).toHaveText(["Community grants 2028", "Local Connections 2027"]);
+  ).toHaveText(["Community grants 2028", exampleRoundTitle]);
   // Measure the drawer after its entrance animation has reached its final contrast.
   await settleAnimations(page);
   await page.screenshot({ path: testInfo.outputPath("personal-pins.png"), animations: "disabled" });
@@ -830,14 +819,14 @@ test("personal pins stay under their object type and survive reloads @cross-brow
       .violations,
   ).toEqual([]);
   await applications
-    .getByRole("link", { name: "Workshop Saturdays Local Connections 2027", exact: true })
+    .getByRole("link", { name: `Workshop Saturdays ${exampleRoundTitle}`, exact: true })
     .focus();
   await applications
     .getByRole("button", { name: "Unpin Workshop Saturdays from sidebar", exact: true })
     .click();
   await expect(
     applications.getByRole("link", {
-      name: "Workshop Saturdays Local Connections 2027",
+      name: `Workshop Saturdays ${exampleRoundTitle}`,
       exact: true,
     }),
   ).toHaveCount(0);

@@ -6,10 +6,11 @@ import { openNavigation, closeNavigation } from "@merit/test-support/browser/nav
 
 import type { FileRouteTypes } from "../../src/routeTree.gen";
 import {
-  openDemo,
-  openDemoRound,
-  openDemoApplication,
   continueDemoEntry,
+  exampleRoundTitle,
+  openDemo,
+  openDemoApplication,
+  openDemoRound,
   openGuidedDemo,
 } from "./demo-navigation.ts";
 import { appOrigin } from "./ports.ts";
@@ -345,7 +346,9 @@ test(
     const guide = page.getByRole("dialog", { name: "Demo guide", exact: true });
     await expect(guide).toBeVisible();
     await expect(guide.getByText(/You’re preparing funding recommendations/)).toBeVisible();
-    await expect(guide.getByText(/Workshop Saturdays has lost its free venue/)).toBeVisible();
+    await expect(
+      guide.getByText(/Dana Reed prepared this round and is now on leave/),
+    ).toBeVisible();
     await checkPage(page);
     await page.screenshot({ path: testInfo.outputPath("demo-introduction-guide.png") });
     const workspacePath = new URL(page.url()).pathname.split("/applications/")[0]!;
@@ -517,7 +520,7 @@ test("person identity identifies contacts, reviewers and managers", async ({ pag
 
   await expect(panelAction).toBeFocused();
 
-  await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+  await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
   await page.getByRole("tab", { name: "Overview" }).click();
 
   await expect(
@@ -583,7 +586,7 @@ test("application reading keeps desktop navigation fixed and restores reference 
     await checkPage(page);
     await page
       .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Local Connections 2027" })
+      .getByRole("link", { name: exampleRoundTitle })
       .click();
     await page.getByRole("link", { name: "Workshop Saturdays" }).click();
 
@@ -875,7 +878,7 @@ test(
   async ({ page }, testInfo) => {
     await openDemoRound(page, true);
 
-    await expect(page).toHaveTitle("Local Connections 2027 · Merit");
+    await expect(page).toHaveTitle(`${exampleRoundTitle} · Merit`);
     await expect(page.getByRole("button", { name: "Demo guide", exact: true })).toBeEnabled();
 
     const applications = page.getByRole("table", { name: "Applications" });
@@ -947,7 +950,7 @@ test("round overview keeps context visible and links to the right application se
 }, testInfo) => {
   await openDemoRound(page);
 
-  await expect(page).toHaveTitle("Local Connections 2027 · Merit");
+  await expect(page).toHaveTitle(`${exampleRoundTitle} · Merit`);
   await expect(page.getByRole("button", { name: "Demo guide", exact: true })).toBeEnabled();
   await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute(
     "aria-selected",
@@ -974,7 +977,7 @@ test("round overview keeps context visible and links to the right application se
 
   await page.getByRole("tab", { name: "Overview", exact: true }).click();
 
-  await expect(page).toHaveURL(/\/app\/demo-[^/]+\/rounds\/local-connections-2027-[^/?]+$/);
+  await expect(page).toHaveURL(/\/app\/demo-[^/]+\/rounds\/local-connections-\d{4}-[^/?]+$/);
 
   await page.reload();
 
@@ -986,13 +989,19 @@ test("round overview keeps context visible and links to the right application se
     page.getByRole("heading", { name: "Assessment criteria", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("€60,000", { exact: true })).toBeVisible();
-  await expect(page.getByText("21 January 2027", { exact: true })).toBeVisible();
+  // The prepared example moves with its seed day, so the committee meets as the copy expires.
+  const meeting = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(Date.now() + 7 * 86_400_000);
+
+  await expect(page.getByText(meeting, { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Community connection", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Local Connections 2027", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: exampleRoundTitle, exact: true })).toBeVisible();
   await expect(page.getByText("Decisions pending", { exact: true })).toBeVisible();
 
   await checkPage(page);
@@ -1028,7 +1037,7 @@ test("round overview keeps context visible and links to the right application se
 
   await page
     .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Local Connections 2027" })
+    .getByRole("link", { name: exampleRoundTitle })
     .click();
 
   await expect(page).toHaveURL(/section=applications/);
@@ -1059,7 +1068,7 @@ test("round list restores its position and keeps application drafts independent"
   const backToRound = () =>
     page
       .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Local Connections 2027" })
+      .getByRole("link", { name: exampleRoundTitle })
       .click();
 
   await page.getByRole("link", { name: "Workshop Saturdays" }).scrollIntoViewIfNeeded();
@@ -1129,7 +1138,22 @@ test(
     const launcher = page.getByRole("button", { name: "Demo guide", exact: true });
 
     await expect(guide).toBeVisible();
-    await expect(guide.getByRole("link", { name: "Review Workshop Saturdays" })).toBeVisible();
+    // Guided entry opens the first chapter: Workshop Saturdays' reviews.
+    await expect(page).toHaveURL(/\/applications\/[^/?]+\?tab=reviews&guide=workshop$/);
+    await expect(
+      page.getByRole("region", { name: "Reviewer assessments", exact: true }),
+    ).toBeVisible();
+    await expect(guide.getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
+    const chapters = guide.getByRole("list").getByRole("link");
+    await expect(chapters).toHaveText([
+      "What changed",
+      "A cited AI reading",
+      "Commit within budget",
+    ]);
+    await expect(guide.getByRole("link", { name: "What changed" })).toHaveAttribute(
+      "href",
+      /\/applications\/[^/?]+\?tab=reviews$/,
+    );
     await expect(guide.getByRole("link", { name: "Exit demo" })).toBeVisible();
     await expect(guide.getByRole("button", { name: "Reset demo", exact: true })).toBeVisible();
     await expect(page.getByText("Demo with fictional data", { exact: true })).toHaveCount(0);
@@ -1204,8 +1228,8 @@ test("demo guidance returns to its named scenario from another application", asy
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
   const guide = page.getByRole("dialog", { name: "Demo guide", exact: true });
 
-  await expect(guide).toContainText("Workshop Saturdays has lost its free venue.");
-  await guide.getByRole("link", { name: "Review Workshop Saturdays" }).click();
+  await expect(guide).toContainText("Dana Reed prepared this round and is now on leave");
+  await guide.getByRole("link", { name: "What changed" }).click();
 
   await expect(page).toHaveTitle("Workshop Saturdays · Merit");
   expect(new URL(page.url()).pathname.split("/applications/")[0]).toBe(workspacePath);
@@ -1215,15 +1239,15 @@ test("demo guidance returns to its named scenario from another application", asy
   await expect(guide).toHaveCount(0);
 
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
-  await guide.getByRole("link", { name: "Review Workshop Saturdays" }).click();
+  await guide.getByRole("link", { name: "What changed" }).click();
 
   await expect(guide).toHaveCount(0);
   await expect(page).toHaveURL(/\/applications\/workshop-saturdays-[^/?]+\?tab=reviews$/);
 
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
-  await guide.getByRole("link", { name: "Check the round budget" }).click();
+  await guide.getByRole("link", { name: "Commit within budget" }).click();
 
-  await expect(page).toHaveTitle("Local Connections 2027 · Merit");
+  await expect(page).toHaveTitle(`${exampleRoundTitle} · Merit`);
   await expect(page.getByRole("region", { name: "Round summary", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: /Applications/ })).toHaveAttribute(
     "aria-selected",
@@ -1303,10 +1327,10 @@ test("workspace URLs preserve review state and canonicalize stale titles", async
 
   await checkPage(page);
   await page.screenshot({ path: testInfo.outputPath("workspace-application.png") });
-  await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+  await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
 
   await expect(page).toHaveURL(
-    /\/app\/demo-[^/]+\/rounds\/local-connections-2027-[^/?]+\?section=applications$/,
+    /\/app\/demo-[^/]+\/rounds\/local-connections-\d{4}-[^/?]+\?section=applications$/,
   );
 });
 

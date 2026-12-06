@@ -1,11 +1,13 @@
 import { z } from "zod";
 
+import { reservedWorkspaceSlugs } from "../domain/workspace-slug";
+
 export const workspaceSlugSchema = z
   .string()
   .min(1)
   .max(80)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
-  .refine((value) => !["sign-in", "organizations"].includes(value), {
+  .refine((value) => !reservedWorkspaceSlugs.some((reserved) => reserved === value), {
     params: { reason: "reserved_workspace_slug" },
   });
 

@@ -4,7 +4,7 @@ import { grantWorkPageHead } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import { publicIdFromRef } from "../../../../features/grantmaking/contracts/resource-url";
 import { useWorkspaceRoundData } from "../../../../features/grantmaking/data/workspace-data";
-import { FundingRoundScreen } from "../../../../features/grantmaking/funding-round-screens";
+import { FundingRoundScreen } from "../../../../features/grantmaking/funding-round-work";
 import {
   loadPublicPage,
   workspaceRoundsLocation,

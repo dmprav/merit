@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const storybookIndexEntrySchema = z.object({
+const storybookIndexEntrySchema = z.object({
   id: z.string().min(1),
   title: z.string().default(""),
   name: z.string().default(""),
@@ -15,7 +15,7 @@ export const storybookIndexSchema = z.object({
 export type StorybookIndexEntry = z.infer<typeof storybookIndexEntrySchema>;
 
 /** How many story files a change affects, and how many of those it affects directly. */
-export const affectedStoryFilesSchema = z.object({
+const affectedStoryFilesSchema = z.object({
   storyFiles: z.number().int().nonnegative(),
   directStoryFiles: z.number().int().nonnegative(),
 });
@@ -30,7 +30,7 @@ const visualChangeBaseSchema = z.object({
   direct: z.boolean(),
 });
 
-export const prVisualChangeSchema = z.discriminatedUnion("kind", [
+const prVisualChangeSchema = z.discriminatedUnion("kind", [
   visualChangeBaseSchema.extend({
     kind: z.literal("changed"),
     changedRatio: z.number().min(0).max(1),
@@ -47,7 +47,7 @@ export const prVisualChangeSchema = z.discriminatedUnion("kind", [
 
 export type PrVisualChange = z.infer<typeof prVisualChangeSchema>;
 
-export const removedStorySchema = z.object({
+const removedStorySchema = z.object({
   storyId: z.string().min(1),
   title: z.string(),
   name: z.string(),
@@ -56,7 +56,7 @@ export const removedStorySchema = z.object({
 
 export type RemovedStory = z.infer<typeof removedStorySchema>;
 
-export const prHeadScreenshotSchema = z.object({
+const prHeadScreenshotSchema = z.object({
   storyId: z.string().min(1),
   title: z.string(),
   name: z.string(),
@@ -64,9 +64,7 @@ export const prHeadScreenshotSchema = z.object({
   url: z.string().url(),
 });
 
-export type PrHeadScreenshot = z.infer<typeof prHeadScreenshotSchema>;
-
-export const prDiffManifestSchema = z.object({
+const prDiffManifestSchema = z.object({
   mode: z.literal("diff"),
   checkedCount: z.number().int().nonnegative(),
   unchangedCount: z.number().int().nonnegative(),
@@ -77,7 +75,7 @@ export const prDiffManifestSchema = z.object({
   removed: z.array(removedStorySchema),
 });
 
-export const prHeadOnlyManifestSchema = z.object({
+const prHeadOnlyManifestSchema = z.object({
   mode: z.literal("head-only"),
   fallbackReason: z.string().optional(),
   checkedCount: z.number().int().nonnegative(),

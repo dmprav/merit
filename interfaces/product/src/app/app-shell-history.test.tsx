@@ -1,9 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 
 import { GrantmakingDrafts } from "@merit/grantmaking-web/drafts";
 import { createQueryClient } from "@merit/query";
+import { mockViewport } from "@merit/test-support/ui/viewport";
+import { compactQuery } from "@merit/ui/testing";
 
 import { renderWithRouter } from "../../tests/render-with-router";
 import { WorkspaceNavigationContext } from "../features/workspace/workspace-navigation";
@@ -18,21 +20,6 @@ const alder: ShellWorkspace = {
   canViewTeam: true,
 };
 const birch: ShellWorkspace = { ...alder, id: "birch", name: "Birch Trust", slug: "birch" };
-
-const compact = (matches: boolean) =>
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: (query: string) => ({
-      matches: matches && query === "(max-width: 600px)",
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-    }),
-  });
-
-afterEach(() => compact(false));
 
 const show = async () => {
   const result = await renderWithRouter(
@@ -54,7 +41,7 @@ const show = async () => {
 };
 
 it("closes the mobile navigation drawer on browser Back", async () => {
-  compact(true);
+  mockViewport(compactQuery);
   const { user, router } = await show();
   await user.click(screen.getByRole("button", { name: "Open navigation" }));
   expect(screen.getByRole("dialog", { name: "Main navigation" })).toBeVisible();

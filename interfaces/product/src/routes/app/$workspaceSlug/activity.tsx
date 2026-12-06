@@ -14,8 +14,8 @@ import {
   noActivityFilters,
   useWorkspaceActivity,
 } from "../../../features/grantmaking/data/workspace-activity";
+import { loadWorkspaceGrantList } from "../../../features/grantmaking/page-routing";
 import { workspaceOptions } from "../../../features/workspace/data/queries";
-import { redirectWithoutGrantAccess } from "../../../shared/workspace-location";
 
 const WorkspaceActivityPage = () => {
   const { workspaceSlug } = Route.useParams();
@@ -58,16 +58,12 @@ const WorkspaceActivityPage = () => {
 };
 
 export const Route = createFileRoute("/_product/app/$workspaceSlug/activity")({
-  loader: async ({ params, context }) => {
-    const workspace = await context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug));
-    redirectWithoutGrantAccess(workspace.status === "ok" ? workspace.workspace : undefined);
-    await Promise.all([
+  loader: ({ params, context }) =>
+    loadWorkspaceGrantList(context.queryClient, params.workspaceSlug, () =>
       context.queryClient.fetchInfiniteQuery(
         activityOptions(params.workspaceSlug, noActivityFilters),
       ),
-      context.queryClient.fetchQuery(roundsOptions(params.workspaceSlug)),
-    ]);
-  },
+    ),
   staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store" }),

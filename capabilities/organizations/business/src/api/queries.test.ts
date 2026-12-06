@@ -45,12 +45,16 @@ describe("initial administrator status", () => {
   });
 
   it("distinguishes absence, revocation, pending, expiry and completed onboarding", () => {
-    expect(administratorInvitationState(null, now)).toBe("needsAdmin");
-    expect(administratorInvitationState({ ...pending, revokedAt: now }, now)).toBe("needsAdmin");
-    expect(administratorInvitationState(pending, now)).toBe("pending");
-    expect(administratorInvitationState({ ...pending, expiresAt: now }, now)).toBe("expired");
-    expect(administratorInvitationState({ ...pending, expiresAt: now, acceptedAt: now }, now)).toBe(
-      "joined",
+    expect(administratorInvitationState(null, now, false)).toBe("needsAdmin");
+    expect(administratorInvitationState({ ...pending, revokedAt: now }, now, false)).toBe(
+      "needsAdmin",
     );
+    expect(administratorInvitationState(pending, now, false)).toBe("pending");
+    expect(administratorInvitationState({ ...pending, expiresAt: now }, now, false)).toBe(
+      "expired",
+    );
+    expect(
+      administratorInvitationState({ ...pending, expiresAt: now, acceptedAt: now }, now, false),
+    ).toBe("joined");
   });
 });

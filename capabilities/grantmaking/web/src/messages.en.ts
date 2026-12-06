@@ -24,35 +24,34 @@ export const en = {
   ...roundsMessages,
   ...activityMessages,
   ...searchMessages,
-  journey: {
-    title: "Review a revised request",
-    application: "Review Workshop Saturdays",
-    budget: "Check the round budget",
+  demoGuide: {
+    title: "Before the committee meets",
+    opening:
+      "Dana Reed prepared this round and is now on leave, so you’re taking it to the committee on {{meetingDate}}.",
+    openingUndated:
+      "Dana Reed prepared this round and is now on leave, so you’re taking it to the committee.",
+    chapters: {
+      whatChanged: {
+        link: "What changed",
+        sentence:
+          "The request rose from {{before}} to {{after}} when the free venue fell through. Sam’s review still assesses version 1.",
+      },
+      citedAiReading: {
+        link: "A cited AI reading",
+        sentence:
+          "The prepared AI review quotes the application for each claim. Compare it with Sam and Jules, who disagree.",
+      },
+      commitWithinBudget: {
+        link: "Commit within budget",
+        sentence:
+          "Neighbour Table already commits {{committed}}. Try a recommendation and watch the budget preview.",
+      },
+    },
   },
   demo: {
-    readGuide: "Read guide (opens in a new tab)",
     guide: "Demo guide",
-    identity: "You’re exploring as {{name}}, a fictional program manager at {{foundation}}.",
-    options: "Demo options",
     exit: "Exit demo",
-    exploreTitle: "Try a funding decision",
-    exploreHint: "Read an application, compare reviewer assessments, and make a recommendation.",
-    scenarioHint:
-      "Workshop Saturdays has revised its request. Compare it with the earlier review, update your recommendation, and check the round budget.",
-    exploreApplications: "Explore applications",
-    loaded: "Your saved recommendations are loaded.",
-    loadError: "We couldn’t load saved changes in this browser. Reset the demo to start fresh.",
-    saveError: "We couldn’t save in this browser. Your changes are still in this form. Try again.",
-    resetSuccess: "Demo reset",
-    resetError: "We couldn’t clear this browser’s saved changes. Try again.",
-    loading: "Loading this browser’s demo…",
-    journeyDescription:
-      "Workshop Saturdays journey. Guided and free exploration share this fictional workspace for seven days.",
-    description:
-      "Explore the demo. Try editing a recommendation and see the allocation change. Your fictional workspace lasts seven days.",
     reset: "Reset demo",
-    resetDescription:
-      "This restores the original recommendations for this copy of the round. Other demos and workspaces stay unchanged.",
     keepChanges: "Keep my changes",
     resetTitle: "Reset the demo?",
     resetting: "Resetting demo…",

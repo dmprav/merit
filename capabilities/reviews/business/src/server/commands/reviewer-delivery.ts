@@ -110,7 +110,7 @@ const readDelivery = (
 const readWorkerDelivery = (
   database: ReviewerDeliveryDependencies["database"],
   work: ReviewerMessageWork,
-  checkSubmissionRecipient = false,
+  { checkSubmissionRecipient }: { checkSubmissionRecipient?: boolean } = {},
 ) =>
   database(async (db) => {
     const userId = await reviewerMessageActor(db, work.messageId);
@@ -229,7 +229,9 @@ const sendReviewerMessage = async (
   dependencies: ReviewerMessageActivityDependencies,
   work: ReviewerMessageWork,
 ): Promise<"sent" | "stopped"> => {
-  const current = await readWorkerDelivery(dependencies.database, work, work.kind === "submission");
+  const current = await readWorkerDelivery(dependencies.database, work, {
+    checkSubmissionRecipient: work.kind === "submission",
+  });
   const found = deliverable(current, work.kind);
   if (!found || found.message.id !== work.messageId) {
     return "stopped";

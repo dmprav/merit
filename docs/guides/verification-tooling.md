@@ -205,22 +205,29 @@ dependency or unused-code checks.
 Fallow explicitly includes `.agents/hooks/` in discovery, so the hook scripts
 share the file length, complexity, and duplication limits.
 
+`vp run code-health` checks dead code across the repository, including tests and
+stories. A second pass checks production React components for unused props and
+optional props omitted by every known production caller. Only production callers
+count toward prop usage in that pass.
+
 Run `vp run check:duplication` to check production code across the repository,
 including copies in the same file or directory. It reports clone groups of
-12 lines or more and fails when a group remains after exclusions. Generated
+10 lines or more and fails when a group remains after exclusions. Generated
 TypeScript is excluded. Reuse an existing implementation when the copies share
 meaning and failure behavior. If both copies belong to separate contracts,
 record the reason beside the group's fingerprint and instance count in
 `duplicates.ignoredClones`. Adding another copy makes the group reportable again.
 
-Run `vp run test:fallow` when changing the configuration or upgrading Fallow. Its
-[regression tests](../../tooling/verification/fallow.test.ts) cover Merit-specific configuration: package cycles with type-only edges, framework
-entry-point discovery, exported interfaces, suppression policy, complexity limits,
-production discovery, duplication, exclusions, and the configured reviewer exception. Generic
-parser, file-cycle, and unused-symbol algorithms are left to upstream tests; the
-actual repository checks still run those rules. They also verify
-that the static suite runs the complexity and duplication commands with the tested flags. Run
-`vp run check:complexity` against the workspace after a policy change and review
+Run `vp run test:fallow` when changing the configuration or upgrading Fallow. The
+[regression tests](../../tooling/verification/fallow.test.ts) cover package cycles
+with type-only edges, framework entry points, exported interfaces, suppression
+policy, production component props, complexity limits, production discovery,
+duplication, exclusions, and the configured reviewer exception. They also verify
+that the static suite uses the tested flags for the production component-prop,
+complexity, and duplication checks. Upstream tests cover generic parser, file-cycle,
+and unused-symbol algorithms that the repository checks run.
+
+Run `vp run check:complexity` against the workspace after a policy change and review
 any exception statuses in `fallow health --complexity --production --format json`.
 
 ## Check lint and coverage enforcement
@@ -309,6 +316,13 @@ and added `pure`, `excludeFiles`, or `ignorePatterns` entries from
 [the architecture config](../../tooling/verification/architecture/config.ts) under
 Verification Integrity. `vp run test:ci` covers this signal.
 
+`merit/no-boolean-flag-params` runs on production TypeScript in app server,
+capability business and AI, access, and non-UI foundation source. It rejects
+unions with a `false` member, optional and defaulted positional booleans, and
+signatures with multiple positional booleans. A single required boolean can
+represent a domain value. Boolean settings can be named properties of an options
+object. Tests, fixtures, and mocks are outside the rule's scope.
+
 | Rule                                                                                          | Enforcer                                                                                                                                 |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Capability, role, and browser/server seams                                                    | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
@@ -318,9 +332,12 @@ Verification Integrity. `vp run test:ci` covers this signal.
 | SHA-256 hashing belongs in `@merit/crypto`                                                    | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
 | Production browser media query access belongs in the shared viewport helper                   | `vp run architecture` ([global rules](../../tooling/verification/architecture/config.ts))                                                |
 | Dead code, unused exports, package cycles                                                     | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
+| Unused React props and optional props omitted by production callers                           | `vp run code-health` ([Fallow regression tests](../../tooling/verification/fallow.test.ts))                                              |
 | Function length, parameter count, complexity, unsafe `any`                                    | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
+| Production non-UI operation arguments are explicit                                            | `vp run check:code` ([operation argument rule](../../tooling/verification/lint-boolean-flag-params.ts))                                  |
 | Production server modules disallow top-level `let`                                            | `vp run check:code` ([server state rule](../../tooling/verification/lint-server-state.ts))                                               |
 | Exported `*Service`, `*Operations`, and `*Dependencies` contracts                             | `vp run check:code` caps production contracts at 12 top-level members ([rule](../../tooling/verification/lint-contract-members.ts))      |
+| Server and AI code uses shared policy for membership-role checks                              | `vp run check:code` ([`merit/no-hardcoded-membership-role-check`](../../tooling/verification/lint-membership-roles.ts))                  |
 | Production code duplication                                                                   | `vp run check:duplication` ([Fallow config](../../.fallowrc.jsonc))                                                                      |
 | At most 15 direct files per source directory                                                  | `vp run check:code` ([directory check](../../tooling/verification/source-directories.ts))                                                |
 | No `!`, unsafe `as`, or unreasoned suppressions                                               | `vp run check:code` ([lint rules](../../tooling/verification/lint.ts))                                                                   |
@@ -338,6 +355,8 @@ Verification Integrity. `vp run test:ci` covers this signal.
 | Documentation links, headings, agent budgets, review-config alignment                         | `vp run check:docs`, `vp run test:docs`, `vp run test:ci` ([verification record](../../tooling/verification/verification-record.ts))     |
 | Shell commands receive Actions expressions through environment variables                      | `vp run test:ci` ([workflow contracts](../../tooling/verification/ci.test.ts))                                                           |
 | Secret scanning and dependency advisories                                                     | `vp run check:security` ([secrets config](../../tooling/verification/secrets.config.ts))                                                 |
+| Drizzle schema CHECKs use named values for string membership lists                            | `vp run check:code` ([CHECK list rule](../../tooling/verification/lint-check-lists.ts))                                                  |
+| Migrated provenance CHECKs enforce valid interface and client ID pairs                        | `vp run @merit/app#test:integration` ([catalog test](../../app/tests/database-schema.integration.ts))                                    |
 | Applied migrations & destructive git guards                                                   | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks`                                                                |
 | Agent CLIs reach GitHub only via REST `gh api`, never GraphQL                                 | `vp run test:agents` ([GitHub client tests](../../tooling/agents/github.test.ts))                                                        |
 | Autonomous `agent:pr` protected-path & migration policy                                       | `node tooling/verification/agent-policy.ts` ([CI check](../../tooling/verification/agent-policy.ts)) & `vp run test:ci`                  |

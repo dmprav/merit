@@ -1,12 +1,17 @@
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
 import { createPortal } from "react-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+
+import { mockViewport } from "@merit/test-support/ui/viewport";
 
 import {
   ReferencePane,
+  ReferenceSwitcher,
   ReferenceWorkspace,
   WorkPane,
+  stackedPanesQuery,
   useReferenceViewport,
   useReadingNavigation,
 } from "./reference-workspace";
@@ -18,7 +23,19 @@ const Example = () => {
     useReferenceViewport<Reference>("document");
   return (
     <ReferenceWorkspace toWorkLabel="Go to notes" toReferenceLabel="Browse reference">
-      <ReferencePane label="Reference" viewportRef={referenceViewport}>
+      <ReferencePane
+        label="Reference"
+        viewportRef={referenceViewport}
+        toolbar={
+          <ReferenceSwitcher
+            label="Reference"
+            triggerLabel="Choose reference"
+            options={{ document: "Document", guidelines: "Guidelines" }}
+            selected={reference}
+            onChange={moveReference}
+          />
+        }
+      >
         <p>{reference}</p>
       </ReferencePane>
       <WorkPane as="section" label="Notes" title="Notes" footer={<button>Save</button>}>
@@ -31,10 +48,6 @@ const Example = () => {
     </ReferenceWorkspace>
   );
 };
-
-beforeEach(() => {
-  vi.stubGlobal("matchMedia", () => ({ matches: false }));
-});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -129,6 +142,29 @@ it.each([
       .closest("[data-dialog-header]"),
   ).not.toBeNull();
 });
+
+it.each([
+  { layout: "stacked", stacked: true },
+  { layout: "side-by-side", stacked: false },
+])(
+  "switches references and reveals only the stacked viewport ($layout panes)",
+  async ({ stacked }) => {
+    if (stacked) {
+      mockViewport(stackedPanesQuery);
+    }
+    const user = userEvent.setup();
+    render(<Example />);
+    const viewport = screen.getByRole("group", { name: "Reference" });
+    const reveal = vi.spyOn(viewport, "scrollIntoView");
+
+    await user.click(screen.getByRole("button", { name: "Choose reference" }));
+    await user.click(screen.getByRole("menuitem", { name: "Guidelines" }));
+    await nextFrame();
+
+    expect(viewport).toHaveTextContent("guidelines");
+    expect(reveal.mock.calls).toEqual(stacked ? [[{ block: "start" }]] : []);
+  },
+);
 
 it("restores each reference's scroll position and focuses the viewport only when asked", async () => {
   render(<Example />);
@@ -260,7 +296,7 @@ it("restores the owning pane after an internal detail visit and retains trigger 
 });
 
 it("restores document position for stacked panes", () => {
-  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  mockViewport(stackedPanesQuery);
   vi.stubGlobal("scrollY", 640);
   vi.stubGlobal("scrollTo", vi.fn());
   render(

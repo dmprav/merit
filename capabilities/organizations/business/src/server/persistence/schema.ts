@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
 import { pgTable, text, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 
-import { administrationLevels, teamRoles } from "@merit/access";
+import { administrationLevels, teamAdministrationLevels, teamRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck } from "@merit/db/schema";
+import { enumCheck, sqlStringList } from "@merit/db/schema";
 
 import { organizations } from "./membership-schema";
 
@@ -49,7 +49,7 @@ export const invitations = pgTable(
       .where(sql`${table.purpose} = 'provisioning' AND ${table.revokedAt} IS NULL`),
     check(
       "organization_invitations_access_check",
-      sql`(${table.purpose} = 'provisioning' AND ${table.administration} = 'owner' AND ${table.role} = 'program_manager') OR (${table.purpose} = 'team' AND ${table.administration} IN ('none', 'administrator') AND ${table.role} IN ('member', 'program_manager', 'reviewer'))`,
+      sql`(${table.purpose} = 'provisioning' AND ${table.administration} = 'owner' AND ${table.role} = 'program_manager') OR (${table.purpose} = 'team' AND ${table.administration} IN (${sqlStringList(teamAdministrationLevels)}) AND ${table.role} IN (${sqlStringList(teamRoles)}))`,
     ),
     enumCheck("organization_invitations_delivery_check", table.delivery, invitationDeliveries),
   ],

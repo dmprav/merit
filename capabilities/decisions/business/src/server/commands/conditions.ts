@@ -1,4 +1,4 @@
-import { lockApplicationCase } from "@merit/applications/locks";
+import { lockOpenApplicationCase } from "@merit/applications/locks";
 import type { Database } from "@merit/db";
 import type { Actor } from "@merit/identity";
 import { writeWorkspace } from "@merit/organizations/transactions";
@@ -21,13 +21,14 @@ export const confirmDecisionConditions = async (
   }
   const request = parsed.data;
   return writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
-    const access = await lockApplicationCase(tx, actor.userId, request);
-    if (!access) {
-      return { status: "not_found" } as const;
+    const locked = await lockOpenApplicationCase(tx, actor.userId, request);
+    if (locked.status === "not_found") {
+      return locked;
     }
-    if (access.roundEnded) {
+    if (locked.status === "invalid") {
       return { status: "invalid" } as const;
     }
+    const access = locked.identity;
     const head = await readDecisionHead(tx, access.caseId);
     if (head?.revision !== request.expectedRevision) {
       return { status: "conflict" } as const;

@@ -26,3 +26,5 @@ export { listWorkspaceActivity } from "./queries/activity";
 export { applicationAuditHistory, roundBudgetHistory } from "./queries/history";
 
 export { readRoundClosure, readLockedRoundClosureFacts } from "./queries/round-closure";
+
+export { readDemoGuide } from "./queries/demo-guide";

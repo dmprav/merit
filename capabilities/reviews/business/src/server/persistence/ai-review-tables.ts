@@ -22,10 +22,26 @@ import {
   positiveCheck,
   provenanceCheck,
   recordedAt,
+  sqlStringList,
   uuidPk,
 } from "@merit/db/schema";
 import { providerAdmissions } from "@merit/organizations/schema";
 import { fundingRounds, criteriaVersions } from "@merit/rounds/schema";
+
+import {
+  aiCitationAnswerParts,
+  aiCitationFieldSources,
+} from "../../domain/ai-review/ai-review-contract";
+import { assessmentPositions, zeroAmountAssessmentPositions } from "../../domain/review-state";
+
+const activeAiReviewRunStates = ["queued", "running"] as const;
+const aiReviewRunStates = [
+  ...activeAiReviewRunStates,
+  "saved",
+  "failed",
+  "cancelled",
+  "unconfirmed",
+] as const;
 
 /** A requested review pins immutable source versions before any provider work is dispatched. */
 export const aiReviewRuns = pgTable(
@@ -42,9 +58,7 @@ export const aiReviewRuns = pgTable(
     provenanceClientId: text("provenance_client_id"),
     provider: text().notNull(),
     model: text().notNull(),
-    state: text({
-      enum: ["queued", "running", "saved", "failed", "cancelled", "unconfirmed"],
-    }).notNull(),
+    state: text({ enum: aiReviewRunStates }).notNull(),
     retryAt: timestamp("retry_at", { withTimezone: true }),
     recordedAt: recordedAt(),
   },
@@ -76,22 +90,15 @@ export const aiReviewRuns = pgTable(
     index("ai_review_runs_criteria_idx").on(t.roundId, t.criteriaVersion),
     index("ai_review_runs_active_idx")
       .on(t.organizationId, t.runId)
-      .where(sql`${t.state} in ('queued','running')`),
+      .where(sql`${t.state} in (${sqlStringList(activeAiReviewRunStates, sql`,`)})`),
     index("ai_review_runs_active_actor_idx")
       .on(t.userId)
-      .where(sql`${t.state} in ('queued','running')`),
+      .where(sql`${t.state} in (${sqlStringList(activeAiReviewRunStates, sql`,`)})`),
     nonBlankCheck("ai_review_runs_provider_check", t.provider),
     nonBlankCheck("ai_review_runs_model_check", t.model),
     positiveCheck("ai_review_runs_application_version_check", t.applicationVersion),
     positiveCheck("ai_review_runs_criteria_version_check", t.criteriaVersion),
-    enumCheck("ai_review_runs_state_check", t.state, [
-      "queued",
-      "running",
-      "saved",
-      "failed",
-      "cancelled",
-      "unconfirmed",
-    ]),
+    enumCheck("ai_review_runs_state_check", t.state, aiReviewRunStates),
     provenanceCheck("ai_review_runs_provenance_check", t.provenanceInterface, t.provenanceClientId),
   ],
 );
@@ -148,19 +155,14 @@ export const aiReviews = pgTable(
     positiveCheck("ai_reviews_criteria_version_check", t.criteriaVersion),
     nonBlankCheck("ai_reviews_provider_check", t.provider),
     nonBlankCheck("ai_reviews_model_check", t.model),
-    enumCheck("ai_reviews_position_check", t.position, [
-      "Fund",
-      "Fund with a condition",
-      "Defer",
-      "Decline",
-    ]),
+    enumCheck("ai_reviews_position_check", t.position, assessmentPositions),
     check(
       "ai_reviews_amount_check",
       sql`${t.amountMinorUnits} >= 0 and ${t.amountMinorUnits} <> 'NaN' and ${t.amountCurrency} = 'EUR'`,
     ),
     check(
       "ai_reviews_position_amount_check",
-      sql`(${t.position} in ('Decline', 'Defer')) = (${t.amountMinorUnits} = 0)`,
+      sql`(${t.position} in (${sqlStringList(zeroAmountAssessmentPositions)})) = (${t.amountMinorUnits} = 0)`,
     ),
     check(
       "ai_reviews_reasoning_check",
@@ -271,7 +273,7 @@ export const aiReviewCitations = pgTable(
     ordinal: integer().notNull(),
     source: text().notNull(),
     quote: text().notNull(),
-    part: text({ enum: ["question", "response"] }),
+    part: text({ enum: aiCitationAnswerParts }),
   },
   (t) => [
     primaryKey({
@@ -303,11 +305,11 @@ export const aiReviewCitations = pgTable(
     check(
       "ai_review_citations_part_check",
       sql`(
-        ${t.source} in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        ${t.source} in (${sqlStringList(aiCitationFieldSources)})
         and ${t.part} is null
       ) or (
-        ${t.source} not in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
-        and (${t.part} is null or ${t.part} in ('question', 'response'))
+        ${t.source} not in (${sqlStringList(aiCitationFieldSources)})
+        and (${t.part} is null or ${t.part} in (${sqlStringList(aiCitationAnswerParts)}))
       )`,
     ),
   ],

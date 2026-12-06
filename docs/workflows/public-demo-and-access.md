@@ -29,15 +29,31 @@ and a meaningful outcome.
 Each journey has a stable link, a short introduction, and optional next steps.
 It opens the relevant work within the application and uses the product's components
 and business rules. The guide opens on entry to a guided scenario; ordinary demo
-exploration starts with it closed. It offers a relevant next action without forced
+exploration starts with it closed. It offers relevant next actions without forced
 steps or inferred completion. Dismissing it keeps it closed while navigating within
-that scenario, and visitors can reopen it when needed. Suggested tasks open the
-named example's reviews or its round budget directly, including from another
-application, without restarting the demo or reopening the guide. If the visitor
-has removed example records, retain a route to explore their workspace.
+that scenario, and visitors can reopen it when needed.
+
+The guide, **Before the committee meets**, explains that Dana Reed prepared the round
+and the visitor takes it to the committee on its meeting date. Three chapters follow,
+each a link and one sentence:
+
+- **What changed** opens Workshop Saturdays' reviews, where the request rose after
+  the free venue fell through and one review still assesses the first version.
+- **A cited AI reading** opens Ride Together's reviews, where the prepared AI review
+  quotes the application and two reviewers disagree.
+- **Commit within budget** opens the round's applications, where an earlier decision
+  already commits part of the budget.
+
+The amounts in the sentences come from the same example data as the seed, and a
+test fails if the seed stops supporting a sentence. Chapters open directly, including
+from another application, without restarting the demo or reopening the guide.
+**Explore the example** opens Workshop Saturdays' reviews, the **What changed**
+chapter, with the guide open. The guide tracks no progress. If the visitor has
+removed an example record, its chapter keeps its label as text and its sentence, but
+no link, and the guide offers a route to explore their workspace.
 **Browse the workspace** provides an unguided starting point. The
 [guide stories](../../interfaces/product/src/features/demo/demo-tools.stories.tsx)
-show its task suggestions, workspace actions, and recovery states.
+show its chapters, workspace actions, and recovery states.
 
 ## Try Merit AI beside a page
 
@@ -62,7 +78,8 @@ and Merit gives the next time a live request can run.
 Each account or anonymous browser gets one isolated demo workspace. Guided journeys
 and free exploration open the same workspace; public demo links never grant access
 to another visitor's copy. Signed-in people act as themselves and can return from
-another browser. Anonymous visitors use a temporary fictional identity. Signing in
+another browser. Anonymous visitors work as **Demo visitor**, a temporary fictional
+identity separate from the authors of prepared work. Signing in
 opens the account's separate demo and retires that browser's anonymous session.
 Anonymous progress is not transferred, and signing out leaves a signed-out visitor.
 
@@ -70,7 +87,11 @@ Demo work uses the application's ordinary operations, database records, permissi
 and draft recovery. Visitors can prepare rounds, add and revise applications, maintain
 contacts, attach sample PDFs, withdraw or reinstate an application, record assessments
 received elsewhere, edit recommendations,
-and record or amend a committee decision. Neighbour Table starts with €24,000 committed.
+and record or amend a committee decision. Neighbour Table starts with €24,000 committed
+by the committee chair under delegated authority. Prepared dates move with each copy:
+the prepared work happened in the days before it was created, and the committee meets
+on the day the copy expires. The round title and project periods name the year the funded
+work starts, after that meeting.
 Search finds records and Activity shows changes made in this copy. Applications include
 [prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);
 live runs and [chat](../guides/merit-ai.md) require a configured provider and workspace consent. Guidance describes the authored

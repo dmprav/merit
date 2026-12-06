@@ -1,10 +1,11 @@
+import type { DemoGuide } from "@merit/grantmaking/api";
+
 export type DemoState =
   | {
       status: "ready";
       workspaceSlug: string;
       expiresAt: string;
-      applicationRef?: string;
-      roundRef?: string;
+      guide: DemoGuide;
     }
   | { status: "empty" | "expired" | "unavailable" | "limited" };
 

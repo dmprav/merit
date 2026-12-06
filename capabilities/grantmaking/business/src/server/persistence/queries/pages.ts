@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import {
+  applicationFundingRoundJoin,
   readIntakeApplicationsMap,
   readWorkingRevisionsMap,
   roundWithdrawnCount,
@@ -89,13 +90,7 @@ export const readApplicationDetail = async (
       workspaceKind: workspace.kind,
     })
     .from(applicationCases)
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
     .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
     .where(eq(applicationCases.id, input.publicId));
   if (!row) {

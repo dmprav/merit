@@ -211,7 +211,7 @@ const createReviewServices = (
 
 export const createGrantServices = (
   dependencies: GrantServiceDependencies,
-  deferReviewerDelivery = false,
+  { deferReviewerDelivery = false }: { deferReviewerDelivery?: boolean } = {},
 ) => {
   const { database, analytics, aiReviewProvider } = dependencies;
 
@@ -281,7 +281,7 @@ export const createToolOperations = (
     grantmaking,
     grantmakingPages: _grantmakingPages,
     ...services
-  } = createGrantServices(dependencies, deferReviewerDelivery);
+  } = createGrantServices(dependencies, { deferReviewerDelivery });
   return {
     ...services,
     grantmaking: {

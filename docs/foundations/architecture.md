@@ -306,8 +306,9 @@ Organizations owns demo lifecycle and expiry. Application assembly coordinates
 capability-owned seeding and removal: creating the workspace and its fictional
 content commits together, and concurrent starts for one user serialize. Reset
 creates new record identities without changing the account or other workspaces.
-Grantmaking names the seeded records used by the guided demo. Application
-assembly checks that they are still available before returning references.
+Grantmaking names the guided demo's records and the example facts its chapters
+cite, and confirms the records with one authorized read. Application assembly
+composes the two and shapes the web demo state and the MCP demo result.
 
 ### Web platform
 

@@ -8,12 +8,19 @@ import { reviewCriteriaSchema, criteriaVersionSchema } from "@merit/rounds/domai
 
 import { reviewRevisionSchema } from "./versions";
 
-export const assessmentPositionSchema = z.enum([
-  "Fund",
-  "Fund with a condition",
-  "Defer",
-  "Decline",
-]);
+export const assessmentPositions = ["Fund", "Fund with a condition", "Defer", "Decline"] as const;
+export const zeroAmountAssessmentPositions = ["Decline", "Defer"] as const;
+export const assessmentPositionSchema = z.enum(assessmentPositions);
+
+export const assessmentObservationsSchema = z
+  .array(
+    z.object({
+      criterionId: z.uuid().nullable(),
+      criterion: z.string().max(200),
+      text: z.string().max(5000),
+    }),
+  )
+  .max(100);
 
 const assessmentFields = z.strictObject({
   applicationVersion: materialVersionSchema.nullable(),
@@ -22,21 +29,14 @@ const assessmentFields = z.strictObject({
   position: assessmentPositionSchema.nullable(),
   amount: moneyDataSchema.refine((value) => !value.minorUnits.startsWith("-")).nullable(),
   reasoning: z.string().trim().min(1).max(20000),
-  observations: z
-    .array(
-      z.object({
-        criterionId: z.uuid().nullable(),
-        criterion: z.string().max(200),
-        text: z.string().max(5000),
-      }),
-    )
-    .max(100),
+  observations: assessmentObservationsSchema,
 });
 
 const matchesFundingPosition = ({ position, amount }: z.infer<typeof assessmentFields>) =>
   position === null ||
   amount === null ||
-  (position === "Defer" || position === "Decline") === (amount.minorUnits === "0");
+  zeroAmountAssessmentPositions.some((zeroAmount) => zeroAmount === position) ===
+    (amount.minorUnits === "0");
 
 const positionError = {
   message: "Check the stated funding position and amount.",
@@ -72,8 +72,9 @@ export const recorderSchema = z.object({
 });
 
 // A request closed by the application's withdrawal is distinguishable from a manager's cancellation.
+export const reviewClosureCauses = ["application_withdrawn", "round_ended"] as const;
 const closureSchema = recorderSchema.extend({
-  cause: z.enum(["application_withdrawn", "round_ended"]).optional(),
+  cause: z.enum(reviewClosureCauses).optional(),
 });
 
 export const assessmentVersionSchema = z.object({

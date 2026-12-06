@@ -1,11 +1,15 @@
 import { z } from "zod";
 
-import { assessmentEntrySchema } from "./reviews";
+import {
+  assessmentEntrySchema,
+  assessmentObservationsSchema,
+  assessmentPositionSchema,
+} from "./review-state";
 
+export const reviewerStatusesRequiringIdentity = ["accepted", "submitted"] as const;
 export const reviewerStatuses = [
   "invited",
-  "accepted",
-  "submitted",
+  ...reviewerStatusesRequiringIdentity,
   "conflict",
   "cancelled",
   "declined",
@@ -14,18 +18,10 @@ export const reviewerStatuses = [
 export type ReviewerStatus = (typeof reviewerStatuses)[number];
 
 export const reviewerDraftSchema = z.strictObject({
-  position: z.enum(["Fund", "Fund with a condition", "Defer", "Decline"]).nullable(),
+  position: assessmentPositionSchema.nullable(),
   amount: z.string().max(32).nullable(),
   reasoning: z.string().max(20000),
-  observations: z
-    .array(
-      z.object({
-        criterionId: z.uuid().nullable(),
-        criterion: z.string().max(200),
-        text: z.string().max(5000),
-      }),
-    )
-    .max(100),
+  observations: assessmentObservationsSchema,
   note: z.string().max(2000),
 });
 

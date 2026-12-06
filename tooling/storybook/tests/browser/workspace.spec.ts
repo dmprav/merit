@@ -182,7 +182,7 @@ test(
       ratio: 1,
     });
     // Enlarged prose scrolls within the guide; the heading stays visible above it.
-    const task = guide.getByRole("heading", { name: "Review a revised request" });
+    const task = guide.getByRole("heading", { name: "Before the committee meets" });
     await task.scrollIntoViewIfNeeded();
     await expect(task).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath("demo-guide-enlarged-reading.png") });

@@ -2,7 +2,10 @@ import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
 import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import { noRawAppRouteLiterals } from "./lint-app-routes.ts";
+import { noBooleanFlagParams } from "./lint-boolean-flag-params.ts";
+import { noLiteralCheckList } from "./lint-check-lists.ts";
 import { maxContractMembers } from "./lint-contract-members.ts";
+import { noHardcodedMembershipRoleCheck } from "./lint-membership-roles.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
 import { noServerModuleLet } from "./lint-server-state.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
@@ -92,8 +95,11 @@ export default definePlugin({
     "max-contract-members": maxContractMembers,
     "require-suppression-reason": requireSuppressionReason,
     "no-always-skipped-test": noAlwaysSkippedTest,
+    "no-boolean-flag-params": noBooleanFlagParams,
     "no-coverage-ignore": noCoverageIgnore,
     "no-fixture-test-modifiers": noFixtureTestModifiers,
+    "no-hardcoded-membership-role-check": noHardcodedMembershipRoleCheck,
+    "no-literal-check-list": noLiteralCheckList,
     "no-raw-app-route-literals": noRawAppRouteLiterals,
     "no-server-module-let": noServerModuleLet,
     "prefer-shared-fake-timer-wait": preferSharedFakeTimerWait,

@@ -1,20 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 
 import { StatusIndicator } from "./status-indicator";
 
 const label = "Earlier recommendation";
 const explanation = "This recommendation was prepared for an earlier application version.";
-
-beforeEach(() => {
-  vi.stubGlobal("matchMedia", (media: string) => ({
-    matches: false,
-    media,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  }));
-});
 
 const Example = () => <StatusIndicator label={label} explanation={explanation} />;
 

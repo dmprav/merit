@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 
 import type { Conversation } from "@merit/assistant/conversation";
 import { createQueryClient } from "@merit/query";
+import { mockViewport } from "@merit/test-support/ui/viewport";
+import { compactQuery, pushQuery } from "@merit/ui/testing";
 
 import {
   answeredConversation,
@@ -21,6 +23,7 @@ import {
   assistantQuestion,
   offeredConversation,
 } from "../../tests/assistant-fixture";
+import { readyDemo } from "../../tests/demo-guide";
 import { readDemo } from "../features/demo/data/server/demo.functions";
 import type { ConversationClient } from "../features/merit-ai/contracts";
 import { MeritAiSetup } from "../features/merit-ai/merit-ai";
@@ -108,23 +111,6 @@ const show = async ({
 
 let platform: MockInstance<() => string>;
 
-let isWide = false;
-
-const wide = (matches: boolean) => {
-  isWide = matches;
-  return Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: (query: string) => ({
-      matches: matches && query === "(min-width: 1400px)",
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-    }),
-  });
-};
-
 beforeEach(() => {
   platform = vi.spyOn(window.navigator, "platform", "get");
   platform.mockReturnValue("Linux x86_64");
@@ -141,16 +127,9 @@ beforeEach(() => {
     ),
   );
 
-  vi.mocked(readDemo).mockResolvedValue({
-    status: "ready",
-    workspaceSlug: "alder",
-    expiresAt: "2027-01-25T12:00:00.000Z",
-    applicationRef: workshopId,
-    roundRef: "local-connections-example",
-  });
+  vi.mocked(readDemo).mockResolvedValue(readyDemo("alder"));
 });
 afterEach(() => {
-  wide(false);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -170,7 +149,10 @@ const pressJ = (init: KeyboardEventInit, target: Element = document.body) => {
 const panel = () => screen.findByRole("region", { name: "Merit AI" });
 
 /** The whole panel: its content and the footer below it, beside the page or as a sheet over it. */
-const surface = () => screen.findByRole(isWide ? "complementary" : "dialog", { name: "Merit AI" });
+const surface = () =>
+  screen.findByRole(window.matchMedia(pushQuery).matches ? "complementary" : "dialog", {
+    name: "Merit AI",
+  });
 
 const messageBox = async () =>
   within(await surface()).getByRole("textbox", { name: "Message to Merit AI" });
@@ -261,10 +243,7 @@ describe("opening", () => {
   });
 
   it("closes the compact navigation drawer before opening", async () => {
-    const matchMedia = window.matchMedia;
-    vi.spyOn(window, "matchMedia").mockImplementation((query) =>
-      Object.assign(matchMedia(query), { matches: query === "(max-width: 600px)" }),
-    );
+    mockViewport(compactQuery);
     const { user } = await show();
     await user.click(screen.getByRole("button", { name: "Open navigation" }));
     expect(screen.getByRole("dialog", { name: "Main navigation" })).toBeVisible();
@@ -303,13 +282,12 @@ describe("the panel's width", () => {
   };
 
   it("is saved where the person resizes it and restored on the next visit", async () => {
-    wide(true);
+    mockViewport(pushQuery);
     const first = await show({ open: true });
     const separator = await resize(first.user);
     expect(separator).toHaveAttribute("aria-valuenow", "464");
 
     document.body.innerHTML = "";
-    wide(true);
     await show({ open: true });
 
     expect(await screen.findByRole("separator", { name: "Resize Merit AI" })).toHaveAttribute(
@@ -319,7 +297,7 @@ describe("the panel's width", () => {
   });
 
   it("falls back to the default when storage cannot be read or written", async () => {
-    wide(true);
+    mockViewport(pushQuery);
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("Blocked");
     });
@@ -563,6 +541,76 @@ describe("live conversation", () => {
     expect(await screen.findByText(action === "approve" ? "Completed" : "Declined")).toBeVisible();
   });
 
+  it("retries a failed action by its own ID within the proposal", async () => {
+    const conversation = offeredConversation(undefined, {
+      status: "failed",
+      actionStatus: "failed",
+      canRetry: true,
+    });
+    const client = assistantFixture(conversation);
+    const change = vi.spyOn(client, "change");
+    const { user } = await show({ open: true, client });
+
+    const proposal = within(await screen.findByRole("region", { name: "Invite reviewer" }));
+    await user.click(proposal.getByRole("button", { name: "Retry action" }));
+
+    expect(change).toHaveBeenCalledExactlyOnceWith(conversation.id, {
+      action: "retry",
+      previewId: "offer",
+      actionId: "invitation",
+    });
+  });
+
+  it.each([
+    ["stopped", "waiting"],
+    ["failed", "waiting"],
+    ["awaiting_approval", "failed"],
+  ] as const)(
+    "hides approval controls for a %s chat with a %s action",
+    async (status, actionStatus) => {
+      const client = assistantFixture(offeredConversation(undefined, { status, actionStatus }));
+      await show({ open: true, client });
+      const proposal = within(await screen.findByRole("region", { name: "Invite reviewer" }));
+
+      expect(proposal.queryByRole("button", { name: "Approve selected" })).not.toBeInTheDocument();
+      expect(proposal.queryByRole("button", { name: "Decline all" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("stops a conversation while a proposal awaits approval", async () => {
+    const conversation = offeredConversation();
+    const client = assistantFixture(conversation);
+    const change = vi.spyOn(client, "change");
+    const { user } = await show({ open: true, client });
+
+    await user.click(await within(await panel()).findByRole("button", { name: "Stop" }));
+
+    expect(change).toHaveBeenCalledExactlyOnceWith(conversation.id, { action: "stop" });
+  });
+
+  it.each(["awaiting_approval", "running"] as const)(
+    "keeps a composer draft unsent while the conversation is %s",
+    async (status) => {
+      const conversation =
+        status === "running" ? { ...answeredConversation(), status } : offeredConversation();
+      const client = assistantFixture(conversation);
+      const change = vi.spyOn(client, "change");
+      const { user } = await show({ open: true, client });
+      await screen.findByText(assistantAnswer);
+      const input = await messageBox();
+
+      await user.type(input, "Follow-up question{Enter}");
+
+      if (status === "awaiting_approval") {
+        expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+      } else {
+        expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
+      }
+      expect(input).toHaveValue("Follow-up question");
+      expect(change).not.toHaveBeenCalled();
+    },
+  );
+
   it("explains simulated delivery when the proposal marks it", async () => {
     const client = assistantFixture(
       offeredConversation({ deliveryMode: "simulated", effects: ["Contact Maya Thompson."] }),
@@ -763,7 +811,7 @@ it("keeps earlier answer paragraphs in place when the worker extends an answer",
 
 describe("conversation focus", () => {
   it("keeps focus in the page when a settings check completes after the person moves", async () => {
-    wide(true);
+    mockViewport(pushQuery);
     let resolveSettings!: (value: Response) => void;
     vi.stubGlobal(
       "fetch",
@@ -818,7 +866,7 @@ describe("conversation focus", () => {
   });
 
   it("keeps focus in the page when recent chats finish loading after the person moves", async () => {
-    wide(true);
+    mockViewport(pushQuery);
     let finishLoading!: () => void;
 
     const list: ConversationClient["list"] = () =>
