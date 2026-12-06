@@ -175,6 +175,7 @@ CREATE TABLE "audit_events" (
 --> statement-breakpoint
 CREATE TABLE "contacts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"public_id" text DEFAULT merit_public_id() NOT NULL,
 	"organization_id" text NOT NULL,
 	"name" text NOT NULL,
 	"email" text DEFAULT '' NOT NULL,
@@ -182,6 +183,7 @@ CREATE TABLE "contacts" (
 	"archived" boolean DEFAULT false NOT NULL,
 	"revision" integer DEFAULT 0 NOT NULL,
 	CONSTRAINT "contacts_owner_key" UNIQUE("organization_id","id"),
+	CONSTRAINT "contacts_public_id_key" UNIQUE("public_id"),
 	CONSTRAINT "contacts_identity_check" CHECK ("contacts"."name" <> '' OR "contacts"."email" <> ''),
 	CONSTRAINT "contacts_revision_check" CHECK ("contacts"."revision" >= 0)
 );
@@ -924,6 +926,15 @@ END;
 $$;
 --> statement-breakpoint
 CREATE TRIGGER assessments_author_immutable BEFORE UPDATE ON assessments FOR EACH ROW EXECUTE FUNCTION preserve_assessment_author();
+--> statement-breakpoint
+CREATE FUNCTION preserve_contact_public_id() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.public_id IS DISTINCT FROM OLD.public_id THEN RAISE EXCEPTION 'Contact public IDs are immutable'; END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER contacts_public_id_immutable BEFORE UPDATE ON contacts FOR EACH ROW EXECUTE FUNCTION preserve_contact_public_id();
 --> statement-breakpoint
 CREATE FUNCTION audit_preserve_event() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

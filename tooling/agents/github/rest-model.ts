@@ -16,6 +16,8 @@ export type RestCheckRun = {
   conclusion: string | null;
   /** When the run completed; absent or null while it is still running. */
   completedAt?: string | null;
+  startedAt?: string | null;
+  appId?: number;
 };
 
 export type RestCommitStatus = {
@@ -61,6 +63,8 @@ export type IssueComment = IssueCommentRecord & {
   id: number;
   createdAt: string;
   isBot: boolean;
+  authorLogin?: string;
+  updatedAt?: string;
 };
 
 export type RestIssue = {
@@ -95,6 +99,7 @@ export type RestPull = {
   /** Whether GitHub auto-merge is on for the pull request. */
   autoMerge: boolean;
   labels: string[];
+  baseRefName: string | null;
   headRefName: string;
   headSha: string;
 };
@@ -121,6 +126,7 @@ export const isBotUser = (user: { login: string; type?: string | undefined } | n
 export const restIssueCommentSchema = restCommentSchema.extend({
   id: z.number(),
   created_at: z.string(),
+  updated_at: z.string().optional(),
 });
 
 export const toIssueComment = (comment: z.output<typeof restIssueCommentSchema>): IssueComment => ({
@@ -129,6 +135,8 @@ export const toIssueComment = (comment: z.output<typeof restIssueCommentSchema>)
   authorAssociation: comment.author_association,
   createdAt: comment.created_at,
   isBot: isBotUser(comment.user),
+  ...(comment.user ? { authorLogin: comment.user.login } : {}),
+  ...(comment.updated_at ? { updatedAt: comment.updated_at } : {}),
 });
 
 export const restCommentEntrySchema = z.object({
@@ -163,6 +171,7 @@ export const restPullSchema = z.object({
   mergeable: z.boolean().nullable().default(null),
   auto_merge: z.unknown().default(null),
   labels: z.array(restLabelSchema),
+  base: z.object({ ref: z.string() }).optional(),
   head: z.object({
     ref: z.string(),
     sha: z.string(),
@@ -177,6 +186,8 @@ export const restCheckRunsPageSchema = z.object({
       status: z.string(),
       conclusion: z.string().nullable(),
       completed_at: z.string().nullable().default(null),
+      started_at: z.string().nullable().optional(),
+      app: z.object({ id: z.number() }).nullable().optional(),
     }),
   ),
 });
@@ -266,6 +277,7 @@ export const toRestPull = (pr: z.output<typeof restPullSchema>): RestPull => ({
   mergeable: pr.mergeable,
   autoMerge: pr.auto_merge !== null,
   labels: labelNames(pr.labels),
+  baseRefName: pr.base?.ref ?? null,
   headRefName: pr.head.ref,
   headSha: pr.head.sha,
 });

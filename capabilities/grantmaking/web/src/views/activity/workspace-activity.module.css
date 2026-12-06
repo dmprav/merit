@@ -3,7 +3,7 @@
   min-width: 0;
 }
 
-/* The event's action opens its details; the record it changed follows on the same line. */
+/* The event's action and the record it changed share a line. */
 .action {
   display: flex;
   align-items: baseline;
@@ -12,9 +12,13 @@
 
 .record {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* The line is the only place the record's full title appears, so it wraps rather than truncates. */
+  overflow-wrap: anywhere;
+}
+
+/* Details read at a reading measure, not the full width of the page. */
+.details {
+  max-width: var(--measure-reading);
 }
 
 .more {

@@ -32,8 +32,15 @@ export const reviewItemActions = ({
     return {};
   }
 
+  const actionsDisabled = disabled || work.editing || work.hasChangedDraft || work.saving;
+
   const assessmentActions = (assessment: ReviewState["assessments"][number]) => (
-    <AssessmentActions assessment={assessment} work={work} onStart={start} disabled={disabled} />
+    <AssessmentActions
+      assessment={assessment}
+      work={work}
+      onStart={start}
+      disabled={actionsDisabled}
+    />
   );
 
   const requestActions = (request: ReviewState["requests"][number]) => (
@@ -44,7 +51,7 @@ export const reviewItemActions = ({
       )}
       work={work}
       onStart={start}
-      disabled={disabled || Boolean(participation && !participation.loaded)}
+      disabled={actionsDisabled || Boolean(participation && !participation.loaded)}
       workspaceSlug={workspaceSlug}
     />
   );
@@ -72,7 +79,7 @@ const AssessmentActions = ({
           variant="quiet"
           iconOnly
           aria-label={t("reviewActions", { name: assessment.reviewer })}
-          isDisabled={disabled || Boolean(work.draft) || work.saving}
+          isDisabled={disabled}
         >
           <Icon name="more" />
         </Button>
@@ -126,7 +133,7 @@ const ReviewActions = ({
   onResume,
 }: ReviewActionsProps) => {
   const { t } = useTranslation("reviews");
-  const { draft, editing, pending, saving, beginRequest } = work;
+  const { hasChangedDraft, editing, pending, saving, beginRequest } = work;
   // Choosing to request a review swaps the menu for the request picker on the same trigger.
   const [requesting, setRequesting] = useState(false);
   // The menu's trigger replaces the picker's, so keep focus on the Add control. Wait for React to
@@ -151,8 +158,8 @@ const ReviewActions = ({
 
   return (
     <Inline gap={1}>
-      {draft ? (
-        !editing && (
+      {!editing &&
+        (hasChangedDraft ? (
           <Button
             ref={actionRef}
             variant="secondary"
@@ -162,37 +169,36 @@ const ReviewActions = ({
           >
             {t("resume")}
           </Button>
-        )
-      ) : requesting ? (
-        <RequestPicker
-          initiallyOpen
-          workspaceSlug={workspaceSlug}
-          disabledContactIds={pending.map((request) => request.contactId)}
-          trigger={add}
-          awaitingCurrent={work.awaitingCurrent}
-          onBegin={beginRequest}
-          onClose={() => {
-            restoreAdd.current = true;
-            setRequesting(false);
-          }}
-        />
-      ) : (
-        <ActionMenu
-          label={t("addMenu")}
-          trigger={add}
-          items={[
-            { id: "request", label: t("request"), icon: "people" },
-            { id: "record", label: t("record"), icon: "edit" },
-          ]}
-          onAction={(action) => {
-            if (action === "request") {
-              setRequesting(true);
-            } else {
-              onStart("record");
-            }
-          }}
-        />
-      )}
+        ) : requesting ? (
+          <RequestPicker
+            initiallyOpen
+            workspaceSlug={workspaceSlug}
+            disabledContactIds={pending.map((request) => request.contactId)}
+            trigger={add}
+            awaitingCurrent={work.awaitingCurrent}
+            onBegin={beginRequest}
+            onClose={() => {
+              restoreAdd.current = true;
+              setRequesting(false);
+            }}
+          />
+        ) : (
+          <ActionMenu
+            label={t("addMenu")}
+            trigger={add}
+            items={[
+              { id: "request", label: t("request"), icon: "people" },
+              { id: "record", label: t("record"), icon: "edit" },
+            ]}
+            onAction={(action) => {
+              if (action === "request") {
+                setRequesting(true);
+              } else {
+                onStart("record");
+              }
+            }}
+          />
+        ))}
       {onManage && (
         <Button variant="quiet" isDisabled={disabled || editing || saving} onPress={onManage}>
           {t("manageReviews")}
@@ -218,16 +224,8 @@ const RequestActions = ({
   workspaceSlug: string;
 }) => {
   const { t } = useTranslation("reviews");
-  const {
-    draft,
-    saving,
-    replacementId,
-    pending,
-    closeReplacement,
-    beginRequest,
-    replaceRequest,
-    cancelRequest,
-  } = work;
+  const { replacementId, pending, closeReplacement, beginRequest, replaceRequest, cancelRequest } =
+    work;
 
   return (
     <div className={styles.requestActions}>
@@ -255,7 +253,7 @@ const RequestActions = ({
                 variant="quiet"
                 iconOnly
                 aria-label={t("requestActions", { name: request.reviewer })}
-                isDisabled={disabled || Boolean(draft) || saving}
+                isDisabled={disabled}
               >
                 <Icon name="more" />
               </Button>

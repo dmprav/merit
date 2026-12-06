@@ -108,6 +108,7 @@ describe("findStalePrs", () => {
         headRefName: "claude/issue-121",
         issueNumber: 21,
         reason: "verify failed on f00dfee",
+        takeoverCommentId: null,
       },
     ]);
   });
@@ -259,6 +260,16 @@ describe("findStalePrs", () => {
 
       expect(stale([openPr(121)], pulls(true))).toEqual([]);
       expect(stale([openPr(121)], pulls(false)).map((pr) => pr.number)).toEqual([121]);
+    });
+
+    test("lists a bot review whose body reports a finding outside the diff", () => {
+      const finding = {
+        ...botReview(TIMEOUT + 2, "COMMENTED"),
+        body: "<summary>⚠️ Outside diff range comments (1)</summary>",
+      };
+      expect(
+        stale([openPr(121)], { 121: { ...base, reviews: [finding] } }).map((pr) => pr.number),
+      ).toEqual([121]);
     });
 
     test("does not list a trusted human's approval with no body", () => {

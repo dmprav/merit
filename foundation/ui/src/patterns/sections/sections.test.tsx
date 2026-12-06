@@ -10,7 +10,6 @@ import {
   ModalDialog,
   PickerPopover,
   PopoverDialog,
-  SidePanel,
 } from "../../components/dialog/dialog";
 import { CompanionPanel } from "../application-shell/companion-panel";
 import {
@@ -171,7 +170,11 @@ const agreementOf = (title: string) => {
 describe("the frame decides each section's heading, emphasis, naming and boundary", () => {
   it.each<{ name: string; ui: () => ReactElement; frame: Frame; pushPanel?: boolean }>([
     { name: "a page", ui: () => <Pair />, frame: page },
-    { name: "a work pane", ui: () => workspace(<Pair />), frame: pane },
+    {
+      name: "a work pane inside a nested section",
+      ui: () => nested(workspace(<Pair />)),
+      frame: pane,
+    },
     {
       name: "a task form filling the work pane",
       ui: () => (
@@ -219,17 +222,6 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
             <Pair />
           </DialogContent>,
         ),
-      frame: dialog,
-    },
-    {
-      name: "a side panel",
-      ui: () => (
-        <SidePanel title="Related records" trigger={null} isOpen>
-          <DialogContent>
-            <Pair />
-          </DialogContent>
-        </SidePanel>
-      ),
       frame: dialog,
     },
     { name: "a popover dialog", ui: () => popover(<Pair />), frame: dialog },

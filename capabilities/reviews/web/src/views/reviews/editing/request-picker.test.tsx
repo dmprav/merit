@@ -49,6 +49,7 @@ type SaveResult = Awaited<ReturnType<ReviewData["save"]>>;
 
 const contact = (id: string, name: string, email: string) => ({
   id,
+  publicId: "k7m2p9x4n6rt",
   name,
   email,
   affiliation: "",
@@ -59,6 +60,7 @@ const contact = (id: string, name: string, email: string) => ({
 
 const contacts: ContactsSource = {
   scope: (workspace) => [workspace],
+  readContact: vi.fn(),
   read: async () => ({
     status: "ok",
     workspaceName: "Alder",

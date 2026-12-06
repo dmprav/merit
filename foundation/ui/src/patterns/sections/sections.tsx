@@ -32,7 +32,7 @@ export type SectionProps = {
 /**
  * Sibling sections of a page, pane or dialog. The frame around them owns the boundary: space
  * (`--space-section`) on a page, in a reference pane and in a reading body, and a subtle rule with
- * equal space above and below in a compact work pane, side panel or dialog, where headings share
+ * equal space above and below in a compact work pane or dialog, where headings share
  * the size of the text under them. Supply `Section` children; anything else gets no boundary.
  * `footer` holds trailing actions for the whole set, such as starting a recommendation: it follows
  * the last section with the frame's spacing and is never ruled or a section.

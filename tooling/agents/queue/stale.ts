@@ -15,11 +15,14 @@ import type {
 import { MS_PER_HOUR } from "../scout/runs.ts";
 import { hasFailedRequiredCheck, normalizeRestChecks, VERIFY_CHECK_NAME } from "./check-status.ts";
 import {
+  currentDispatch,
+  isDispatchHeld,
   isOwnerText,
   latestDispatchMs,
   DISPATCH_TIMEOUT_MS,
   onlyPullRequests,
 } from "./dispatch-state.ts";
+import { botReviewBodyHasFindings } from "./review-findings.ts";
 
 /**
  * How long a trusted human's comment, review, or reply may go unanswered before `stale` lists the
@@ -64,6 +67,7 @@ export type StalePr = {
   headRefName: string;
   issueNumber: number | null;
   reason: string;
+  takeoverCommentId: number | null;
 };
 
 /**
@@ -136,13 +140,19 @@ export const latestOwnerTextMs = ({
   return times.length > 0 ? Math.max(...times) : null;
 };
 
+export const latestPullOwnerMs = (
+  headMs: number,
+  text: Parameters<typeof latestOwnerTextMs>[0],
+): number => Math.max(headMs, latestOwnerTextMs(text) ?? Number.NEGATIVE_INFINITY);
+
 type OutsideEvent = { at: number; waitMs: number };
 
 /**
  * The comments, reviews, and replies after `afterMs` that someone other than the owner wrote and
  * that need an answer, each with how long it may wait. A bot's summaries, walkthroughs, and edits
- * need none; only its review that requests changes, or its comment in a thread nobody resolved,
- * does. A trusted human waits `HUMAN_COMMENT_WAIT_HOURS`, everything else `DISPATCH_TIMEOUT_HOURS`.
+ * need none. A review that requests changes or reports a finding in its body needs an answer,
+ * as does a comment in a thread nobody resolved. A trusted human waits
+ * `HUMAN_COMMENT_WAIT_HOURS`, everything else `DISPATCH_TIMEOUT_HOURS`.
  */
 const unansweredOutsideEvents = ({
   comments,
@@ -171,7 +181,7 @@ const unansweredOutsideEvents = ({
         (r) =>
           !isOwnerText(r.body, r.authorAssociation) &&
           (r.isBot
-            ? r.state === "CHANGES_REQUESTED"
+            ? r.state === "CHANGES_REQUESTED" || botReviewBodyHasFindings(r)
             : !(r.state === "APPROVED" && !r.body?.trim())),
       )
       .map((r) => ({
@@ -198,7 +208,7 @@ const unansweredOutsideEvents = ({
  * author. A pull request is listed when, after that, the required check failed on the head or
  * anyone else reviewed or commented, and such an event has gone unanswered for
  * `DISPATCH_TIMEOUT_HOURS`, or `HUMAN_COMMENT_WAIT_HOURS` for a trusted human. A bot's output counts
- * only as a `CHANGES_REQUESTED` review or a comment in an unresolved review thread; its issue
+ * as a review requesting changes or reporting findings, or a comment in an unresolved thread. Its issue
  * comments and edits, such as a summary or the Review Packet, never do. A takeover's dispatch marker with no owner activity after it reserves
  * the pull request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover starts; once it is older, the
  * pull request is listed again if the work is still unanswered. A pull request waiting on the
@@ -223,10 +233,7 @@ export const findStalePrs = (
       // A takeover marker reserves the pull request; it is not an answer to anything.
       const isTakeover = (c: IssueComment) => latestDispatchMs([c]) !== null;
 
-      const ownerMs = Math.max(
-        headMs,
-        latestOwnerTextMs({ comments, reviews, replies }) ?? Number.NEGATIVE_INFINITY,
-      );
+      const ownerMs = latestPullOwnerMs(headMs, { comments, reviews, replies });
 
       const verifyMs = failedVerifyAtMs(client.listCommitChecks(pr.headSha), headMs);
 
@@ -257,9 +264,8 @@ export const findStalePrs = (
         .filter((event) => nowMs - event.at > event.waitMs)
         .toSorted((a, b) => a.at - b.at);
       const oldest = events[0];
-      const takeoverMs = latestDispatchMs(comments);
-      const reserved =
-        takeoverMs !== null && takeoverMs > ownerMs && nowMs - takeoverMs <= DISPATCH_TIMEOUT_MS;
+      const takeover = currentDispatch(comments);
+      const reserved = takeover && isDispatchHeld(takeover.takenAtMs, ownerMs, nowMs);
       return oldest && !reserved
         ? [
             {
@@ -267,6 +273,7 @@ export const findStalePrs = (
               headRefName: pr.headRefName,
               issueNumber: extractLinkedIssueNumbers(pr.body)[0] ?? null,
               reason: oldest.reason,
+              takeoverCommentId: takeover?.commentId ?? null,
             },
           ]
         : [];

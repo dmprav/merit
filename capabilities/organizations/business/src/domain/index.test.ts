@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { OrganizationSubject } from "@merit/access";
+import { membershipRoles, permits, type OrganizationSubject } from "@merit/access";
 
 import {
   evaluateMemberChange,
@@ -104,29 +104,26 @@ describe("committee readership in Team", () => {
 });
 
 describe("review access after a membership change", () => {
-  it.each([
-    ["member", "member", false],
-    ["member", "reviewer", false],
-    ["member", "program_manager", false],
-    ["member", null, false],
-    ["member", "committee_reader", false],
-    ["reviewer", "member", true],
-    ["reviewer", "reviewer", false],
-    ["reviewer", "program_manager", false],
-    ["reviewer", null, true],
-    ["reviewer", "committee_reader", true],
-    ["program_manager", "member", true],
-    ["program_manager", "reviewer", false],
-    ["program_manager", "program_manager", false],
-    ["program_manager", null, true],
-    ["program_manager", "committee_reader", true],
-    ["committee_reader", "member", false],
-    ["committee_reader", "reviewer", false],
-    ["committee_reader", "program_manager", false],
-    ["committee_reader", "committee_reader", false],
-    ["committee_reader", null, false],
-  ] as const)("changing %s to %s revokes review access: %s", (before, after, expected) => {
-    expect(revokesReviewAccess(before, after)).toBe(expected);
+  const assessingRoles = new Set(
+    membershipRoles.filter((role) => permits({ ...manager, role }, "assess_grants", manager)),
+  );
+
+  it.each(
+    membershipRoles.flatMap((before) =>
+      [...membershipRoles, null].map((after) => [before, after] as const),
+    ),
+  )("changing %s to %s follows the assessment policy", (before, after) => {
+    const losesAssessment =
+      assessingRoles.has(before) && (after === null || !assessingRoles.has(after));
+    expect(revokesReviewAccess(before, after)).toBe(losesAssessment);
+  });
+
+  it("revokes review access when a reviewer becomes a member", () => {
+    expect(revokesReviewAccess("reviewer", "member")).toBe(true);
+  });
+
+  it("keeps a committee reader's assignments when they become a member", () => {
+    expect(revokesReviewAccess("committee_reader", "member")).toBe(false);
   });
 });
 

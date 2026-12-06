@@ -35,7 +35,7 @@ export const SCOUT_RUN_POLICY = {
      * No run starts while this many open issues already wait: findings nobody has built or
      * triaged yet are the backlog a new run would only grow.
      */
-    holdAtOpen: { ready: 30, proposed: 10 },
+    holdAtOpen: { ready: 40, proposed: 20 },
   },
 } as const;
 

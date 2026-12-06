@@ -7,6 +7,11 @@ export const readContacts = fn<
 >(async () => {
   throw new Error("Configure readContacts in the story");
 });
+export const readContact = fn<
+  (...args: Parameters<typeof actual.readContact>) => ReturnType<typeof actual.readContact>
+>(async () => {
+  throw new Error("Configure readContact in the story");
+});
 export const saveContact = fn<
   (...args: Parameters<typeof actual.saveContact>) => ReturnType<typeof actual.saveContact>
 >(async () => {

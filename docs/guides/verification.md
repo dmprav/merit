@@ -33,6 +33,12 @@ Pull requests must pass the [required branch checks](repository-maintenance.md#b
 including `verify`, which runs the `ready` checks selected for each change. Pushes to
 `main` run full verification, including all suites and coverage thresholds.
 
+The measured change-risk job blocks PRs that add or change a production function
+with 0% measured statement coverage, even below the CRAP threshold. Use the
+reported file, line, and function name to add a test that executes the function.
+The [coverage enforcement guide](verification-tooling.md#check-lint-and-coverage-enforcement)
+describes how the job identifies changed functions.
+
 For a full run, start the Compose services (PostgreSQL, Mailpit, file storage, and Temporal) with `vp run services:start`
 ([local setup](development.md#start-and-seed-postgresql) explains how it starts
 Docker in agent environments).
@@ -191,9 +197,9 @@ None.
 
 Write "None." in a section with nothing to report. Defaults, timeouts, fallbacks,
 state transitions, permission rules, and tradeoffs you chose belong in the pull
-request description, which reviewers read and the squash commit keeps. A check you left to CI is not a
-gap: CI reports its result, and listing it hides the checks nobody ran. The
-`preflight` job warns about gap entries that leave a check to CI.
+request description, which reviewers read and the squash commit keeps. CI reports
+its own results. The `preflight` job fails when a gap entry lists a check left to
+CI, keeping these sections focused on checks nobody ran.
 Omit the expected host refusal from `Could not verify` when the pinned container
 run or the PR’s CI job covers the same `visual.spec.ts` check.
 Record facts about this change in the past tense. Future work becomes a

@@ -324,7 +324,8 @@ initialized with an earlier revision of the baseline need
 [recreation](#local-database-recovery). When regenerating the baseline, carry forward
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
-triggers. Immutable version parents open a database-private `version_recordings` row; a
+triggers, including the contact public ID trigger. Immutable version parents open a
+database-private `version_recordings` row; a
 deferred trigger closes it before commit. One short-lived insert and delete per
 parent lets the database recognize children written in the same transaction,
 including through savepoints, without persisting transaction IDs in history or

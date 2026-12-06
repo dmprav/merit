@@ -171,8 +171,16 @@ describe("scoutHoldReason", () => {
     expect(scoutHoldReason({ ready: holdAtOpen.ready, proposed: 0 })).toBe(
       `scout held: ${holdAtOpen.ready} agent:ready (hold at ${holdAtOpen.ready}) open`,
     );
-    expect(scoutHoldReason({ ready: 43, proposed: 15 })).toBe(
-      `scout held: 43 agent:ready (hold at ${holdAtOpen.ready}), 15 agent:proposed (hold at ${holdAtOpen.proposed}) open`,
+    expect(scoutHoldReason({ ready: 0, proposed: holdAtOpen.proposed })).toBe(
+      `scout held: ${holdAtOpen.proposed} agent:proposed (hold at ${holdAtOpen.proposed}) open`,
+    );
+  });
+
+  test("names both backlogs above their holds", () => {
+    const ready = holdAtOpen.ready + 1;
+    const proposed = holdAtOpen.proposed + 1;
+    expect(scoutHoldReason({ ready, proposed })).toBe(
+      `scout held: ${ready} agent:ready (hold at ${holdAtOpen.ready}), ${proposed} agent:proposed (hold at ${holdAtOpen.proposed}) open`,
     );
   });
 });

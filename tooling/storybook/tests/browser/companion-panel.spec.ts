@@ -101,7 +101,7 @@ test.describe("companion panel layout", () => {
     const header = sheet.locator("[data-dialog-header]");
     const footer = sheet.locator("[data-frame-footer]");
     await expect(sheet).toBeVisible();
-    // Only the body scrolls: the sheet itself does not, unlike a centered dialog or side panel.
+    // Only the body scrolls: the sheet itself does not, unlike a centered dialog.
     await expect(sheet).not.toHaveCSS("overflow-y", "auto");
     await expect(body).toHaveCSS("overflow-y", "auto");
     await body.evaluate((node) => {

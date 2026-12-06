@@ -33,10 +33,10 @@ export const en = {
   demoWorkspace: {
     introduction: {
       title: "Step into a program manager’s workspace",
-      role: "You’re preparing funding recommendations for a fictional foundation. Explore applications, compare reviewers’ assessments, and see how proposed funding fits the round’s budget. Fictional colleagues prepared the earlier work. Your changes appear as Demo visitor, or under your account name when you’re signed in.",
+      role: "You’re preparing funding recommendations for a fictional foundation. Your changes appear as Demo visitor or under your account name if you’re signed in.",
       scenarioTitle: "A place to start",
       scenario:
-        "Workshop Saturdays has lost its free venue. The application now requests more funding, while an earlier review still assumes the venue is free. Explore what that means for your recommendation.",
+        "Workshop Saturdays has lost its free venue and asked for more funding. One review still assumes the venue is free. How does that affect your recommendation?",
       lifetime:
         "This is your own demo workspace. You can make changes and reset it; it remains available for seven days.",
       exploreExample: "Explore the example",
@@ -156,6 +156,18 @@ export const en = {
       },
       loading: { title: "Loading contacts…" },
     },
+    contact: {
+      unavailable: {
+        title: "Contact could not be loaded",
+        description: "We couldn’t load this contact. Please try again.",
+      },
+      notFound: {
+        title: "Contact not available",
+        description:
+          "This contact isn’t available to your account. It may have been removed or your access may have changed.",
+      },
+      loading: { title: "Loading the contact…" },
+    },
     team: {
       unavailable: {
         title: "Members & access could not be loaded",
@@ -236,6 +248,7 @@ export const en = {
     signIn: "Sign in · Merit",
     workspace: "Workspace · Merit",
     round: "Funding round · Merit",
+    contact: "Contact · Merit",
   },
   context: {
     example: "Example round",

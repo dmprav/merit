@@ -9,7 +9,6 @@ export const en = {
   applicationsFailed: "Applications could not be loaded.",
   applicationsUnavailable: "These applications are no longer available.",
   applicationsMore: "Load more applications",
-  applicationsFor: "Related applications: {{person}}",
   applicationRelationships: {
     applicant_contact: "Contact for the applicant",
     review_requested: "Asked to review",

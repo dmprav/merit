@@ -65,6 +65,7 @@ type HostPlan = {
   update: boolean;
   screenshotsDir: string;
   viewports: ViewportName[];
+  maxTabStops?: number;
   /** Story filters when the run checks Storybook; none selects the curated sweep. */
   storybook?: { filters: readonly string[] };
   app?: { mode: AppMode; targets: RouteTarget[] };
@@ -103,6 +104,7 @@ export const planRun = (options: UiVerifyCliOptions, report: RunReport): RunPlan
     update: options.update,
     screenshotsDir: join(report.outDir, "screenshots"),
     viewports: resolveViewports(options.viewport),
+    maxTabStops: options.maxTabStops,
     ...(runsStorybook(options) ? { storybook: { filters: options.stories } } : {}),
     ...(routeTargets.length > 0
       ? {
@@ -179,6 +181,7 @@ const checkOnHost = async (
       targets,
       baseUrl: server.baseUrl,
       viewports: plan.viewports,
+      maxTabStops: plan.maxTabStops,
       screenshotsDir: plan.screenshotsDir,
       screenshotStems,
       log: context.log,

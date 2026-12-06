@@ -63,7 +63,7 @@ export const en = {
   },
   invitation: {
     title: "See how the pieces fit together.",
-    description: "Explore a fictional funding round, compare reviews, and make a recommendation.",
+    description: "Get a fictional funding round ready for committee.",
     request: "Want to explore the prototype further?",
   },
   navigation: { demo: "Try the demo", login: "Log in", docs: "Docs", privacy: "Privacy" },

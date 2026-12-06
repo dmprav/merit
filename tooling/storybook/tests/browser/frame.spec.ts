@@ -30,15 +30,6 @@ const placements: Placement[] = [
     ruled: false,
   },
   {
-    name: "side panel",
-    story: "components-dialog--side-panel",
-    frame: "end",
-    viewport: { width: 1440, height: 800 },
-    close: true,
-    footer: true,
-    ruled: false,
-  },
-  {
     name: "reference popover",
     story: "components-dialog--popover-long-content",
     frame: "popover",

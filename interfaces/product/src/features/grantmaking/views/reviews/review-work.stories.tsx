@@ -267,6 +267,7 @@ const meta = {
     configureContacts([
       {
         id: sam,
+        publicId: "d5p8r3x6y2ce",
         name: "Sam Morgan",
         email: "sam@example.test",
         affiliation: "",
@@ -276,6 +277,7 @@ const meta = {
       },
       {
         id: jules,
+        publicId: "g8s3v6a9b5fh",
         name: "Jules Patel",
         email: "jules@example.test",
         affiliation: "",

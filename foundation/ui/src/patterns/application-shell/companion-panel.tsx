@@ -8,14 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import {
-  FrameBody,
-  FrameFooter,
-  FrameHeader,
-  FrameOutlineContext,
-  frameRoot,
-} from "../../components/dialog/frame";
-import framedStyles from "../../components/dialog/framed-dialog.module.css";
+import { FrameBody, FrameFooter, FrameHeader, FrameRoot } from "../../components/dialog/frame";
 import { ModalFrame } from "../../components/dialog/modal-frame";
 import { pushQuery, useMediaQuery } from "../../foundations/viewport";
 import styles from "./companion-panel.module.css";
@@ -117,7 +110,7 @@ const closeOnEscape = (onClose: () => void) => (event: KeyboardEvent<HTMLElement
   }
 };
 
-/** Below 1400 pixels the panel is a modal sheet, like a side panel. */
+/** Below 1400 pixels the panel is a modal sheet that slides in from the end edge. */
 const CompanionSheet = ({
   isOpen,
   onClose,
@@ -143,21 +136,21 @@ const CompanionSheet = ({
       }
     }}
     classNames={{
-      overlay: framedStyles.sidePanelOverlay,
-      modal: framedStyles.sidePanel,
-      dialog: framedStyles.sidePanelDialog,
+      overlay: styles.sheetOverlay,
+      modal: styles.sheet,
+      dialog: styles.sheetDialog,
     }}
     frame="end"
+    outlinePlacement="companion"
   >
     {(close) => (
-      // The sheet is the same companion at a narrower width, so its sections stay named regions.
-      <FrameOutlineContext value={frameRoot("companion").outline}>
+      <>
         <ReturnFocusWhenSheetUnmounts opener={opener} />
         <FrameHeader title={label} closeLabel={closeLabel} close={close} actions={headerActions} />
         <PanelBody label={label} footer={footer}>
           {children}
         </PanelBody>
-      </FrameOutlineContext>
+      </>
     )}
   </ModalFrame>
 );
@@ -212,16 +205,15 @@ export const CompanionPanel = ({
     return null;
   }
 
-  const root = frameRoot("companion", styles.panel);
-
   return push ? (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape bubbles from the controls inside; the region itself is not a control.
-    <aside
+    <FrameRoot
+      as="aside"
+      placement="companion"
+      className={styles.panel}
       ref={panel}
       id={panelId}
       aria-labelledby={titleId}
       tabIndex={-1}
-      {...root.rootProps}
       // The shell opens the panel's column with it.
       data-companion-panel=""
       data-opening={opening}
@@ -234,17 +226,15 @@ export const CompanionPanel = ({
         onResize={setWidth}
         onCommit={(committed) => onWidthChange?.(committed)}
       />
-      <FrameOutlineContext value={root.outline}>
-        <FrameHeader
-          title={label}
-          titleId={titleId}
-          closeLabel={closeLabel}
-          close={onClose}
-          actions={content.headerActions}
-        />
-        <PanelBody label={label} {...content} />
-      </FrameOutlineContext>
-    </aside>
+      <FrameHeader
+        title={label}
+        titleId={titleId}
+        closeLabel={closeLabel}
+        close={onClose}
+        actions={content.headerActions}
+      />
+      <PanelBody label={label} {...content} />
+    </FrameRoot>
   ) : (
     <CompanionSheet
       isOpen={isOpen}

@@ -6,16 +6,17 @@ were enabled and verified through the GitHub API on November 12, 2026.
 
 ## Branch protection
 
-The repository owner reviews contributions and is the only person allowed to
-merge. Bots may open and update pull requests, but the owner reviews and merges
-them manually. Other contributors work in forks and submit pull requests without
-write access to the upstream repository.
+The repository owner is the only person allowed to merge. The maintenance check
+can squash-merge eligible Tier 1 agent pull requests using the maintainer's login.
+The maintainer reviews and merges other pull requests. Other contributors work in
+forks and submit pull requests without write access to the upstream repository.
 
 Two rulesets enforce this policy together:
 
 - [Protect main](../../.github/rulesets/main.json) requires pull requests,
-  resolved review conversations, and passing `verify` and `agent-policy` checks
-  from GitHub Actions. It blocks force pushes and deletion of `main`.
+  resolved review conversations, passing `verify` and `agent-policy` checks
+  from GitHub Actions, and a `Gitar` check from the Gitar Bot app. It blocks force
+  pushes and deletion of `main`.
   It requires no approving reviews so a sole maintainer can merge their own work.
   The bypass list is empty, so administrators follow the same merge rules.
 - [Restrict main merges](../../.github/rulesets/main-merge-access.json) restricts
@@ -24,15 +25,16 @@ Two rulesets enforce this policy together:
 
 Keep the owner as the sole repository administrator. The exception covers a role,
 not a named account; granting another account administrator access would also
-grant merge access. Bots must use separate identities, such as GitHub Apps, rather
-than the owner's credentials: automation authenticated as the owner inherits the
-owner's access. Keep the merge restriction separate from **Protect main** so its
+grant merge access. Give integrations separate identities where possible. The
+maintenance dispatcher uses the maintainer's existing login and inherits its
+access. Keep the merge restriction separate from **Protect main** so its
 exception cannot bypass the shared protections. GitHub applies
 [both rulesets together](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets).
 
 **Protect main** requires the [Verify](../../.github/workflows/verify.yml) and
 [Agent Policy](../../.github/workflows/agent-policy.yml) workflows to report passing
-`verify` and `agent-policy` checks from GitHub Actions (integration ID `15368`).
+`verify` and `agent-policy` checks from GitHub Actions (integration ID `15368`),
+and the Gitar Bot app to report `Gitar` (integration ID `827041`).
 A pending or failed required check blocks merging into `main`, including for administrators.
 
 A pull request does not have to be up to date with `main` to merge. Requiring it

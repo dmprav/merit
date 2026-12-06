@@ -38,7 +38,7 @@ const readLease = (tx: Transaction, organizationId: string, runId: string) =>
     .from(aiReviewRunLeases)
     .where(runLease(organizationId, runId));
 
-/** The workspace budget, counted without this command taking the admission lock itself. */
+/** Read the workspace's admission limits without taking a slot. */
 export const reviewAdmissionRefusal = (tx: Transaction, organizationId: string) =>
   providerAdmissionRefusal(tx, organizationId);
 

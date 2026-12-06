@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 
 import { AGENT_LABELS, isAgentAuthored } from "../verification/agent-policy.ts";
 import type { ChangedFile } from "../verification/verification-record.ts";
@@ -21,6 +21,7 @@ import {
   ready,
   type FakeItem,
 } from "./queue/fixtures/repository.ts";
+import { GITAR_APP_ID, GITAR_CHECK } from "./queue/review-findings.ts";
 import type { DeskReport } from "./queue/update-desk.ts";
 
 describe("runQueueCommand", () => {
@@ -67,7 +68,11 @@ describe("runQueueCommand", () => {
     ]);
     const dispatchedAt = new Date(NOW).toISOString();
 
-    expect(takePr(client, 121, NOW, "t")).toEqual({ status: "taken", number: 121, dispatchedAt });
+    expect(takePr(client, 121, NOW, { token: "t" })).toEqual({
+      status: "taken",
+      number: 121,
+      dispatchedAt,
+    });
     const read: unknown = JSON.parse(
       runQueueCommand(parseQueueArgs(["issue", "121"]), deps(client)),
     );
@@ -164,6 +169,40 @@ describe("runQueueCommand", () => {
     expect(marker).toContain(dispatchedAt);
   });
 
+  test("a delayed check cannot take over after another check took and answered the same PR", () => {
+    const { client, writes } = fakeRepository(
+      [
+        {
+          number: 121,
+          isPullRequest: true,
+          labels: [AGENT_LABELS.pr],
+          comments: [
+            dispatchComment(4),
+            commentAgo(3.5, agentText("Fixed and clean.")),
+            commentAgo(3, "One more thing: please rename this."),
+          ],
+        },
+      ],
+      { 121: { committedAt: hoursAgo(16) } },
+    );
+    const delayed = guarded({
+      ...client,
+      listCommitChecks: vi.fn(client.listCommitChecks).mockImplementationOnce((sha) => {
+        // This check already read the comments when the rival takes over and answers.
+        expect(takePr(client, 121, NOW - 1_000, { token: "rival" }).status).toBe("taken");
+        client.postIssueComment(121, agentText("Renamed."));
+        return client.listCommitChecks(sha);
+      }),
+    });
+
+    const output: unknown = JSON.parse(
+      runQueueCommand(parseQueueArgs(["check", "--apply"]), deps(delayed)),
+    );
+
+    expect(output).toMatchObject({ sessions: [] });
+    expect(writes.filter((write) => write.startsWith("comment 121 "))).toHaveLength(2);
+  });
+
   describe("auto-merge step", () => {
     const DAY = 24 * HOUR;
 
@@ -174,9 +213,11 @@ describe("runQueueCommand", () => {
         status: "completed",
         conclusion: "success",
         completedAt: hoursAgo(4),
+        startedAt: hoursAgo(5),
+        appId: name === GITAR_CHECK ? GITAR_APP_ID : 15368,
       }));
 
-    const ALL_CHECKS = ["verify", "agent-policy", "CodeRabbit"];
+    const ALL_CHECKS = ["verify", "agent-policy", GITAR_CHECK];
 
     const skimPr = (number: number): FakeItem => ({
       number,
@@ -184,7 +225,18 @@ describe("runQueueCommand", () => {
       labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
       createdAt: new Date(NOW - 2 * DAY).toISOString(),
       // The session reported after the head commit.
-      comments: [commentAgo(3, agentText("Ready for review."))],
+      comments: [
+        commentAgo(
+          4,
+          "<summary><b>Code Review</b> <kbd>✅ Approved</kbd> <kbd>🟢 Low risk</kbd></summary>",
+          {
+            isBot: true,
+            authorLogin: "gitar-bot[bot]",
+            updatedAt: hoursAgo(4),
+          },
+        ),
+        commentAgo(3, agentText("Ready for review.")),
+      ],
     });
 
     const merged = (number: number): FakeItem => ({
@@ -202,7 +254,7 @@ describe("runQueueCommand", () => {
       createdAt: new Date(NOW - 5 * DAY).toISOString(),
     });
 
-    /** #301 qualifies, #302 qualifies and has auto-merge on, #303 lacks CodeRabbit and has it on. */
+    /** #301 qualifies, #302 qualifies and has auto-merge on, #303 lacks Gitar and has it on. */
     const check = ({
       deskLabels,
       mergedSkim,
@@ -227,17 +279,24 @@ describe("runQueueCommand", () => {
           skimPr(303),
         ],
         {
-          301: { headSha: "sha301", committedAt: hoursAgo(5), checkRuns: checks(ALL_CHECKS) },
+          301: {
+            headSha: "sha301",
+            committedAt: hoursAgo(5),
+            checkRuns: checks(ALL_CHECKS),
+            files: ["docs/guide.md"],
+          },
           302: {
             headSha: "sha302",
             committedAt: hoursAgo(5),
             checkRuns: checks(ALL_CHECKS),
+            files: ["docs/guide.md"],
             autoMerge: true,
           },
           303: {
             headSha: "sha303",
             committedAt: hoursAgo(5),
             checkRuns: checks(["verify", "agent-policy"]),
+            files: ["docs/guide.md"],
             autoMerge: true,
           },
         },
@@ -293,13 +352,18 @@ describe("runQueueCommand", () => {
       });
     });
 
-    test("with the label and the gate passed, turns on what qualifies and off what stopped", () => {
+    test("with the label and the gate passed, merges the evaluated heads and turns off ineligible native auto-merge", () => {
       expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10 })).toEqual({
         notes: [
-          "auto-merge on #301",
-          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+          "auto-merge merged #301 at sha301",
+          "auto-merge merged #302 at sha302",
+          "auto-merge off #303: Gitar did not pass on the head commit",
         ],
-        writes: ["auto-merge on 301", "auto-merge off 303"],
+        writes: [
+          "auto-merge squash 301 sha301",
+          "auto-merge squash 302 sha302",
+          "auto-merge off 303",
+        ],
       });
     });
 
@@ -321,11 +385,11 @@ describe("runQueueCommand", () => {
         check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, failPull: 302 }),
       ).toEqual({
         notes: [
-          "auto-merge on #301",
+          "auto-merge merged #301 at sha301",
           "auto-merge #302 failed: GitHub is down",
-          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+          "auto-merge off #303: Gitar did not pass on the head commit",
         ],
-        writes: ["auto-merge on 301", "auto-merge off 302", "auto-merge off 303"],
+        writes: ["auto-merge squash 301 sha301", "auto-merge off 302", "auto-merge off 303"],
       });
     });
 
@@ -358,7 +422,12 @@ describe("runQueueCommand", () => {
 
     test("holds a pull request until its session reports on the head commit", () => {
       const { client, writes } = fakeRepository([skimPr(301)], {
-        301: { headSha: "sha301", committedAt: hoursAgo(2), checkRuns: checks(ALL_CHECKS) },
+        301: {
+          headSha: "sha301",
+          committedAt: hoursAgo(2),
+          checkRuns: checks(ALL_CHECKS),
+          files: ["docs/guide.md"],
+        },
       });
       expect(applyAutoMerge(client, { apply: true, blockedBy: null })).toEqual([]);
       expect(writes).toEqual([]);
@@ -366,8 +435,45 @@ describe("runQueueCommand", () => {
 
     test("without apply, reports the same changes and writes nothing", () => {
       const dry = check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, apply: false });
-      expect(dry.notes).toContain("auto-merge on #301");
+      expect(dry.notes).toContain("auto-merge would merge #301 at sha301");
       expect(dry.writes).toEqual([]);
+    });
+
+    test("the standalone check validates Gitar's App and only merges into main", () => {
+      const { client, writes } = fakeRepository(
+        [
+          deskIssue([AGENT_LABELS.autoMerge]),
+          ...Array.from({ length: 10 }, (_, index) => merged(201 + index)),
+          skimPr(301),
+          skimPr(302),
+          skimPr(303),
+        ],
+        {
+          301: {
+            headSha: "sha301",
+            committedAt: hoursAgo(5),
+            checkRuns: checks(ALL_CHECKS),
+            files: ["docs/guide.md"],
+          },
+          302: {
+            headSha: "sha302",
+            committedAt: hoursAgo(5),
+            checkRuns: checks(ALL_CHECKS),
+            files: ["docs/guide.md"],
+            baseRefName: "another-branch",
+          },
+          303: {
+            headSha: "sha303",
+            committedAt: hoursAgo(5),
+            checkRuns: checks(ALL_CHECKS).map((run) => ({ ...run, appId: 15368 })),
+            files: ["docs/guide.md"],
+          },
+        },
+      );
+      expect(
+        JSON.parse(runQueueCommand(parseQueueArgs(["auto-merge", "--apply"]), deps(client))),
+      ).toEqual({ notes: ["auto-merge merged #301 at sha301"] });
+      expect(writes).toEqual(["auto-merge squash 301 sha301"]);
     });
   });
 

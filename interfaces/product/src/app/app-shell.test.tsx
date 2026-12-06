@@ -237,6 +237,7 @@ describe("workspace navigation", () => {
     ["/app/alder/work", "My work"],
     ["/app/alder/work/review-one", "My work"],
     ["/app/alder/contacts", "Contacts"],
+    ["/app/alder/contacts/k7m2p9x4n6rt", "Contacts"],
     ["/app/alder/settings/members", "Workspace settings"],
   ])("marks only %s's section as current", async (path, selected) => {
     await renderWithRouter(

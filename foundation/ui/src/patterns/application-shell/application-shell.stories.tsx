@@ -284,7 +284,7 @@ export const AssistantPanelWithToast: Story = {
 export const AssistantPanelWidest: Story = {
   args: { companion: { open: true, width: 560 } },
   parameters: companionDescription(
-    "The widest the panel resizes to. In the modal sheet the width is that of a side panel.",
+    "The widest the panel resizes to. The modal sheet stays at most 28rem wide whatever the panel's width.",
   ),
   play: companionPlay,
 };

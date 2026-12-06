@@ -7,6 +7,7 @@ import { Icon } from "@merit/ui/icon";
 import { Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { PageHeader } from "@merit/ui/page-header";
+import { Section, Sections } from "@merit/ui/sections";
 import { showToast, useToastWhile } from "@merit/ui/toast";
 
 import type { TeamData, TeamSection } from "../contracts/team";
@@ -22,7 +23,9 @@ type TeamViewProps = {
 };
 
 export const TeamView = ({ data, draftScope, settings }: TeamViewProps) => {
+  const { t } = useTranslation("team");
   const team = data.team;
+  const hasSettings = settings != null && typeof settings !== "boolean";
 
   const [dialog, setDialog] = useState<TeamDialog>(null);
   const recoveryButton = useRef<HTMLButtonElement>(null);
@@ -70,6 +73,38 @@ export const TeamView = ({ data, draftScope, settings }: TeamViewProps) => {
     setDialog(next);
   };
 
+  const directoryContent = (
+    <Stack gap={5}>
+      <TeamFeedback
+        workflow={workflow}
+        dialogOpen={dialog !== null}
+        recoveryRef={recoveryButton}
+        onRefresh={async () => {
+          trigger.current = recoveryButton.current;
+          restoreFocus.current = true;
+          await refresh();
+        }}
+      />
+      <div ref={directory} tabIndex={-1}>
+        <TeamDirectories
+          team={team}
+          hasDraft={editors.hasMemberDraft}
+          section={section}
+          onSectionChange={setSection}
+          isDisabled={actionsDisabled}
+          onEdit={(member, source) => open({ kind: "edit", member }, source)}
+          onRemove={(member, source) => open({ kind: "remove", member }, source)}
+          onResend={(invitation, source) => {
+            trigger.current = source;
+            restoreFocus.current = true;
+            return workflow.resend(invitation);
+          }}
+          onRevoke={(invitation, source) => open({ kind: "revoke", invitation }, source)}
+        />
+      </div>
+    </Stack>
+  );
+
   return (
     <DraftRecovery editors={editors}>
       <TeamHeader
@@ -81,37 +116,15 @@ export const TeamView = ({ data, draftScope, settings }: TeamViewProps) => {
           open({ kind: "invite" });
         }}
       />
-      <Stack gap={5}>
-        {settings}
-        <TeamFeedback
-          workflow={workflow}
-          dialogOpen={dialog !== null}
-          recoveryRef={recoveryButton}
-          onRefresh={async () => {
-            trigger.current = recoveryButton.current;
-            restoreFocus.current = true;
-            await refresh();
-          }}
-        />
-        <div ref={directory} tabIndex={-1}>
-          <TeamDirectories
-            team={team}
-            hasDraft={editors.hasMemberDraft}
-            section={section}
-            onSectionChange={setSection}
-            isDisabled={actionsDisabled}
-            onEdit={(member, source) => open({ kind: "edit", member }, source)}
-            onRemove={(member, source) => open({ kind: "remove", member }, source)}
-            onResend={(invitation, source) => {
-              trigger.current = source;
-              restoreFocus.current = true;
-              return workflow.resend(invitation);
-            }}
-            onRevoke={(invitation, source) => open({ kind: "revoke", invitation }, source)}
-          />
-        </div>
-        <TeamDialogs dialog={dialog} team={team} workflow={workflow} onClose={close} />
-      </Stack>
+      {hasSettings ? (
+        <Sections>
+          {settings}
+          <Section title={t("directoryTitle")}>{directoryContent}</Section>
+        </Sections>
+      ) : (
+        directoryContent
+      )}
+      <TeamDialogs dialog={dialog} team={team} workflow={workflow} onClose={close} />
     </DraftRecovery>
   );
 };

@@ -5,7 +5,7 @@ Reference workflows: [Manage contacts](../../../../docs/workflows/manage-contact
 
 ## Sub-features
 
-- Shared workspace contacts directory for applicants and reviewers (create, filter, edit, actions)
+- Shared workspace contacts directory for applicants and reviewers (create, filter, edit, actions) and each contact's own page with its applications
 - Inline contact creation from application details (`Applicant contact` picker)
 - Workspace members and pending invitations directory (`Members & access`)
 - Inviting members with explicit **Organization responsibility** (`Administrator` / member)
@@ -29,7 +29,13 @@ Reference workflows: [Manage contacts](../../../../docs/workflows/manage-contact
     `textbox[name="Name"]`, `textbox[name="Email"]`, `button[name="Save contact"]`
   - Filter: `button[name="Filter"]` -> `searchbox[name="Find a contact"]` (press `Escape` to
     close filter popover)
-  - Row menu: `button[name="Actions for <Contact name>"]`
+  - Row menu: `button[name="Actions for <Contact name>"]`; the applications column is plain text
+    (`<n> applications`), not a control
+  - Contact page (the name link opens `/app/$workspaceSlug/contacts/$contactPublicId`):
+    `heading[name="<Contact name>"]` (level 1), the same `button[name="Actions for <Contact name>"]`
+    menu (`Edit contact details` or `Resume editing`, `Archive` or `Restore`), then
+    `heading[name="Applications"]` over links named `<title> <relationships> in <round>`
+    and `button[name="Load more applications"]` after 20 rows
 - **Members & access (`/app/$workspaceSlug/settings/members`):**
   - Page title: `Members & access · Merit`
   - Invite: `button[name="Invite member"]` -> `dialog[name="Invite member"]`:

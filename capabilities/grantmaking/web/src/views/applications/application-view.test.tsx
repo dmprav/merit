@@ -124,6 +124,7 @@ describe("application workspace", () => {
         <ContactsProvider
           source={{
             scope: (slug) => [slug],
+            readContact: vi.fn(),
             read: async () => ({ status: "not_found" }),
             save: vi.fn(),
           }}

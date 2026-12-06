@@ -9,7 +9,7 @@ defines the behavior shared by web and MCP.
 | ------------------------------ | ----------------------------------------------------------------------- |
 | `domain/`                      | Profile validation and related-application listing, independent of I/O. |
 | `api/commands.ts`              | Create, update, archive, and restore inputs and their results.          |
-| `api/queries.ts`               | Directory, summary, and detail inputs and results.                      |
+| `api/queries.ts`               | Directory, summary, detail, and profile inputs and results.             |
 | `api/records.ts`               | Current profile fields shared by commands and queries.                  |
 | `api/service.ts`               | The browser-safe service interface used by web and MCP.                 |
 | `server/commands/`             | Authorization, revision checks, transaction ownership, and changes.     |
@@ -21,6 +21,14 @@ defines the behavior shared by web and MCP.
 
 The [architecture checks](../../../docs/guides/architecture-checks.md) enforce
 the dependency directions between these roles.
+
+## Identify contacts
+
+Each contact keeps the UUID its creator supplied, which makes creation idempotent and
+which grant work and drafts refer to. The database also assigns a public ID for the
+contact's page; a trigger rejects any change to it, and saves never write it. The
+page reads a contact by public ID within the authorized workspace. MCP inputs and
+outputs keep using the UUID as `contactId`.
 
 ## Coordinate grant work
 

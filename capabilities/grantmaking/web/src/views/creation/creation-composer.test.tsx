@@ -224,7 +224,7 @@ it("opens the saved application and clears the draft for the next creation", asy
   );
 });
 
-it("rejects a negative sign in the requested amount as it is typed and shows the precision status", async () => {
+it("rejects a negative sign and shows amount-entry guidance", async () => {
   const { user, createApplication } = setup(true);
   await user.click(screen.getByRole("button", { name: "Add application" }));
   const amount = screen.getByRole("textbox", { name: "Requested amount" });
@@ -232,7 +232,7 @@ it("rejects a negative sign in the requested amount as it is typed and shows the
 
   expect(amount).toHaveValue("");
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Enter no more than two decimal places. The amount was not changed.",
+    "Amount unchanged. Enter an amount such as 1234.50.",
   );
 
   await user.type(amount, "1");

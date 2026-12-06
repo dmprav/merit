@@ -14,7 +14,7 @@ options: choose the frame by what the person needs to do.
 | Read short information or a submitted record  | `ModalDialog` with `DialogContent`.                                                            |
 | Complete a short form                         | [Form dialog](?path=/docs/patterns-form-dialog--docs).                                         |
 | Authorize a consequential action              | [Confirmation dialog](?path=/docs/patterns-confirmation-dialog--docs).                         |
-| Browse records related to a row               | `SidePanel` with `DialogContent`.                                                              |
+| Browse records related to a row               | Put the browsing on the record's own page.                                                     |
 | Work beside an individual value               | `PopoverDialog`.                                                                               |
 | Choose a value or filter a list               | `PickerPopover`.                                                                               |
 | Jump to a record by name                      | `SearchPaletteDialog` from the [search palette](?path=/docs/patterns-search-palette--docs).    |
@@ -24,12 +24,12 @@ options: choose the frame by what the person needs to do.
 ## Keep one look for each kind of task
 
 **A frame's appearance follows from its task, not from caller options.** People
-learn what a centered dialog, a side panel, or a picker means once and recognize
+learn what a centered dialog, a picker, or a popover means once and recognize
 it everywhere. A new need first looks for the frame whose task it shares; a
 genuinely new task gets a new frame rather than an option on an existing one.
 
 Every titled surface renders through one frame with a header, a body, and a footer:
-the centered dialog, side panel, reference popover, the assistant panel (docked and
+the centered dialog, reference popover, the assistant panel (docked and
 as a sheet), and the panes of a reference workspace. The sections below describe that anatomy.
 Modal frames share their behavior: the backdrop, focus containment, accessible
 title, close control, dismissal, and motion. Each frame owns its surface and layout.
@@ -49,12 +49,10 @@ own typography.
 
 <Canvas of={Dialog.CenteredReading} />
 
-## Browse related records beside a row
+## Browse related records on the record's page
 
-Use `SidePanel` for records related to a row. Keep related records as native links
-inside the body so each destination can also open in another tab.
-
-<Canvas of={Dialog.SidePanel} />
+Do not open a drawer to browse records related to a row. Give the record its own page and
+list the related records there, as native links so each destination can also open in another tab.
 
 ## Work beside a value
 
@@ -73,8 +71,7 @@ Use `PickerPopover` for pickers and small filter panels, such as a `ChoiceList`.
 ## Know the frame anatomy
 
 Each placement sets one gutter, and the header, body, feedback, and footer all use it on
-both sides, so titles, fields, and actions start and end on the same lines. Centered dialogs,
-side panels, and the assistant panel use `--space-6` (`--space-5` on narrow screens), workspace
+both sides, so titles, fields, and actions start and end on the same lines. Centered dialogs and the assistant panel use `--space-6` (`--space-5` on narrow screens), workspace
 panes use the page inset, and the reference popover uses `--space-4`.
 
 - **Header:** at least as tall as the application's top bar (the popover is slimmer), with the
@@ -104,7 +101,7 @@ scrolling pane, as a form with sticky actions does. Inside a dialog or popover,
 visible while the body scrolls. Put reference material in its children, pass
 outcome feedback through `feedback`, and actions through `footer`. At or below 30rem of
 viewport height there is no room to keep a heading and actions beside a reading
-space, so the centered dialog or side panel scrolls as one surface, with its header and
+space, so the centered dialog scrolls as one surface, with its header and
 footer flowing with the content and every field and action reachable. At any height, the
 body keeps at least 4rem: when enlarged text, a long title, or long feedback leave less, the
 whole surface scrolls the same way instead of clipping fields. Both are stylesheet rules, so
@@ -140,7 +137,7 @@ and context share a compact row where space permits. Long context wraps in readi
 order on every screen, while the close control stays reachable.
 Omit context when it adds no useful orientation.
 
-In a modal dialog or side panel, the close control and Escape use the same dismissal
+In a modal dialog, the close control and Escape use the same dismissal
 path. A press on the backdrop leaves the frame open. Set `isDismissDisabled` while
 an operation must remain visible to guard both the close control and Escape.
 

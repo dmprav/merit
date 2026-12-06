@@ -4,11 +4,13 @@ import { assert, expect } from "vite-plus/test";
 
 import type { Database } from "@merit/db";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
+import { publicIdSchema } from "@merit/public-id";
 
 import type { ContactCommand } from "../src/api/commands";
 import {
   changeWorkspaceContact,
   getContactDetails,
+  getContactProfile,
   listContactSummaries,
   listWorkspaceContacts,
 } from "../src/server/index";
@@ -28,6 +30,89 @@ const setup = async (db: Database) => {
 
   return { address, change, created, read };
 };
+
+it("gives every contact its own public ID and reads its profile by that ID", async ({ db }) => {
+  const first = await setup(db);
+  const second = await setup(db);
+  const { publicId } = first.created.contact;
+
+  expect(publicIdSchema.parse(publicId)).toBe(publicId);
+  expect(second.created.contact.publicId).not.toBe(publicId);
+  expect(await getContactProfile(db, actor, { workspaceSlug, publicId })).toEqual({
+    status: "ok",
+    contact: {
+      id: first.address.contactId,
+      publicId,
+      ...details,
+      archived: false,
+      revision: 0,
+    },
+  });
+});
+
+it("keeps a contact's public ID through edits, archive, restore, and a retried creation", async ({
+  db,
+}) => {
+  const { address, change, created } = await setup(db);
+  const { publicId } = created.contact;
+
+  for (const command of [
+    { action: "update", details: { ...details, name: "Samuel" } },
+    { action: "archive", expectedContactRevision: 1 },
+    { action: "restore", expectedContactRevision: 2 },
+    { action: "create", details },
+  ] as const) {
+    expect(await change({ ...address, ...command })).toMatchObject({
+      status: "ok",
+      contact: { publicId },
+    });
+  }
+  expect(await getContactProfile(db, actor, { workspaceSlug, publicId })).toMatchObject({
+    status: "ok",
+    contact: { id: address.contactId, name: "Samuel", revision: 3 },
+  });
+});
+
+it("rejects any change to a stored public ID", async ({ db, database }) => {
+  const { address, created, read } = await setup(db);
+  const saved = await read();
+
+  await expect(
+    database.client.query("UPDATE contacts SET public_id = merit_public_id() WHERE id = $1", [
+      address.contactId,
+    ]),
+  ).rejects.toThrow("Contact public IDs are immutable");
+  expect(await read()).toEqual(saved);
+  expect(
+    await getContactProfile(db, actor, { workspaceSlug, publicId: created.contact.publicId }),
+  ).toMatchObject({ status: "ok", contact: { id: address.contactId } });
+});
+
+it("conceals contact profiles that are unknown, in another workspace, or outside program management", async ({
+  db,
+  database,
+}) => {
+  const { created } = await setup(db);
+  const { publicId } = created.contact;
+  const birch = { userId: "birch-manager" };
+
+  expect(await getContactProfile(db, actor, { workspaceSlug, publicId: "000000000000" })).toEqual({
+    status: "not_found",
+  });
+  expect(await getContactProfile(db, birch, { workspaceSlug: "birch", publicId })).toEqual({
+    status: "not_found",
+  });
+  expect(await getContactProfile(db, birch, { workspaceSlug, publicId })).toEqual({
+    status: "not_found",
+  });
+
+  await database.client.query(
+    "UPDATE memberships SET role = 'member', administration = 'owner' WHERE user_id = 'dana'",
+  );
+  expect(await getContactProfile(db, actor, { workspaceSlug, publicId })).toEqual({
+    status: "not_found",
+  });
+});
 
 it("returns the current contact when a creation request is retried", async ({ db }) => {
   const { address, change, read } = await setup(db);

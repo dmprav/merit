@@ -18,8 +18,13 @@ import {
   prScreenshotCapturePaths,
   selectPrStories,
 } from "../verification/pr-screenshots.ts";
-import { resolvePrRange } from "../verification/verification-record.ts";
+import {
+  readChangedFiles,
+  resolvePrRange,
+  touchedPaths,
+} from "../verification/verification-record.ts";
 import { captureStories } from "./capture-stories.ts";
+import { VISUAL_TARGETS } from "./visual-targets.ts";
 
 const buildStorybook = (cwd: string, dist: string, extraArgs: string[] = []) => {
   execFileSync(
@@ -49,16 +54,8 @@ const buildBase = ({
   checkoutRef: string;
   tmp: string;
 }) => {
-  const changed = runGit(repoRoot, [
-    "diff",
-    "--name-only",
-    baseRef,
-    checkoutRef,
-    "--",
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-  ]).trim();
-  if (changed) {
+  const changed = touchedPaths(readChangedFiles(repoRoot, `${baseRef}..${checkoutRef}`));
+  if (changed.some((path) => path === "pnpm-lock.yaml" || path === "pnpm-workspace.yaml")) {
     return { fallbackReason: "dependencies changed" };
   }
 
@@ -118,6 +115,7 @@ export const capturePrScreenshots = async ({
       index: join(headDist, "index.json"),
       stats: join(headDist, "preview-stats.json"),
       maxStories: MAX_CANDIDATE_STORIES,
+      priorityStoryIds: VISUAL_TARGETS.map((target) => target.id),
     });
     writeFileSync(paths.selection, `${JSON.stringify(selection, null, 2)}\n`);
     if (selection.storyIds.length === 0) {

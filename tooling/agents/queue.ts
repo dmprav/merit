@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import { REPO_ROOT } from "../paths.ts";
 import { AGENT_LABELS } from "../verification/agent-policy.ts";
 import { type ChangedFile, readChangedFiles } from "../verification/verification-record.ts";
-import { type GitHubRestClient, createGitHubRestClient } from "./github.ts";
+import {
+  type GitHubRestClient,
+  createGhExec,
+  createGitHubRestClient,
+  resolveRepoIdentity,
+} from "./github.ts";
 import { type QueueCommandName, type QueueCommandOf, parseQueueArgs } from "./queue/arguments.ts";
 import { applyAutoMerge } from "./queue/auto-merge-apply.ts";
 import { type CheckReport, runCheck } from "./queue/check.ts";
@@ -84,7 +89,8 @@ const runDispatchCheck = (
       now,
       sweep: (applied) => sweepDispatches(client, { apply: applied, nowMs: now() }),
       stale: () => findStalePrs(client, now(), warn),
-      takePr: (number) => takePr(client, number, now()),
+      takePr: (number, takeoverCommentId) =>
+        takePr(client, number, now(), { expectedCommentId: takeoverCommentId }),
       closedTags: () => closedAgentTags(client, now()),
       ready: () => buildReadyReport(client),
       take: (numbers) => takeIssues(client, numbers, now()),
@@ -114,13 +120,24 @@ const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
   },
   stale: {
     pretty: true,
-    run: (_command, { client, now, warn }) => ({ prs: findStalePrs(client, now(), warn) }),
+    run: (_command, { client, now, warn }) => ({
+      prs: findStalePrs(client, now(), warn).map(
+        ({ takeoverCommentId: _takeoverCommentId, ...pr }) => pr,
+      ),
+    }),
   },
   desk: {
     pretty: true,
     run: ({ apply }, { client, now }) => updateDesk(client, { apply, nowMs: now() }),
   },
   check: { pretty: true, run: (command, deps) => runDispatchCheck(command, deps) },
+  "auto-merge": {
+    pretty: true,
+    run: ({ apply }, { client, now }) => {
+      const desk = updateDesk(client, { apply: false, nowMs: now() });
+      return { notes: applyAutoMerge(client, { apply, blockedBy: autoMergeBlockedBy(desk) }) };
+    },
+  },
   "open-pr": {
     run: (
       { title, head, base, bodyFile, body, dispatchedAt },
@@ -159,8 +176,24 @@ export const runQueueCommand = <C extends QueueCommandName>(
 
 const runCli = () => {
   const command = parseQueueArgs(process.argv.slice(2));
+  const client = createGitHubRestClient({ repoRoot: REPO_ROOT });
+  if (command.command === "auto-merge") {
+    // The local entry point can cancel an existing native merge through GitHub directly.
+    // The cloud dispatcher retains its REST proxy because it cannot call GraphQL.
+    client.disableAutoMerge = (number) => {
+      const { owner, name } = resolveRepoIdentity(REPO_ROOT);
+      createGhExec({ repoRoot: REPO_ROOT })([
+        "pr",
+        "merge",
+        String(number),
+        "--disable-auto",
+        "--repo",
+        `github.com/${owner}/${name}`,
+      ]);
+    };
+  }
   const output = runQueueCommand(command, {
-    client: createGitHubRestClient({ repoRoot: REPO_ROOT }),
+    client,
     now: Date.now,
     readFile: (path) => readFileSync(path, "utf8"),
     changedFiles: (base, head) => readChangedFiles(REPO_ROOT, `origin/${base}...${head}`),

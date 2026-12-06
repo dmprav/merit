@@ -78,10 +78,10 @@ const decideGroup = (row: Stored, previewId: string, decision: GroupDecision) =>
   if (decision.decision === "decline" && stillPending) {
     return change(state, "awaiting_approval");
   }
-  return change(
-    state,
-    decision.decision === "approve" || state.deferred.length ? "running" : "completed",
-  );
+  if (decision.decision === "approve" || state.deferred.length) {
+    return change(state, "running");
+  }
+  return change(state, waiting.some((item) => item.returnToStopped) ? "stopped" : "completed");
 };
 
 type TurnInput = { message: string; page?: string };
@@ -144,12 +144,16 @@ const commands = (deps: TurnDependencies, args: Address) => {
         return conflict();
       }
       if (action.delivery) {
-        await catalog.retryDelivery(action.delivery);
+        if (!(await catalog.retryDelivery(action.delivery))) {
+          return conflict();
+        }
         if (status === "stopped" || action.resendOnly) {
           // Record the send's outcome independently of any later turn.
           leaveUnconfirmed(action, { id: crypto.randomUUID() });
           return change(state, status);
         }
+        // A separate delivery retry uses the current turn's disposition.
+        delete action.returnToStopped;
         action.status = "delivering";
         return change(state, "running");
       }
@@ -164,7 +168,11 @@ const commands = (deps: TurnDependencies, args: Address) => {
       }
       // Supersede this retry opportunity so an earlier action cannot be retried twice.
       delete action.retry;
-      state.groups.push({ id: crypto.randomUUID(), actions: [newAction(fresh.preview)] });
+      const replacement = newAction(fresh.preview);
+      if (status === "stopped") {
+        replacement.returnToStopped = true;
+      }
+      state.groups.push({ id: crypto.randomUUID(), actions: [replacement] });
       return change(state, "awaiting_approval");
     });
 

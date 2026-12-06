@@ -53,3 +53,26 @@ export const readContactDetails = async (
       .where(eq(contacts.id, input.contactId))
   )[0];
 };
+
+export const readContactProfile = async (
+  db: Database,
+  actor: string,
+  input: { workspaceSlug: string; publicId: string },
+) => {
+  const workspace = authorizedWorkspaces(db, actor, "work_on_grants", input.workspaceSlug);
+  return (
+    await db
+      .select({
+        id: contacts.id,
+        publicId: contacts.publicId,
+        name: contacts.name,
+        email: contacts.email,
+        affiliation: contacts.affiliation,
+        archived: contacts.archived,
+        revision: contacts.revision,
+      })
+      .from(contacts)
+      .innerJoin(workspace, eq(workspace.id, contacts.organizationId))
+      .where(eq(contacts.publicId, input.publicId))
+  )[0];
+};
