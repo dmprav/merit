@@ -63,7 +63,7 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
   // Held here because the button and the explanation never exist together: whether the button had
   // focus as it left decides whether the explanation that replaces it takes it.
   const buttonHadFocus = useRef(false);
-  return work.availability === "available" || work.canEnable || work.cancel ? (
+  return !work.refusal || work.canEnable || work.cancel ? (
     <RunControl
       work={work}
       onLeave={(hadFocus) => {
@@ -72,8 +72,7 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
     />
   ) : (
     <RunUnavailable
-      availability={work.availability}
-      limit={work.refusedRetryAt}
+      refusal={work.refusal}
       prepared={work.reviews.length > 0}
       takesFocus={() => {
         const takes = buttonHadFocus.current;
@@ -86,14 +85,11 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
 
 /** Why a run is not offered, in visible text. Focus follows the run button it replaced, if it held focus. */
 const RunUnavailable = ({
-  availability,
-  limit,
+  refusal,
   prepared,
   takesFocus,
 }: {
-  availability: Exclude<AiReviewWork["availability"], "available">;
-  /** When the shared limit frees, if the refusal said. Only a rate limit reads it. */
-  limit: string | undefined;
+  refusal: NonNullable<AiReviewWork["refusal"]>;
   /** Whether a saved review stays on the page. */
   prepared: boolean;
   /** Whether the run button held focus when it left; asking resets it. */
@@ -109,10 +105,10 @@ const RunUnavailable = ({
   return (
     <div role="status" tabIndex={-1} ref={explanation}>
       <Text as="p" variant="supporting">
-        {availability === "rate_limited" ? (
-          <SharedLimit retryAt={limit} prepared={prepared} />
+        {refusal.availability === "rate_limited" ? (
+          <SharedLimit retryAt={refusal.retryAt} prepared={prepared} />
         ) : (
-          t(`availability.${availability}`)
+          t(`availability.${refusal.availability}`)
         )}
       </Text>
     </div>
@@ -157,7 +153,7 @@ const RunFailure = ({ work }: { work: AiReviewWork }) => {
         ) : undefined
       }
     >
-      {failure.kind === "spendLimit" ? (
+      {failure.kind === "sharedLimit" ? (
         <SharedLimit retryAt={failure.retryAt} prepared={work.reviews.length > 0} />
       ) : (
         t(failure.kind)

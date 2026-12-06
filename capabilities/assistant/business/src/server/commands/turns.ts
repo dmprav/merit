@@ -2,6 +2,7 @@ import type { Actor } from "@merit/identity";
 
 import { seedIds } from "../../domain/scope";
 import {
+  clearFailure,
   initialState,
   leaveUnconfirmed,
   stopActions,
@@ -104,8 +105,7 @@ const beginTurn =
     state.bodyReads = 0;
     state.partialFailure = false;
     state.deferred = [];
-    delete state.error;
-    delete state.retryAt;
+    clearFailure(state);
     delete state.modelAttempt;
     for (const id of seedIds(input.message, input.page)) {
       if (!state.scope.includes(id)) {
@@ -143,6 +143,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
       if (turnPending(status) || !action || action.status !== "failed") {
         return conflict();
       }
+      clearFailure(state);
       if (action.delivery) {
         if (!(await catalog.retryDelivery(action.delivery))) {
           return conflict();

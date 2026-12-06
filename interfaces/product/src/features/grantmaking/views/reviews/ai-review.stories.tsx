@@ -145,14 +145,14 @@ export const RateLimitedDuringRun: Story = {
     mocked(startAiReviewRun).mockResolvedValueOnce({
       status: "not_available",
       availability: "rate_limited",
-      retryAt: "2026-12-03T08:30:00Z",
+      retryAt: "2027-01-19T02:30:00Z",
     });
   },
   play: async (context) => {
     const section = await startRun(context);
     const explanation = await section.findByRole("status");
     await expect(explanation).toHaveTextContent(
-      /Merit AI has reached its shared limit\. Live reviews can resume at /,
+      /Merit AI has reached its shared limit\. Live reviews can resume from .* onward\./,
     );
     await expect(explanation).not.toHaveTextContent(/prepared review/);
     await expect(explanation).toHaveFocus();
@@ -167,7 +167,7 @@ export const RateLimitedWithPreparedReview: Story = {
     const section = await startRun(context);
     const explanation = await section.findByRole("status");
     await expect(explanation).toHaveTextContent(
-      /Merit AI has reached its shared limit\. Live reviews can resume at .*The prepared review above is unchanged\./,
+      /Merit AI has reached its shared limit\. Live reviews can resume from .* onward\. The prepared review above is unchanged\./,
     );
     await expect(section.getByRole("button", { name: /Merit AI/ })).toBeVisible();
   },

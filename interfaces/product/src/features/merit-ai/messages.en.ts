@@ -35,7 +35,8 @@ export const en = {
   unconfigured: "Merit AI is unavailable until a provider is configured.",
   concurrent: "Another conversation is running. Stop it or wait for it to finish.",
   limit: {
-    resumeAt: "Merit AI has reached its shared limit. Live requests can resume at {{time}}.",
+    resumeAt:
+      "Merit AI has reached its shared limit. Live requests can resume from {{time}} onward.",
     later: "Merit AI has reached its shared limit. Try again later.",
     demo: "The prepared AI reviews on each application are still available.",
   },

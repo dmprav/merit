@@ -164,12 +164,12 @@ export const BudgetReached: Story = {
       ...answeredConversation(),
       status: "failed",
       error: "The shared AI spending limit has been reached.",
-      retryAt: "2026-12-03T08:30:00Z",
+      failure: { kind: "limit", retryAt: "2026-12-03T08:30:00Z" },
     },
   },
   play: async ({ canvasElement }) => {
     await expect(await page(canvasElement).findByRole("alert")).toHaveTextContent(
-      /Merit AI has reached its shared limit\. Live requests can resume at .*The prepared AI reviews on each application are still available\./,
+      /Merit AI has reached its shared limit\. Live requests can resume from .* onward\. The prepared AI reviews on each application are still available\./,
     );
   },
 };

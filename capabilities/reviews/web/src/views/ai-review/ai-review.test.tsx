@@ -261,7 +261,7 @@ describe("AI review section", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Run AI review" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Merit AI has reached its shared limit. Live reviews can resume at 18 Jan 2027, 21:30.",
+      "Merit AI has reached its shared limit. Live reviews can resume from 18 Jan 2027, 21:30 onward.",
     );
   });
 
@@ -284,7 +284,7 @@ describe("AI review section", () => {
       await userEvent.setup().click(screen.getByRole("button", { name: /^Run/ }));
 
       expect(await screen.findByRole("status")).toHaveTextContent(
-        `Merit AI has reached its shared limit. Live reviews can resume at 18 Jan 2027, 21:30.${prepared}`,
+        `Merit AI has reached its shared limit. Live reviews can resume from 18 Jan 2027, 21:30 onward.${prepared}`,
       );
     },
   );

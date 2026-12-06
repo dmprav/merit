@@ -90,7 +90,10 @@ const retryAtFor = (counts: AdmissionCounts) => {
       ? counts.oldestDaily.getTime() + dayMs
       : null,
   ].filter((time) => time !== null);
-  return frees.length ? new Date(Math.max(...frees)).toISOString() : undefined;
+  if (!frees.length) {
+    throw new Error("A refused hourly or daily cap has no counted call to age out.");
+  }
+  return new Date(Math.max(...frees)).toISOString();
 };
 
 const refusalFor = (counts: AdmissionCounts): ProviderAdmissionBlock | null => {

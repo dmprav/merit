@@ -9,26 +9,35 @@ import type {
   AiReviewTransport,
 } from "../../contracts/ai-review";
 
+/** Why a run is not offered. A shared-limit refusal carries when it frees, so the two cannot drift. */
+export type AiReviewRefusal =
+  | { availability: Exclude<AiReviewAvailability, "available" | "rate_limited"> }
+  | { availability: "rate_limited"; retryAt?: string };
+
 type AiReviewFailure =
   | { kind: "failed" | "unconfirmed" | "interrupted" | "accessLost" }
-  | { kind: "spendLimit"; retryAt: string }
-  | {
-      kind: "not_available";
-      availability: Exclude<AiReviewAvailability, "available">;
-      retryAt?: string;
-    };
+  | { kind: "sharedLimit"; retryAt: string }
+  | { kind: "not_available"; refusal: AiReviewRefusal };
+
+const refusalOf = ({
+  availability,
+  retryAt,
+}: {
+  availability: Exclude<AiReviewAvailability, "available">;
+  retryAt?: string;
+}): AiReviewRefusal =>
+  availability === "rate_limited" ? { availability, retryAt } : { availability };
 
 const reloadsPage = (availability: Exclude<AiReviewAvailability, "available">) =>
   availability !== "rate_limited" && availability !== "too_large";
 
 const noteRefusal = async (
-  availability: Exclude<AiReviewAvailability, "available">,
+  refusal: AiReviewRefusal,
   setFailure: (failure: AiReviewFailure) => void,
   refresh: (reason: "read") => Promise<unknown>,
-  retryAt?: string,
 ) => {
-  setFailure({ kind: "not_available", availability, retryAt });
-  if (reloadsPage(availability)) {
+  setFailure({ kind: "not_available", refusal });
+  if (reloadsPage(refusal.availability)) {
     await refresh("read");
   }
 };
@@ -44,7 +53,7 @@ const settledFailure = (
   state: keyof typeof terminalFailure,
   retryAt?: string,
 ): AiReviewFailure | null =>
-  state === "failed" && retryAt ? { kind: "spendLimit", retryAt } : terminalFailure[state];
+  state === "failed" && retryAt ? { kind: "sharedLimit", retryAt } : terminalFailure[state];
 
 type Attempt = { runId: string; state: "queued" | "running" | "unconfirmed" };
 
@@ -117,7 +126,7 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
     if (response.status !== "ok") {
       finish(runId);
       if (response.status === "not_available") {
-        await noteRefusal(response.availability, setFailure, refresh, response.retryAt);
+        await noteRefusal(refusalOf(response), setFailure, refresh);
       } else if (response.status === "conflict") {
         setFailure({ kind: "failed" });
         setAwaitingCurrent(true);
@@ -246,14 +255,18 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
   if (!data) {
     return null;
   }
-  const refused = failure?.kind === "not_available" ? failure.availability : null;
-  const availability = data.availability === "available" && refused ? refused : data.availability;
-  const refusedRetryAt = failure?.kind === "not_available" ? failure.retryAt : undefined;
+  // The page's own refusal wins; a refused run only explains an otherwise available page.
+  const refusal: AiReviewRefusal | null =
+    data.availability !== "available"
+      ? refusalOf({ availability: data.availability })
+      : failure?.kind === "not_available"
+        ? failure.refusal
+        : null;
+  const availability = refusal?.availability ?? "available";
 
   return {
     reviews: data.reviews,
-    availability,
-    refusedRetryAt,
+    refusal,
     canEnable: availability === "consent_required" && !!data.requestConsent,
     provider: data.provider,
     pending: busy || refreshing,

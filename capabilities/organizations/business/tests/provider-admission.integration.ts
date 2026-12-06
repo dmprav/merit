@@ -137,15 +137,10 @@ it("admits only one of two concurrent calls for the last workspace slot", async 
   expect(competing).toEqual({ ok: false, reason: "in_flight" });
 });
 
-it("refuses the next call once the hourly cap is reached", async ({ database, runtimeUrl }) => {
-  await fill(database, providerAdmissionLimits.hourly, "0 seconds", true);
-  const refused = await admit(runtimeUrl, actor.userId, "alder");
-  expect(refused).toMatchObject({ ok: false, reason: "hourly" });
-  // The oldest call in the full hour started just now, so the hour frees an hour from now.
-  expect(Math.abs(retryIn(refused) - 60 * minute)).toBeLessThan(minute);
-});
-
-it("tells when the oldest call in a full hour ages out", async ({ database, runtimeUrl }) => {
+it("refuses the next call once the hourly cap is reached, until its oldest call ages out", async ({
+  database,
+  runtimeUrl,
+}) => {
   await fill(database, 1, "50 minutes", true);
   await fill(database, providerAdmissionLimits.hourly - 1, "5 minutes", true);
   const refused = await admit(runtimeUrl, actor.userId, "alder");
@@ -172,14 +167,6 @@ it("waits for the day, not the hour, when both caps are full", async ({ database
   const refused = await admit(runtimeUrl, actor.userId, "alder");
   expect(refused).toMatchObject({ ok: false, reason: "hourly" });
   expect(Math.abs(retryIn(refused) - 22 * 60 * minute)).toBeLessThan(minute);
-});
-
-it("gives no retry time for a busy workspace", async ({ database, runtimeUrl }) => {
-  await fill(database, providerAdmissionLimits.inFlight, "0 seconds", false);
-  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({
-    ok: false,
-    reason: "in_flight",
-  });
 });
 
 it("drops admissions older than a day before counting the budget", async ({

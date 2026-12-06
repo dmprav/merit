@@ -50,7 +50,8 @@ export const aiReviewAvailability = (facts: {
   roundEnded?: boolean;
   providerConfigured: boolean;
   consent: boolean;
-}): AiReviewAvailability => {
+  /** The shared limit and the input size are checked later, once the run is accepted. */
+}): Exclude<AiReviewAvailability, "rate_limited" | "too_large"> => {
   if (facts.roundEnded) {
     return "round_ended";
   }

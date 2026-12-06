@@ -679,13 +679,17 @@ describe("live conversation", () => {
       if (source === "request error") {
         open.mockRejectedValueOnce(new AssistantRequestError("rate_limited", "budget", retryAt));
       } else {
-        open.mockResolvedValueOnce({ ...conversation, status: "failed", retryAt });
+        open.mockResolvedValueOnce({
+          ...conversation,
+          status: "failed",
+          failure: { kind: "limit", retryAt },
+        });
       }
 
       await show({ client, open: true, locale: { language: "en", formatLocale: "en-CA" } });
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Merit AI has reached its shared limit. Live requests can resume at Dec 2, 2026, 06:30 p.m.. The prepared AI reviews on each application are still available.",
+        "Merit AI has reached its shared limit. Live requests can resume from Dec 2, 2026, 06:30 p.m. onward. The prepared AI reviews on each application are still available.",
       );
     },
   );

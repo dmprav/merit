@@ -66,7 +66,7 @@ const claimRun = async (
         work,
         ["queued"],
         claimed.status === "rate_limited" ? "failed" : "running",
-        claimed.status === "rate_limited" ? claimed.retryAt : undefined,
+        claimed.status === "rate_limited" && "retryAt" in claimed ? claimed.retryAt : undefined,
       );
       if (claimed.status !== "claimed") {
         return;

@@ -1023,7 +1023,7 @@ it.for(["hourly", "daily"] as const)(
     // The window frees an hour (or, for the day, a day) after its oldest call started.
     const freesIn = reason === "daily" ? 22 * 60 : 60;
     const retryAt =
-      refused.status === "not_available" && refused.retryAt
+      refused.status === "not_available" && refused.availability === "rate_limited"
         ? new Date(refused.retryAt).getTime()
         : Number.NaN;
     expect(Math.abs(retryAt - Date.now() - freesIn * 60_000)).toBeLessThan(60_000);

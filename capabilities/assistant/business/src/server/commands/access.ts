@@ -121,7 +121,8 @@ export class AssistantRateLimited extends Error {
   readonly reason: "budget" | "conversation";
   /** When a full hourly or daily window frees, for a budget refusal. */
   readonly retryAt?: string;
-  constructor(reason: "budget" | "conversation", retryAt?: string) {
+  constructor(...refusal: ["conversation"] | ["budget", retryAt: string]) {
+    const [reason, retryAt] = refusal;
     super(
       reason === "budget"
         ? "This workspace has reached its Merit AI limit."

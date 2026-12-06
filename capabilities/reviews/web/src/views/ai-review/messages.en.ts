@@ -26,7 +26,8 @@ export const en = {
     too_large: "This application is too long to review in one pass. Nothing was sent.",
   },
   limit: {
-    resumeAt: "Merit AI has reached its shared limit. Live reviews can resume at {{time}}.",
+    resumeAt:
+      "Merit AI has reached its shared limit. Live reviews can resume from {{time}} onward.",
     later: "Merit AI has reached its shared limit. Try again later.",
     prepared: "The prepared review above is unchanged.",
   },

@@ -257,7 +257,8 @@ it("fails the turn when the hourly cap is full and two calls are still in flight
     status: "failed",
     error: "This workspace has reached its Merit AI limit. Ask again later.",
   });
-  expect(open?.retryAt).toBeDefined();
+  expect(open?.failure).toMatchObject({ kind: "limit" });
+  expect(open?.failure).toHaveProperty("retryAt");
 });
 
 it("fails the turn when an assistant step is over the hourly budget", async ({
@@ -279,5 +280,6 @@ it("fails the turn when an assistant step is over the hourly budget", async ({
     status: "failed",
     error: "This workspace has reached its Merit AI limit. Ask again later.",
   });
-  expect(open?.retryAt).toBeDefined();
+  expect(open?.failure).toMatchObject({ kind: "limit" });
+  expect(open?.failure).toHaveProperty("retryAt");
 });

@@ -73,6 +73,7 @@ export type AiReviewOperationResult =
   | z.output<typeof aiReviewOperationOkSchema>
   | { status: "not_found" }
   | { status: "conflict" }
-  | { status: "not_available"; availability: AiReviewUnavailable; retryAt?: string };
+  | { status: "not_available"; availability: Exclude<AiReviewUnavailable, "rate_limited"> }
+  | { status: "not_available"; availability: "rate_limited"; retryAt: string };
 
 export type { AiReviewRunWork } from "../../domain/ai-review/ai-review";

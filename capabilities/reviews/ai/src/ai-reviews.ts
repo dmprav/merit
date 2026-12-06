@@ -29,8 +29,13 @@ const runErrorSchema = z.union([
   notFound,
   z.object({
     status: z.literal("not_available"),
-    availability: aiReviewAvailabilitySchema.exclude(["available"]),
-    retryAt: z.iso.datetime().optional(),
+    availability: aiReviewAvailabilitySchema.exclude(["available", "rate_limited"]),
+  }),
+  z.object({
+    status: z.literal("not_available"),
+    availability: z.literal("rate_limited"),
+    /** When the oldest call in the full hourly or daily window ages out. */
+    retryAt: z.iso.datetime(),
   }),
   z.object({ status: z.literal("conflict") }),
 ]);

@@ -165,8 +165,8 @@ const ConversationWork = ({
       )}
       {failed && (
         <Notice appearance="inline" tone="danger" role="alert">
-          {snapshot.retryAt ? (
-            <SharedLimit retryAt={snapshot.retryAt} isDemo={isDemo} />
+          {snapshot.failure?.kind === "limit" ? (
+            <SharedLimit retryAt={snapshot.failure.retryAt} isDemo={isDemo} />
           ) : (
             snapshot.error || t("failed")
           )}
