@@ -9,13 +9,23 @@ export const moneyInputTextSchema = z
   .regex(/^\d*(?:\.\d{0,2})?$/);
 
 // Commas are decimal separators during editing. Grouped paste is accepted only with a decimal point.
+const normalizeEditorInput = (value: string): string => {
+  const input = value.trim();
+  return /^\d{1,3}(?:,\d{3})+\.\d*$/.test(input)
+    ? input.replaceAll(",", "")
+    : input.replace(",", ".");
+};
+
 export const moneyInput = (value: string): string | null => {
-  let input = value.trim();
-  if (/^\d{1,3}(?:,\d{3})+\.\d{0,2}$/.test(input)) {
-    input = input.replaceAll(",", "");
-  }
-  const parsed = moneyInputTextSchema.safeParse(input.replace(",", "."));
+  const parsed = moneyInputTextSchema.safeParse(normalizeEditorInput(value));
   return parsed.success ? parsed.data : null;
+};
+
+/** Whether excess fractional digits are the only reason the editor rejects this text. */
+export const hasExcessMoneyInputPrecision = (value: string): boolean => {
+  const input = normalizeEditorInput(value);
+  const twoDecimalPlaces = input.replace(/(\.\d{2})\d+$/, "$1");
+  return twoDecimalPlaces !== input && moneyInputTextSchema.safeParse(twoDecimalPlaces).success;
 };
 
 export const parseMoneyInput = (value: string): Money | null => {
