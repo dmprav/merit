@@ -8,7 +8,7 @@ import {
 } from "@merit/contacts/api";
 import { contactApplicationListInput } from "@merit/grantmaking/api";
 
-import { loadContactApplications } from "./contacts.server";
+import { loadContactApplications, readContactProfile } from "./contacts.server";
 
 export const readContacts = createServerFn({ method: "GET" })
   .validator(contactsRequestSchema)
@@ -17,9 +17,7 @@ export const readContacts = createServerFn({ method: "GET" })
   );
 export const readContact = createServerFn({ method: "GET" })
   .validator(contactProfileInput)
-  .handler(({ data, context }) =>
-    withActor(context.currentIdentity, (actor) => context.contacts.getContactProfile(actor, data)),
-  );
+  .handler(readContactProfile);
 export const saveContact = createServerFn({ method: "POST" })
   .validator(contactCommandSchema)
   .handler(({ data, context }) =>
