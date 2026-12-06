@@ -36,7 +36,14 @@ const Editable = ({
   Partial<
     Pick<
       ComponentProps<typeof DecisionEditor>,
-      "application" | "round" | "versions" | "draft" | "conflict" | "disabled" | "children"
+      | "application"
+      | "round"
+      | "versions"
+      | "ready"
+      | "draft"
+      | "conflict"
+      | "disabled"
+      | "children"
     >
   >) => {
   const [draft, setDraft] = useState<DecisionDraft | undefined>(initialDraft);
@@ -46,7 +53,7 @@ const Editable = ({
       round={decisionRound}
       versions={[]}
       disabled={false}
-      renderRecommendation={(recommendation) => <p>{recommendation.reasoning}</p>}
+      renderRecommendation={(recommendation) => <p>From composer: {recommendation.reasoning}</p>}
       {...props}
       draft={draft}
       onDraftChange={setDraft}
@@ -108,16 +115,16 @@ it("keeps the action unavailable for a withdrawn application or a disabled edito
 
 it("starts the first decision from the manager recommendation and shows the one the composer passes", async () => {
   const user = userEvent.setup();
-  render(<Editable onSave={vi.fn()} />, {
-    wrapper: GrantmakingMessagesProvider,
-  });
+  render(<Editable onSave={vi.fn()} />, { wrapper: GrantmakingMessagesProvider });
   await user.click(screen.getByRole("button", { name: /Record decision for/ }));
 
   expect(screen.getByRole("button", { name: /Outcome/ })).toHaveTextContent("Fund with conditions");
   expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("20000.00");
   expect(screen.getByLabelText(/Conditions/)).toHaveValue("");
   const comparison = screen.getByRole("region", { name: "Manager recommendation" });
-  expect(within(comparison).getByText("Confirm the venue before funding.")).toBeVisible();
+  expect(
+    within(comparison).getByText("From composer: Confirm the venue before funding."),
+  ).toBeVisible();
   expect(screen.getByLabelText(/Reason/)).toHaveValue("");
   expect(screen.getByLabelText(/Decided by/)).toHaveValue("");
   expect(screen.queryByLabelText(/changing this decision/)).not.toBeInTheDocument();
@@ -585,6 +592,60 @@ it.each([
     expect(screen.queryByRole("button", { name: "Copy draft" })).not.toBeInTheDocument();
   },
 );
+
+it("keeps the saved decision visible while the editor is loading", async () => {
+  const user = userEvent.setup();
+  render(<Editable versions={oneVersion} ready={false} onSave={vi.fn()} />, {
+    wrapper: GrantmakingMessagesProvider,
+  });
+  await user.click(screen.getByRole("button", { name: /Change decision for/ }));
+
+  expect(screen.getByText("Preparing editor…")).toBeVisible();
+  expect(screen.getByText("Funded")).toBeVisible();
+});
+
+it("shows the form, not a stale retained notice, when reopened after another tab cleared the draft", async () => {
+  const user = userEvent.setup();
+
+  const Tabs = () => {
+    const [draft, setDraft] = useState<DecisionDraft | undefined>({
+      outcome: "Fund",
+      amount: "24000.00",
+      conditions: "",
+      reason: "Keep this.",
+      decidedBy: "Funding committee",
+      decisionDate: "2026-01-18",
+      changeExplanation: "Draft explanation.",
+    });
+    return (
+      <>
+        <button onClick={() => setDraft(undefined)}>Clear from another tab</button>
+        <DecisionEditor
+          application={decisionApplication}
+          round={decisionRound}
+          versions={oneVersion}
+          disabled={false}
+          renderRecommendation={(recommendation) => <p>{recommendation.reasoning}</p>}
+          draft={draft}
+          onDraftChange={setDraft}
+          onSave={async () => ({ status: "signed_out" })}
+        />
+      </>
+    );
+  };
+
+  render(<Tabs />, { wrapper: GrantmakingMessagesProvider });
+  await user.click(screen.getByRole("button", { name: /Resume editing decision for/ }));
+  await user.click(screen.getByRole("button", { name: "Save decision" }));
+  expect(await screen.findByText(/Sign in again/)).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Clear from another tab" }));
+  expect(screen.queryByText(/Sign in again/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Change decision for/ }));
+
+  expect(screen.getByRole("form")).toBeVisible();
+  expect(screen.queryByText(/Sign in again/)).not.toBeInTheDocument();
+});
 
 it("records an amendment explicitly using the retained draft and its explanation", async () => {
   const user = userEvent.setup();

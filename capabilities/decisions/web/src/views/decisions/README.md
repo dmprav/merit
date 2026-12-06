@@ -16,7 +16,7 @@ shows the decision editor in place of the recommendation editor while one is ope
 
 The editor body is headed sections in the work pane: `Manager recommendation`, `Current
 decision` (only when amending), `Decision`, and `Budget impact`. `DecisionEditor` and
-`ApplicationDecision` take the recommendation as a `recommendation` slot, which the composer fills
+`ApplicationDecision` take a required `renderRecommendation` render prop, which the composer fills
 with `RecommendationJudgment` from `@merit/recommendations-web/judgment`, so this package stays
 independent of recommendations. The sections show the record as last loaded; a refreshed record
 replaces them while the draft stays.

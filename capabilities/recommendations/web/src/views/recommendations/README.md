@@ -18,7 +18,7 @@ discarding return to the overview with that material still available.
 `RecommendationJudgment` (`@merit/recommendations-web/judgment`) presents a saved recommendation
 for the overview, the decision editor's `Manager recommendation` section and the editor's `Saved
 recommendation` section. Each caller keeps its own `Section` and title. The editor body is
-headed sections: `Saved recommendation` (only when revising), `Recommendation`, and `Budget
+headed sections: `Saved recommendation` (only when revising), `Your recommendation`, and `Budget
 impact`.
 
 Keep amount errors beside the field and distinguish a missing allocation from

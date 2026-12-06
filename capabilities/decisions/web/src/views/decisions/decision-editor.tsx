@@ -1,13 +1,13 @@
-import type { ReactNode, Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { canChangeDecision, type DecisionVersion } from "@merit/decisions/domain";
-import { useEditorWriting, type EditorDenial, type EditorWritingState } from "@merit/drafts";
-import { DraftWriting } from "@merit/forms";
+import { RetainedDraftNotice } from "@merit/forms";
 import type { Recommendation } from "@merit/recommendations/domain";
 import { Button } from "@merit/ui/button";
+import { DialogContent } from "@merit/ui/dialog";
 import { useEditorFocusRestore } from "@merit/ui/editor-focus";
-import { EditorClose } from "@merit/ui/editor-loading";
+import { EditorClose, EditorLoading } from "@merit/ui/editor-loading";
 import { Icon } from "@merit/ui/icon";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Tooltip } from "@merit/ui/tooltip";
@@ -26,6 +26,8 @@ import { DecisionSummary } from "./decision-summary";
 
 type ReadOnlyReason = "validation.roundEnded" | "editor.withdrawn";
 
+type Denial = ReadOnlyReason | "editor.accessLost" | "editor.signedOut";
+
 const readOnlyReason = (
   application: DecisionApplication,
   round: DecisionRound,
@@ -34,6 +36,42 @@ const readOnlyReason = (
     return "validation.roundEnded";
   }
   return canChangeDecision(application) ? null : "editor.withdrawn";
+};
+
+/** The save failures that deny saving for good, so the draft is kept to copy rather than edited. */
+const denialFor = (failure: Awaited<ReturnType<SaveDecision>>): Denial | null => {
+  switch (failure?.status) {
+    case "signed_out":
+      return "editor.signedOut";
+    case "not_found":
+      return "editor.accessLost";
+    case "invalid":
+      return failure.error === "round_ended"
+        ? "validation.roundEnded"
+        : failure.error === "application_withdrawn"
+          ? "editor.withdrawn"
+          : failure.error === "application_not_found"
+            ? "editor.accessLost"
+            : null;
+    default:
+      return null;
+  }
+};
+
+/** A denial belongs to one opening, however the editor closes (another tab can clear the draft). */
+const useDenial = (editor: { isOpen: boolean; save: SaveDecision }) => {
+  const [denied, setDenied] = useState<Denial | null>(null);
+  if (!editor.isOpen && denied) {
+    setDenied(null);
+  }
+
+  const save: SaveDecision = async (value) => {
+    const failure = await editor.save(value);
+    setDenied((current) => denialFor(failure) ?? current);
+    return failure;
+  };
+
+  return { denied, save };
 };
 
 type DecisionEditorProps = {
@@ -59,37 +97,28 @@ type DecisionEditorProps = {
 };
 
 export const DecisionEditor = (props: DecisionEditorProps) => {
-  const {
-    application,
-    round,
-    versions,
-    renderRecommendation,
-    disabled = false,
-    ready = true,
-    draft,
-    conflict = null,
-    onDraftChange,
-    onSave,
-    onClose,
-    children,
-  } = props;
+  // The rest (record, round, draft, conflict, recommendation) passes through to the writing frame.
+  const { disabled = false, ready = true, onSave, onClose, children, ...shared } = props;
+  const { application, round, versions } = shared;
   const { t } = useTranslation("committeeDecisions");
   const unavailable = readOnlyReason(application, round);
-  const { editButton, restoringFocus } = useEditorFocusRestore();
+  const { editButton, markRestoreFocus } = useEditorFocusRestore();
   const editor = useDecisionEditor({
     application,
     current: versions[0],
     ready,
-    draft,
-    onDraftChange,
+    draft: shared.draft,
+    onDraftChange: shared.onDraftChange,
     onSave,
-    onClose: restoringFocus(onClose),
+    onClose: async () => {
+      markRestoreFocus();
+      await onClose?.();
+    },
   });
 
-  const { state, reason, closeState, slots, open, close, save } = useEditorWriting(editor, {
-    ready,
-    unavailable,
-  });
+  const { denied, save: saveUnlessDenied } = useDenial(editor);
+  const reason = unavailable ?? denied;
+  const loading = !ready || !editor.draft;
 
   const hasDecision = versions.length > 0;
   const action = (
@@ -101,84 +130,109 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
       canResume={editor.canResume}
       isOpen={editor.isOpen}
       ref={editButton}
-      onOpen={open}
+      onOpen={editor.open}
     />
   );
-  const summary = <DecisionSummary versions={versions} />;
+  // The open form shows the saved decision in its own section; nothing else does.
+  const summary =
+    editor.isOpen && !loading && !reason ? null : <DecisionSummary versions={versions} />;
   const closeAction = (
-    <EditorClose label={t("editor.close")} onClose={() => void close()} {...closeState} iconOnly />
+    <EditorClose
+      label={t("editor.close")}
+      onClose={() => void editor.close()}
+      autoFocus={loading}
+      isDisabled={editor.isSaving}
+      iconOnly
+    />
   );
   const writingProps = {
-    state,
+    ...shared,
+    isOpen: editor.isOpen,
     reason,
+    ready,
     draft: editor.draft,
-    conflict,
-    application,
-    round,
-    versions,
-    renderRecommendation,
-    onDraftChange,
-    onSave: save,
-    close,
+    onSave: saveUnlessDenied,
+    close: editor.close,
   };
-  const composed = slots({
-    summary,
-    action,
-    closeAction,
-    renderWriting: (closing) => <DecisionWriting {...writingProps} closeAction={closing} />,
-  });
+
   if (children) {
-    return children(composed);
+    return children({
+      summary,
+      action,
+      closeAction,
+      recoveryAction: !!unavailable && editor.canResume ? action : null,
+      editor: renderDecisionWriting({ ...writingProps, closeAction: null }),
+    });
   }
   return (
     <>
       <div className={localStyles.header}>
         <SectionHeader title={t("section.title")} aside={action} />
       </div>
-      {composed.summary}
-      <DecisionWriting {...writingProps} closeAction={closeAction} />
+      {summary}
+      {renderDecisionWriting({ ...writingProps, closeAction })}
     </>
   );
 };
 
+const renderDecisionWriting = ({
+  isOpen,
+  ...props
+}: Omit<DecisionFormProps, "initialDraft"> & {
+  isOpen: boolean;
+  reason: Denial | null;
+  ready: boolean;
+  draft?: DecisionDraft;
+  closeAction: ReactNode;
+}): ReactNode => (isOpen ? <DecisionWriting {...props} /> : null);
+
 const DecisionWriting = ({
-  state,
+  ready,
   reason,
   draft,
   closeAction,
   ...props
 }: Omit<DecisionFormProps, "initialDraft"> & {
-  state: EditorWritingState;
-  reason: EditorDenial | null;
+  ready: boolean;
+  reason: Denial | null;
   draft?: DecisionDraft;
   closeAction: ReactNode;
 }) => {
   const { t } = useTranslation("committeeDecisions");
-  return (
-    <DraftWriting
-      state={state}
-      loadingLabel={t("section.recordFor", { title: props.application.title })}
-      retained={{
-        title: t("editor.retained"),
-        message: reason ? t(reason) : "",
-        fields: draft
-          ? [
-              [t("editor.outcome"), draft.outcome],
-              [t("editor.amount"), draft.amount],
-              [t("editor.conditions"), draft.conditions],
-              [t("editor.reason"), draft.reason],
-              [t("editor.decidedBy"), draft.decidedBy],
-              [t("editor.decisionDate"), draft.decisionDate],
-              [t("editor.changeExplanation"), draft.changeExplanation],
-            ]
-          : [],
-        onDiscard: () => void props.close(true),
-      }}
-      closeAction={closeAction}
-    >
-      {draft && <DecisionForm {...props} initialDraft={draft} />}
-    </DraftWriting>
-  );
+  if (!ready || !draft) {
+    return (
+      <DialogContent label={t("section.recordFor", { title: props.application.title })}>
+        <EditorLoading />
+        {closeAction}
+      </DialogContent>
+    );
+  }
+  if (reason) {
+    const text = [
+      [t("editor.outcome"), draft.outcome],
+      [t("editor.amount"), draft.amount],
+      [t("editor.conditions"), draft.conditions],
+      [t("editor.reason"), draft.reason],
+      [t("editor.decidedBy"), draft.decidedBy],
+      [t("editor.decisionDate"), draft.decisionDate],
+      [t("editor.changeExplanation"), draft.changeExplanation],
+    ]
+      .map(([label, value]) => label + "\n" + value)
+      .join("\n\n");
+    return (
+      <DialogContent role="group" label={t("editor.retained")}>
+        <RetainedDraftNotice
+          autoFocus
+          title={t("editor.retained")}
+          message={t(reason)}
+          textToCopy={text}
+          onDiscard={() => void props.close(true)}
+        />
+        {closeAction}
+      </DialogContent>
+    );
+  }
+  return <DecisionForm {...props} initialDraft={draft} />;
 };
 
 const DecisionAction = ({

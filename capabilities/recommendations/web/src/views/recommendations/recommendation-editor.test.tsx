@@ -37,7 +37,14 @@ const EditableRecommendation = ({
   Partial<
     Pick<
       ComponentProps<typeof RecommendationEditor>,
-      "application" | "round" | "draft" | "conflict" | "disabled" | "showActionLabel" | "children"
+      | "application"
+      | "round"
+      | "ready"
+      | "draft"
+      | "conflict"
+      | "disabled"
+      | "showActionLabel"
+      | "children"
     >
   >) => {
   const [draft, setDraft] = useState<RecommendationDraft | undefined>(initialDraft);
@@ -475,6 +482,56 @@ it("focuses the retained draft when access ends during a save", async () => {
   await user.type(screen.getByRole("textbox", { name: "Reasoning" }), "New reasoning");
   await user.click(screen.getByRole("button", { name: "Save recommendation" }));
   expect(await screen.findByRole("region", { name: "Recommendation draft" })).toHaveFocus();
+  // With the form gone, the saved recommendation is back as the summary.
+  expect(screen.getByText(application.managerRecommendation!.reasoning)).toBeVisible();
+});
+
+it("keeps the saved recommendation visible while the editor is loading", async () => {
+  const user = userEvent.setup();
+  render(<EditableRecommendation ready={false} onSave={vi.fn()} />, {
+    wrapper: GrantmakingMessagesProvider,
+  });
+  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
+
+  expect(screen.getByText("Preparing editor…")).toBeVisible();
+  expect(screen.getByText(application.managerRecommendation!.reasoning)).toBeVisible();
+});
+
+it("shows the form, not a stale retained notice, when reopened after another tab cleared the draft", async () => {
+  const user = userEvent.setup();
+
+  const Tabs = () => {
+    const [draft, setDraft] = useState<RecommendationDraft | undefined>({
+      position: "Fund",
+      amount: "20000",
+      reasoning: "Keep this.",
+    });
+    return (
+      <>
+        <button onClick={() => setDraft(undefined)}>Clear from another tab</button>
+        <RecommendationEditor
+          application={application}
+          round={round}
+          disabled={false}
+          draft={draft}
+          onDraftChange={setDraft}
+          onSave={async () => ({ status: "signed_out" })}
+        />
+      </>
+    );
+  };
+
+  render(<Tabs />, { wrapper: GrantmakingMessagesProvider });
+  await user.click(screen.getByRole("button", { name: /Resume editing recommendation for/ }));
+  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+  expect(await screen.findByText(/Sign in again/)).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Clear from another tab" }));
+  expect(screen.queryByText(/Sign in again/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
+
+  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeVisible();
+  expect(screen.queryByText(/Sign in again/)).not.toBeInTheDocument();
 });
 
 it("recovers a withdrawn application's retained recommendation without offering a save", async () => {
@@ -766,20 +823,6 @@ it.each([
       name: "Budget preview",
     }),
   ).toBeVisible();
-});
-
-it("keeps the saved recommendation visible beside the retained draft after a denied save", async () => {
-  const user = userEvent.setup();
-  render(
-    <EditableRecommendation onSave={vi.fn(async () => ({ status: "signed_out" as const }))} />,
-    { wrapper: GrantmakingMessagesProvider },
-  );
-  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
-  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
-
-  expect(await screen.findByText(/Sign in again/)).toBeVisible();
-  expect(screen.queryByRole("form")).not.toBeInTheDocument();
-  expect(screen.getByText(application.managerRecommendation!.reasoning)).toBeVisible();
 });
 
 it("shows the newer saved recommendation after a concurrent change refreshes the record", async () => {

@@ -20,17 +20,10 @@ export const useEditorFocusRestore = () => {
     }
   });
 
-  const markRestoreFocus = () => {
-    restoreFocus.current = true;
-  };
-
   return {
     editButton,
-    markRestoreFocus,
-    /** Wraps an editor's `onClose` so closing marks focus to return to the action. */
-    restoringFocus: (onClose?: () => void | Promise<void>) => async () => {
-      markRestoreFocus();
-      await onClose?.();
+    markRestoreFocus: () => {
+      restoreFocus.current = true;
     },
   };
 };
