@@ -13,12 +13,6 @@ export const decisionOutcomeKeys = {
   Decline: "outcome.decline",
 } as const satisfies Record<DecisionOutcome, string>;
 
-export const recommendationPositionKeys = {
-  Fund: "comparison.fund",
-  "Fund with a condition": "comparison.fundWithCondition",
-  Defer: "comparison.defer",
-} as const;
-
 type Translate = TFunction<"committeeDecisions">;
 
 const decisionErrorKeys = {

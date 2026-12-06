@@ -29,6 +29,9 @@ export const decisionsMessages = {
     decline_summary: "Declined",
   },
   editor: {
+    currentDecision: "Current decision",
+    decisionSection: "Decision",
+    budgetImpact: "Budget impact",
     retained: "Decision draft",
     recover: "Recover draft",
     recoverFor: "Recover decision draft for {{title}}",
@@ -64,10 +67,6 @@ export const decisionsMessages = {
   comparison: {
     title: "Manager recommendation",
     none: "No recommendation saved. A decision does not need one.",
-    fund: "Fund",
-    fundWithCondition: "Fund with a condition",
-    defer: "Defer",
-    amount: "{{amount}} proposed",
   },
   budget: {
     preview: "Budget preview",

@@ -12,7 +12,7 @@ import { DecisionSummary } from "./decision-summary";
 
 type ApplicationDecisionProps = Pick<
   ComponentProps<typeof DecisionEditor>,
-  "application" | "round" | "onClose" | "children"
+  "application" | "round" | "recommendation" | "onClose" | "children"
 > & {
   applicationKey: string;
   data: DecisionData;
@@ -22,6 +22,7 @@ export const ApplicationDecision = ({
   applicationKey,
   application,
   round,
+  recommendation,
   data,
   onClose,
   children,
@@ -40,6 +41,7 @@ export const ApplicationDecision = ({
       application={application}
       round={round}
       versions={data.versions}
+      recommendation={recommendation}
       ready={ready}
       draft={draft}
       conflict={conflict}

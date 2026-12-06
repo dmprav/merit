@@ -36,7 +36,14 @@ const Editable = ({
   Partial<
     Pick<
       ComponentProps<typeof DecisionEditor>,
-      "application" | "round" | "versions" | "draft" | "conflict" | "disabled" | "children"
+      | "application"
+      | "round"
+      | "versions"
+      | "recommendation"
+      | "draft"
+      | "conflict"
+      | "disabled"
+      | "children"
     >
   >) => {
   const [draft, setDraft] = useState<DecisionDraft | undefined>(initialDraft);
@@ -105,20 +112,102 @@ it("keeps the action unavailable for a withdrawn application or a disabled edito
   expect(screen.getByText("Funded")).toBeVisible();
 });
 
-it("starts the first decision from the manager recommendation and shows it for comparison", async () => {
+it("starts the first decision from the manager recommendation and shows the one the composer passes", async () => {
   const user = userEvent.setup();
-  render(<Editable onSave={vi.fn()} />, { wrapper: GrantmakingMessagesProvider });
+  render(<Editable recommendation={<p>Recommended by the manager.</p>} onSave={vi.fn()} />, {
+    wrapper: GrantmakingMessagesProvider,
+  });
   await user.click(screen.getByRole("button", { name: /Record decision for/ }));
 
   expect(screen.getByRole("button", { name: /Outcome/ })).toHaveTextContent("Fund with conditions");
   expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("20000.00");
   expect(screen.getByLabelText(/Conditions/)).toHaveValue("");
   const comparison = screen.getByRole("region", { name: "Manager recommendation" });
-  expect(within(comparison).getByText(/Fund with a condition/)).toBeVisible();
-  expect(within(comparison).getByText("Confirm the venue before funding.")).toBeVisible();
+  expect(within(comparison).getByText("Recommended by the manager.")).toBeVisible();
   expect(screen.getByLabelText(/Reason/)).toHaveValue("");
   expect(screen.getByLabelText(/Decided by/)).toHaveValue("");
   expect(screen.queryByLabelText(/changing this decision/)).not.toBeInTheDocument();
+});
+
+const sectionTitles = () =>
+  within(screen.getByRole("form"))
+    .getAllByRole("heading", { level: 3 })
+    .map((heading) => heading.textContent);
+
+it("sets the record, the decision, and its budget impact apart as sections", async () => {
+  const user = userEvent.setup();
+  render(<Editable recommendation={<p>Recommended.</p>} onSave={vi.fn()} />, {
+    wrapper: GrantmakingMessagesProvider,
+  });
+  await user.click(screen.getByRole("button", { name: /Record decision for/ }));
+
+  expect(sectionTitles()).toEqual(["Manager recommendation", "Decision", "Budget impact"]);
+  const decision = screen.getByRole("region", { name: "Decision" });
+  expect(within(decision).getByRole("button", { name: /Outcome/ })).toBeVisible();
+  const note = within(decision).getByText(/Merit records who saves this decision/);
+  expect(note.parentElement?.lastElementChild).toBe(note);
+  const budget = screen.getByRole("region", { name: "Budget impact" });
+  expect(within(budget).getByRole("status", { name: "Budget preview" })).toBeVisible();
+  const guide = within(budget).getByRole("link");
+  expect(guide.closest("p")?.parentElement?.lastElementChild).toBe(guide.closest("p"));
+});
+
+it("shows the saved decision above the form only when amending", async () => {
+  const user = userEvent.setup();
+  render(<Editable versions={oneVersion} recommendation={<p>Recommended.</p>} onSave={vi.fn()} />, {
+    wrapper: GrantmakingMessagesProvider,
+  });
+  await user.click(screen.getByRole("button", { name: /Change decision for/ }));
+
+  expect(sectionTitles()).toEqual([
+    "Manager recommendation",
+    "Current decision",
+    "Decision",
+    "Budget impact",
+  ]);
+  expect(
+    within(screen.getByRole("region", { name: "Current decision" })).getByText("Funded"),
+  ).toBeVisible();
+});
+
+it("shows the other person's newer decision once a conflict refreshes the record", async () => {
+  const user = userEvent.setup();
+  const draft = {
+    outcome: "Fund",
+    amount: "24000.00",
+    conditions: "",
+    reason: "My draft reason.",
+    decidedBy: "Funding committee",
+    decisionDate: "2026-01-18",
+    changeExplanation: "Draft explanation.",
+  } as const;
+
+  const editor = (
+    versions: typeof oneVersion,
+    conflict?: { kind: "record_changed"; revision: string },
+  ) => (
+    <DecisionEditor
+      application={decisionApplication}
+      round={decisionRound}
+      versions={versions}
+      draft={draft}
+      conflict={conflict}
+      onDraftChange={vi.fn()}
+      onSave={vi.fn()}
+    />
+  );
+
+  const view = render(editor(oneVersion), { wrapper: GrantmakingMessagesProvider });
+  await user.click(screen.getByRole("button", { name: /Resume editing decision for/ }));
+  const current = screen.getByRole("region", { name: "Current decision" });
+  expect(current).not.toHaveTextContent("Funded with conditions");
+
+  view.rerender(editor(twoVersions, { kind: "record_changed", revision: "2" }));
+
+  expect(screen.getByRole("region", { name: "Current decision" })).toHaveTextContent(
+    "Funded with conditions",
+  );
+  expect(screen.getByLabelText(/Reason/)).toHaveValue("My draft reason.");
 });
 
 it("starts blank without a recommendation, and says a decision needs none", async () => {
@@ -133,7 +222,11 @@ it("starts blank without a recommendation, and says a decision needs none", asyn
   await user.click(screen.getByRole("button", { name: /Record decision for/ }));
 
   expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
-  expect(screen.getByText("No recommendation saved. A decision does not need one.")).toBeVisible();
+  expect(
+    within(screen.getByRole("region", { name: "Manager recommendation" })).getByText(
+      "No recommendation saved. A decision does not need one.",
+    ),
+  ).toBeVisible();
 });
 
 it("maps a deferral recommendation to a deferral decision reserving nothing", async () => {

@@ -1,14 +1,10 @@
 import { type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useFormat } from "@merit/i18n/format";
-import { ActionProvenance } from "@merit/ui/action-provenance";
-import { Button } from "@merit/ui/button";
 import { Judgment } from "@merit/ui/judgment";
-import { Reading, Stack } from "@merit/ui/layout";
+import { Stack } from "@merit/ui/layout";
 import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
-import { CalendarDate } from "@merit/ui/timestamp";
 import { useEventToast } from "@merit/ui/toast";
 
 import type {
@@ -17,8 +13,8 @@ import type {
   RecommendationData,
 } from "../../contracts/recommendations";
 import { useRecommendation } from "../../controllers/recommendations/use-recommendation";
-import { recommendationPositionKeys } from "./messages";
 import { RecommendationEditor } from "./recommendation-editor";
+import { RecommendationJudgment } from "./recommendation-judgment";
 
 type ApplicationRecommendationProps = Pick<
   ComponentProps<typeof RecommendationEditor>,
@@ -75,74 +71,29 @@ export const ApplicationRecommendationSummary = ({
   action?: ReactNode;
 }) => {
   const { t } = useTranslation("fundingRecommendations");
-  const { money } = useFormat();
   const recommendation = application.managerRecommendation;
-  const basis = recommendation?.recorded?.applicationVersion;
   if (application.intakeStatus === "in_preparation" && !recommendation) {
     return action;
   }
 
   return (
     <Section title={t("applications.recommendation")}>
-      <Stack gap={1}>
-        <Judgment
-          author={recommendation?.author?.name ?? manager}
-          meta={
-            recommendation && (
-              <>
-                {recommendation.recorded && <CalendarDate value={recommendation.recorded.date} />}
-                {recommendation.author?.provenance && (
-                  <ActionProvenance value={recommendation.author.provenance} />
-                )}
-              </>
-            )
-          }
+      {recommendation ? (
+        <RecommendationJudgment
+          recommendation={recommendation}
+          manager={manager}
+          applicationVersion={application.version}
           action={action}
-          summary={
-            recommendation && (
-              <>
-                <strong>{t(recommendationPositionKeys[recommendation.position])}</strong>
-                {recommendation.position !== "Defer" && (
-                  <span>
-                    {t("applications.proposedAmount", { amount: money(recommendation.allocation) })}
-                  </span>
-                )}
-              </>
-            )
-          }
-          basis={
-            // The current version needs no note; an earlier or unknown basis qualifies the position.
-            recommendation &&
-            basis !== application.version && (
-              <>
-                <span>
-                  {basis == null
-                    ? t("workspace.basisUnknown")
-                    : t("workspace.earlierBasis", { version: basis })}
-                </span>
-                {basis != null && onInspectVersion && (
-                  <Button variant="quiet" onPress={() => onInspectVersion(basis)}>
-                    {t("workspace.compareChanges")}
-                  </Button>
-                )}
-              </>
-            )
-          }
-        >
-          {recommendation && (
-            <>
-              <Reading prose={false} as="p">
-                {recommendation.reasoning}
-              </Reading>
-            </>
-          )}
-        </Judgment>
-        {!recommendation && (
+          onInspectVersion={onInspectVersion}
+        />
+      ) : (
+        <Stack gap={1}>
+          <Judgment author={manager} action={action} />
           <Text as="p" variant="missing">
             {t("applications.notRecommended")}
           </Text>
-        )}
-      </Stack>
+        </Stack>
+      )}
     </Section>
   );
 };

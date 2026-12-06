@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ApplicationDecision } from "@merit/decisions-web/work";
 import { ApplicationView } from "@merit/grantmaking-web/applications";
 import type { ApplicationData } from "@merit/grantmaking-web/contracts/pages";
+import { RecommendationJudgment } from "@merit/recommendations-web/judgment";
 import { ApplicationRecommendation } from "@merit/recommendations-web/recommendations";
 
 import { AppPage } from "../../app/app-shell";
@@ -118,6 +119,7 @@ export const ApplicationWork = ({
   const { t } = useTranslation("committeeDecisions");
   const { aiReview, dialog } = useDemoReviewConsent(data.aiReview, demoConsentWorkspace);
   const ended = Boolean(data.round.endedAt);
+  const { managerRecommendation } = data.application;
   return (
     <>
       <ApplicationDecision
@@ -126,6 +128,15 @@ export const ApplicationWork = ({
         application={data.application}
         round={data.round}
         data={data.decision}
+        recommendation={
+          managerRecommendation && (
+            <RecommendationJudgment
+              recommendation={managerRecommendation}
+              manager={data.round.manager}
+              applicationVersion={data.application.version}
+            />
+          )
+        }
       >
         {(decision) => (
           <ApplicationRecommendation

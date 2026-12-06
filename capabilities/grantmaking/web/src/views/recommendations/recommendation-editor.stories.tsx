@@ -116,6 +116,19 @@ export const ResumeEditing: Story = {
   },
 };
 
+/** Revising shows the saved recommendation above the draft, in the same presentation as the overview. */
+export const RevisingSaved: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /Edit recommendation for/ }));
+
+    const saved = within(canvas.getByRole("region", { name: "Saved recommendation" }));
+    await expect(saved.getByText("Fund", { exact: true })).toBeVisible();
+    await expect(saved.getByText(/Request simple reporting/)).toBeVisible();
+    await expect(canvas.getByRole("region", { name: "Budget impact" })).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Compare changes" })).not.toBeInTheDocument();
+  },
+};
+
 export const Saving: Story = {
   args: {
     // Keep the pending state available for inspection until the story is remounted.

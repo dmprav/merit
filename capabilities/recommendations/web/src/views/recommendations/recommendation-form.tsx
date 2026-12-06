@@ -19,6 +19,7 @@ import {
 } from "@merit/recommendations/domain";
 import { DescriptionListFigure } from "@merit/ui/description-list";
 import { Stack } from "@merit/ui/layout";
+import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 import { useToastWhile } from "@merit/ui/toast";
 
@@ -32,6 +33,7 @@ import type { RecommendationConflict } from "../../controllers/recommendations/u
 import { recommendationFormSchema } from "./form-schema";
 import { recommendationPositionKeys, recommendationSaveError } from "./messages";
 import localStyles from "./recommendation-editor.module.css";
+import { RecommendationJudgment } from "./recommendation-judgment";
 
 const zeroAllocation = fromMinorUnits(0n);
 
@@ -89,6 +91,7 @@ export const RecommendationForm = ({
     },
   });
 
+  const saved = application.managerRecommendation;
   const reading = conflict?.kind === "refresh_required";
   const submission = reading
     ? { submit: conflict.retry, isSubmitting: conflict.refreshing, error: null }
@@ -111,23 +114,38 @@ export const RecommendationForm = ({
         />
       }
     >
-      <Stack gap={5}>
-        {application.intakeStatus === "in_preparation" && <p>{t("intake.fundingNotReady")}</p>}
-        <AllocationFields form={form} />
-        <form.Field name="reasoning">
-          {(field) => (
-            <FormTextField
-              field={field}
-              label={t("editor.reasoning")}
-              multiline
-              rows={6}
-              isRequired
-              maxLength={recommendationLimits.reasoningLength}
+      <Sections>
+        {saved && (
+          <Section title={t("editor.savedRecommendation")}>
+            <RecommendationJudgment
+              recommendation={saved}
+              manager={round.manager}
+              applicationVersion={application.version}
             />
-          )}
-        </form.Field>
-        <RecommendationBudget form={form} application={application} round={round} />
-      </Stack>
+          </Section>
+        )}
+        <Section title={t("editor.recommendationSection")}>
+          <Stack gap={5}>
+            {application.intakeStatus === "in_preparation" && <p>{t("intake.fundingNotReady")}</p>}
+            <AllocationFields form={form} />
+            <form.Field name="reasoning">
+              {(field) => (
+                <FormTextField
+                  field={field}
+                  label={t("editor.reasoning")}
+                  multiline
+                  rows={6}
+                  isRequired
+                  maxLength={recommendationLimits.reasoningLength}
+                />
+              )}
+            </form.Field>
+          </Stack>
+        </Section>
+        <Section title={t("editor.budgetImpact")}>
+          <RecommendationBudget form={form} application={application} round={round} />
+        </Section>
+      </Sections>
     </Form>
   );
 };
@@ -188,52 +206,50 @@ const RecommendationBudget = ({
     allocation: zeroAllocation,
   });
   return (
-    <div className={localStyles.budgetContext}>
-      <Stack gap={2}>
-        <DescriptionListFigure
-          label={t("editor.availableBefore")}
-          amount={
-            available.ok && available.totals.remaining !== null
-              ? money(available.totals.remaining)
-              : "—"
-          }
-        />
-        {round.totals.withdrawnApplications > 0 && (
-          <Text as="p" variant="caption">
-            {t("editor.withdrawnNotCounted", { count: round.totals.withdrawnApplications })}
-          </Text>
-        )}
-        <form.Subscribe selector={(state) => [state.values.position, state.values.amount] as const}>
-          {([position, amount]) => {
-            const allocation = position === "Defer" ? zeroAllocation : parseMoneyInput(amount);
-            const preview =
-              allocation === null
-                ? null
-                : previewRecommendation(round, application, {
-                    position,
-                    allocation,
-                  });
-            const over =
-              preview?.ok &&
-              preview.totals.remaining !== null &&
-              isNegative(preview.totals.remaining);
+    <Stack gap={2}>
+      <DescriptionListFigure
+        label={t("editor.availableBefore")}
+        amount={
+          available.ok && available.totals.remaining !== null
+            ? money(available.totals.remaining)
+            : "—"
+        }
+      />
+      {round.totals.withdrawnApplications > 0 && (
+        <Text as="p" variant="caption">
+          {t("editor.withdrawnNotCounted", { count: round.totals.withdrawnApplications })}
+        </Text>
+      )}
+      <form.Subscribe selector={(state) => [state.values.position, state.values.amount] as const}>
+        {([position, amount]) => {
+          const allocation = position === "Defer" ? zeroAllocation : parseMoneyInput(amount);
+          const preview =
+            allocation === null
+              ? null
+              : previewRecommendation(round, application, {
+                  position,
+                  allocation,
+                });
+          const over =
+            preview?.ok &&
+            preview.totals.remaining !== null &&
+            isNegative(preview.totals.remaining);
 
-            return (
-              <div role="status" aria-label={t("editor.budgetPreview")}>
-                <DescriptionListFigure
-                  label={t(over ? "editor.previewOver" : "editor.previewRemaining")}
-                  amount={
-                    preview?.ok && preview.totals.remaining !== null
-                      ? money(absolute(preview.totals.remaining))
-                      : "—"
-                  }
-                  tone={over ? "attention" : "emphasis"}
-                />
-              </div>
-            );
-          }}
-        </form.Subscribe>
-      </Stack>
-    </div>
+          return (
+            <div role="status" aria-label={t("editor.budgetPreview")}>
+              <DescriptionListFigure
+                label={t(over ? "editor.previewOver" : "editor.previewRemaining")}
+                amount={
+                  preview?.ok && preview.totals.remaining !== null
+                    ? money(absolute(preview.totals.remaining))
+                    : "—"
+                }
+                tone={over ? "attention" : "emphasis"}
+              />
+            </div>
+          );
+        }}
+      </form.Subscribe>
+    </Stack>
   );
 };

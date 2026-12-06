@@ -39,6 +39,8 @@ type DecisionEditorProps = {
   application: DecisionApplication;
   round: DecisionRound;
   versions: readonly DecisionVersion[];
+  /** The manager recommendation as the composer presents it; shown while a decision is edited. */
+  recommendation?: ReactNode;
   disabled?: boolean;
   ready?: boolean;
   onClose?: () => void | Promise<void>;
@@ -60,6 +62,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     application,
     round,
     versions,
+    recommendation,
     disabled = false,
     ready = true,
     draft,
@@ -116,6 +119,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     application,
     round,
     versions,
+    recommendation,
     onDraftChange,
     onSave: editor.save,
     close: editor.close,
@@ -135,7 +139,8 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
       <div className={localStyles.header}>
         <SectionHeader title={t("section.title")} aside={action} />
       </div>
-      {summary}
+      {/* The open form shows the saved decision in its own section. */}
+      {editor.isOpen && ready && editor.draft && !unavailable ? null : summary}
       {renderDecisionWriting({ ...writingProps, closeAction })}
     </>
   );

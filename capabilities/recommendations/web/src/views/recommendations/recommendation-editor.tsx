@@ -22,7 +22,7 @@ import type { RecommendationConflict } from "../../controllers/recommendations/u
 import { useRecommendationEditor } from "../../controllers/recommendations/use-recommendation-editor";
 import localStyles from "./recommendation-editor.module.css";
 import { type RecommendationFormProps, RecommendationForm } from "./recommendation-form";
-import { RecommendationSummary } from "./recommendation-summary";
+import { RecommendationJudgment } from "./recommendation-judgment";
 
 const actionLabels = {
   recover: { tooltip: "editor.recover", accessible: "editor.recoverFor", text: "editor.recover" },
@@ -109,6 +109,7 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
     <RecommendationSummaryContent
       recommendation={application.managerRecommendation}
       manager={round.manager}
+      applicationVersion={application.version}
     />
   );
   const closeAction = (
@@ -145,7 +146,8 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
   return (
     <RecommendationSection
       action={action}
-      summary={summary}
+      // The open form lists the saved recommendation in its own section.
+      summary={editor.isOpen && ready && editor.draft && !unavailable ? null : summary}
       editor={renderRecommendationWriting({ ...writingProps, closeAction })}
     />
   );
@@ -165,13 +167,19 @@ const renderRecommendationWriting = ({
 const RecommendationSummaryContent = ({
   recommendation,
   manager,
+  applicationVersion,
 }: {
   recommendation: RecommendationApplication["managerRecommendation"];
   manager: RecommendationRound["manager"];
+  applicationVersion: RecommendationApplication["version"];
 }) => {
   const { t } = useTranslation("fundingRecommendations");
   return recommendation ? (
-    <RecommendationSummary recommendation={recommendation} manager={manager} />
+    <RecommendationJudgment
+      recommendation={recommendation}
+      manager={manager}
+      applicationVersion={applicationVersion}
+    />
   ) : (
     <Text as="p" variant="missing">
       {t("applications.notRecommended")}

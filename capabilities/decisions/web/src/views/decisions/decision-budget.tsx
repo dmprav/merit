@@ -17,7 +17,6 @@ import { Link } from "@merit/ui/link";
 import { Text } from "@merit/ui/text";
 
 import type { DecisionDraft, DecisionRound } from "../../contracts/decisions";
-import localStyles from "./decision-editor.module.css";
 
 const zero = fromMinorUnits(0n);
 
@@ -57,65 +56,63 @@ export const DecisionBudget = ({
   const { money } = useFormat();
   const current = versions[0]?.decision ?? null;
   return (
-    <div className={localStyles.budgetContext}>
-      <Stack gap={2}>
-        <DescriptionListFigure
-          label={t("budget.committedBefore")}
-          amount={money(round.totals.committed)}
-        />
-        <DescriptionListFigure
-          label={t("budget.availableBefore")}
-          amount={round.totals.available === null ? "—" : money(round.totals.available)}
-        />
-        {round.totals.withdrawnApplications > 0 && (
-          <Text as="p" variant="caption">
-            {t("budget.withdrawnNotCounted", { count: round.totals.withdrawnApplications })}
-          </Text>
-        )}
-        <form.Subscribe selector={(state) => [state.values.outcome, state.values.amount] as const}>
-          {([outcome, amount]) => {
-            const { committed, available, excess, noBudget } = budgetPreview(
-              { budget: round.budget, committed: round.totals.committed },
-              current,
-              outcome,
-              amount,
-            );
-
-            return (
-              <div role="status" aria-label={t("budget.preview")}>
-                <Stack gap={2}>
-                  <DescriptionListFigure
-                    label={t("budget.committedAfter")}
-                    amount={committed === null ? "—" : money(committed)}
-                  />
-                  {excess ? (
-                    <DescriptionListFigure
-                      label={t("budget.over")}
-                      amount={money(excess)}
-                      tone="attention"
-                    />
-                  ) : (
-                    <DescriptionListFigure
-                      label={t("budget.availableAfter")}
-                      amount={available === null ? "—" : money(available)}
-                    />
-                  )}
-                  {noBudget && !isBudgetErrorShown && (
-                    <Text as="p" variant="attention">
-                      {t("budget.noBudget")}
-                    </Text>
-                  )}
-                </Stack>
-              </div>
-            );
-          }}
-        </form.Subscribe>
+    <Stack gap={2}>
+      <DescriptionListFigure
+        label={t("budget.committedBefore")}
+        amount={money(round.totals.committed)}
+      />
+      <DescriptionListFigure
+        label={t("budget.availableBefore")}
+        amount={round.totals.available === null ? "—" : money(round.totals.available)}
+      />
+      {round.totals.withdrawnApplications > 0 && (
         <Text as="p" variant="caption">
-          <Link href="/docs/decisions#budget" target="_blank" rel="noopener noreferrer">
-            {t("budget.guide")}
-          </Link>
+          {t("budget.withdrawnNotCounted", { count: round.totals.withdrawnApplications })}
         </Text>
-      </Stack>
-    </div>
+      )}
+      <form.Subscribe selector={(state) => [state.values.outcome, state.values.amount] as const}>
+        {([outcome, amount]) => {
+          const { committed, available, excess, noBudget } = budgetPreview(
+            { budget: round.budget, committed: round.totals.committed },
+            current,
+            outcome,
+            amount,
+          );
+
+          return (
+            <div role="status" aria-label={t("budget.preview")}>
+              <Stack gap={2}>
+                <DescriptionListFigure
+                  label={t("budget.committedAfter")}
+                  amount={committed === null ? "—" : money(committed)}
+                />
+                {excess ? (
+                  <DescriptionListFigure
+                    label={t("budget.over")}
+                    amount={money(excess)}
+                    tone="attention"
+                  />
+                ) : (
+                  <DescriptionListFigure
+                    label={t("budget.availableAfter")}
+                    amount={available === null ? "—" : money(available)}
+                  />
+                )}
+                {noBudget && !isBudgetErrorShown && (
+                  <Text as="p" variant="attention">
+                    {t("budget.noBudget")}
+                  </Text>
+                )}
+              </Stack>
+            </div>
+          );
+        }}
+      </form.Subscribe>
+      <Text as="p" variant="caption">
+        <Link href="/docs/decisions#budget" target="_blank" rel="noopener noreferrer">
+          {t("budget.guide")}
+        </Link>
+      </Text>
+    </Stack>
   );
 };

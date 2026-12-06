@@ -41,6 +41,8 @@ const EditablePreview = ({
       application={decisionApplication}
       round={withBudget ? decisionRound : roundWithoutBudget}
       versions={savedVersions[history]}
+      // The application page presents the real recommendation here; this stands in for it.
+      recommendation={<p>{decisionApplication.managerRecommendation?.reasoning}</p>}
       disabled={false}
       draft={draft}
       onDraftChange={setDraft}

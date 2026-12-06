@@ -15,6 +15,9 @@ export const recommendationsMessages = {
     backToDraft: "Back to recommendation",
     close: "Close recommendation",
     budgetPreview: "Budget preview",
+    savedRecommendation: "Saved recommendation",
+    recommendationSection: "Recommendation",
+    budgetImpact: "Budget impact",
     availableBefore: "Available before this recommendation",
     withdrawnNotCounted_one: "{{count}} withdrawn application not counted.",
     withdrawnNotCounted_other: "{{count}} withdrawn applications not counted.",
@@ -43,12 +46,8 @@ export const recommendationsMessages = {
   },
   position: {
     decline: "Decline",
-    decline_summary: "Recommends declining",
     fund: "Fund",
-    fund_summary: "Recommends funding",
     fundWithCondition: "Fund with a condition",
-    fundWithCondition_summary: "Recommends funding with a condition",
     defer: "Defer",
-    defer_summary: "Recommends deferral",
   },
 } as const;
