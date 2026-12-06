@@ -26,11 +26,18 @@ export const useEditorFocusRestore = () => {
     }
   });
 
-  return {
-    editButton,
-    headingRef,
-    markRestoreFocus: (returnToHeading = false) => {
-      restoreFocus.current = restoreFocus.current ?? (returnToHeading ? heading : editButton);
-    },
+  const markRestoreFocus = (returnToHeading = false) => {
+    restoreFocus.current = restoreFocus.current ?? (returnToHeading ? heading : editButton);
   };
+
+  const withDiscardFocus =
+    (close: (discard: boolean) => Promise<void>, actionUnavailable: boolean) =>
+    (discard = false) => {
+      if (discard && actionUnavailable) {
+        markRestoreFocus(true);
+      }
+      return close(discard);
+    };
+
+  return { editButton, headingRef, markRestoreFocus, withDiscardFocus };
 };

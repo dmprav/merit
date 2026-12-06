@@ -2,13 +2,12 @@ import { useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { canChangeDecision, type DecisionVersion } from "@merit/decisions/domain";
-import { RetainedDraftNotice } from "@merit/forms";
+import { DraftEditorLayout, RetainedDraftNotice, type DraftEditorSlots } from "@merit/forms";
 import { Button } from "@merit/ui/button";
 import { DialogContent } from "@merit/ui/dialog";
 import { useEditorFocusRestore } from "@merit/ui/editor-focus";
 import { EditorClose, EditorLoading } from "@merit/ui/editor-loading";
 import { Icon } from "@merit/ui/icon";
-import { SectionHeader } from "@merit/ui/section-header";
 import { Tooltip } from "@merit/ui/tooltip";
 
 import type {
@@ -42,14 +41,7 @@ type DecisionEditorProps = {
   disabled?: boolean;
   ready?: boolean;
   onClose?: () => void | Promise<void>;
-  children?: (slots: {
-    summary: ReactNode;
-    headingRef: Ref<HTMLHeadingElement>;
-    editor: ReactNode;
-    action: ReactNode;
-    recoveryAction: ReactNode;
-    closeAction: ReactNode;
-  }) => ReactNode;
+  children?: (slots: DraftEditorSlots) => ReactNode;
   draft?: DecisionDraft;
   conflict?: DecisionConflict | null;
   onDraftChange: (draft: DecisionDraft | undefined, pristine?: boolean) => void;
@@ -72,7 +64,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
   } = props;
   const { t } = useTranslation("committeeDecisions");
   const unavailable = readOnlyReason(application, round);
-  const { editButton, headingRef, markRestoreFocus } = useEditorFocusRestore();
+  const { editButton, headingRef, markRestoreFocus, withDiscardFocus } = useEditorFocusRestore();
   const editor = useDecisionEditor({
     application,
     current: versions[0],
@@ -108,70 +100,49 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
       iconOnly
     />
   );
-  const writingProps = {
-    isOpen: editor.isOpen,
-    unavailable,
-    ready,
-    draft: editor.draft,
-    conflict,
-    application,
-    round,
-    versions,
-    onDraftChange,
-    onSave: editor.save,
-    close: editor.close,
-    onDiscard: () => {
-      markRestoreFocus(disabled || Boolean(unavailable));
-      void editor.close(true);
-    },
-  };
+  const writing = editor.isOpen ? (
+    <DecisionWriting
+      application={application}
+      round={round}
+      versions={versions}
+      unavailable={unavailable}
+      ready={ready}
+      draft={editor.draft}
+      conflict={conflict}
+      closeAction={children ? null : closeAction}
+      onDraftChange={onDraftChange}
+      onSave={editor.save}
+      close={withDiscardFocus(editor.close, disabled || Boolean(unavailable))}
+    />
+  ) : null;
 
-  if (children) {
-    return children({
-      summary,
-      headingRef,
-      action,
-      closeAction,
-      recoveryAction: !!unavailable && editor.canResume ? action : null,
-      editor: renderDecisionWriting({ ...writingProps, closeAction: null }),
-    });
-  }
   return (
-    <>
-      <div className={localStyles.header}>
-        <SectionHeader headingRef={headingRef} title={t("section.title")} aside={action} />
-      </div>
-      {summary}
-      {renderDecisionWriting({ ...writingProps, closeAction })}
-    </>
+    <DraftEditorLayout
+      title={t("section.title")}
+      headerClassName={localStyles.header}
+      summary={summary}
+      headingRef={headingRef}
+      action={action}
+      closeAction={closeAction}
+      recoveryAction={!!unavailable && editor.canResume ? action : null}
+      editor={writing}
+    >
+      {children}
+    </DraftEditorLayout>
   );
 };
-
-const renderDecisionWriting = ({
-  isOpen,
-  ...props
-}: Omit<DecisionFormProps, "initialDraft"> & {
-  isOpen: boolean;
-  unavailable: ReadOnlyReason | null;
-  ready: boolean;
-  draft?: DecisionDraft;
-  closeAction: ReactNode;
-  onDiscard: () => void;
-}): ReactNode => (isOpen ? <DecisionWriting {...props} /> : null);
 
 const DecisionWriting = ({
   ready,
   unavailable,
   draft,
   closeAction,
-  onDiscard,
   ...props
 }: Omit<DecisionFormProps, "initialDraft"> & {
   ready: boolean;
   unavailable: ReadOnlyReason | null;
   draft?: DecisionDraft;
   closeAction: ReactNode;
-  onDiscard: () => void;
 }) => {
   const { t } = useTranslation("committeeDecisions");
   const [denied, setDenied] = useState<
@@ -205,7 +176,7 @@ const DecisionWriting = ({
           title={t("editor.retained")}
           message={t(reason)}
           textToCopy={text}
-          onDiscard={onDiscard}
+          onDiscard={() => void props.close(true)}
         />
         {closeAction}
       </DialogContent>
