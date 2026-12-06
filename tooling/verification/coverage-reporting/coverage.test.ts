@@ -14,6 +14,7 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
   const file = "app/src/server.workflow.ts";
   const point = { line: 1, column: 0 };
   const range = { start: point, end: { ...point, column: 6 } };
+  const bodyStatement = { start: { line: 2, column: 2 }, end: { line: 2, column: 8 } };
   const artifacts = join(root, "artifacts");
   const callback = {
     name: "(anonymous_0)",
@@ -22,18 +23,20 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     line: 1,
   };
   const branch = { type: "if", loc: range, locations: [range], line: 1 };
+  const bodyBranch = { type: "if", loc: bodyStatement, locations: [bodyStatement], line: 2 };
 
   const artifact = (
     name: string,
     report: string,
     hits: number,
     checkout: string,
-    functionHits?: number,
+    { functionHits, duplicateHits = 0 }: { functionHits?: number; duplicateHits?: number } = {},
   ) => {
     const directory = join(artifacts, name);
     const path = `${checkout}/${file}`;
     const packageReport = name === "coverage-packages";
     const builtReport = name === "coverage-built-app";
+    const mappedBody = builtReport && functionHits !== undefined;
     mkdirSync(directory, { recursive: true });
     writeFileSync(join(directory, "root.txt"), checkout);
     writeFileSync(
@@ -43,9 +46,10 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
           path,
           statementMap: {
             0: range,
-            1: builtReport
-              ? { start: point, end: { line: 4, column: 0 } }
-              : { start: { line: 2, column: 2 }, end: { line: 2, column: 8 } },
+            1:
+              builtReport && !mappedBody
+                ? { start: point, end: { line: 4, column: 0 } }
+                : bodyStatement,
             ...(packageReport
               ? { 2: { start: { line: 3, column: 1 }, end: { line: 3, column: 4 } } }
               : {}),
@@ -58,7 +62,7 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
               ? { 1: { ...callback, loc: { ...callback.loc, end: { line: 3, column: null } } } }
               : {}),
           },
-          branchMap: { 0: branch, ...(builtReport ? { 1: branch } : {}) },
+          branchMap: { 0: branch, ...(builtReport ? { 1: branch } : {}), 2: bodyBranch },
           s: {
             0: hits,
             1: builtReport ? hits : 0,
@@ -66,9 +70,13 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
           },
           f: {
             0: functionHits ?? (packageReport ? 2 : builtReport ? 3 : 0),
-            ...(builtReport ? { 1: 0 } : {}),
+            ...(builtReport ? { 1: duplicateHits } : {}),
           },
-          b: { 0: [builtReport ? 3 : 0], ...(builtReport ? { 1: [0] } : {}) },
+          b: {
+            0: [builtReport ? 3 : 0],
+            ...(builtReport ? { 1: [0] } : {}),
+            2: [mappedBody ? 7 : 0],
+          },
         },
       }),
     );
@@ -93,8 +101,24 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     expect(merged.f[0]).toBe(5);
     expect(merged.b[0]).toEqual([3]);
 
-    artifact("coverage-packages", "app.json", 2, "/package/merit", 0);
-    artifact("coverage-storybook", "coverage.json", 3, "/container/merit", 1);
+    artifact("coverage-built-app", "coverage.json", 11, "/built/merit", { functionHits: 0 });
+    const withUncalled = mergeCoverage(root, artifacts).fileCoverageFor(file);
+    expect(withUncalled.s).toEqual({ 0: 46, 1: 0, 2: 2 });
+    expect(withUncalled.f[0]).toBe(2);
+    expect(withUncalled.b[2]).toEqual([0]);
+
+    artifact("coverage-built-app", "coverage.json", 11, "/built/merit", {
+      functionHits: 0,
+      duplicateHits: 3,
+    });
+    const withCalled = mergeCoverage(root, artifacts).fileCoverageFor(file);
+    expect(withCalled.s).toEqual({ 0: 46, 1: 11, 2: 2 });
+    expect(withCalled.f[0]).toBe(5);
+    expect(withCalled.b[2]).toEqual([7]);
+    artifact("coverage-built-app", "coverage.json", 11, "/built/merit");
+
+    artifact("coverage-packages", "app.json", 2, "/package/merit", { functionHits: 0 });
+    artifact("coverage-storybook", "coverage.json", 3, "/container/merit", { functionHits: 1 });
     expect(mergeCoverage(root, artifacts).fileCoverageFor(file).s).toEqual({ 0: 46, 1: 0 });
     artifact("coverage-packages", "app.json", 2, "/package/merit");
 
