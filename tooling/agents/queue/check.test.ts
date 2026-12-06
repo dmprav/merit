@@ -39,7 +39,7 @@ const createSteps = (over: Partial<CheckSteps> = {}) => {
 };
 
 const busy: Partial<CheckSteps> = {
-  stale: () => [{ number: 130, headRefName: "claude/issue-30" }],
+  stale: () => [{ number: 130, headRefName: "claude/issue-30", takeoverCommentId: null }],
   ready: () => ({ status: "ready", issues: [{ number: 12, title: "Tidy docs" }] }),
 };
 

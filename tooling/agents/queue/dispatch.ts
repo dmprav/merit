@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { errorMessage } from "../../cli.ts";
 import { AGENT_LABELS, extractLinkedIssueNumbers } from "../../verification/agent-policy.ts";
-import type { GitHubRestClient } from "../github.ts";
+import type { GitHubRestClient, IssueComment } from "../github.ts";
 import { areaForPath } from "../scout/runs.ts";
 import {
   type ListedItem,
@@ -11,10 +11,11 @@ import {
   notPullRequests,
   onlyPullRequests,
   currentDispatch,
-  DISPATCH_TIMEOUT_MS,
   formatDispatchComment,
+  isDispatchHeld,
   unique,
 } from "./dispatch-state.ts";
+import { latestPullOwnerMs } from "./stale.ts";
 
 /** Labels that keep an `agent:ready` issue from being dispatched. */
 const NOT_DISPATCHABLE_LABELS = [
@@ -140,20 +141,35 @@ const whyNotTakeable = (
 
 /**
  * Reserves an issue or pull request with a dispatch marker carrying `token`, unless a dispatch
- * younger than `DISPATCH_TIMEOUT_HOURS` holds it, then reads it again: the reservation holds only
- * if that marker is the current dispatch (`currentDispatch`).
+ * younger than `DISPATCH_TIMEOUT_HOURS` holds it. A takeover replacing an answered dispatch names
+ * that marker so rivals race for the same round. The reread confirms which reservation won.
  */
 const reserve = (
   client: Pick<GitHubRestClient, "listIssueComments" | "postIssueComment">,
   number: number,
   nowMs: number,
   token: string,
+  takeover?: {
+    ownerMs: (comments: readonly IssueComment[]) => number;
+    expectedCommentId?: number | null;
+  },
 ): boolean => {
-  const holder = currentDispatch(client.listIssueComments(number));
-  if (holder && nowMs - holder.takenAtMs <= DISPATCH_TIMEOUT_MS) {
+  const comments = client.listIssueComments(number);
+  const holder = currentDispatch(comments);
+  // A delayed check may see the new holder after that session has already answered.
+  const expectedCommentId = takeover?.expectedCommentId;
+  if (expectedCommentId !== undefined && expectedCommentId !== (holder?.commentId ?? null)) {
     return false;
   }
-  client.postIssueComment(number, formatDispatchComment(nowMs, token));
+  let replaces: number | undefined;
+  if (holder && isDispatchHeld(holder.takenAtMs, Number.NEGATIVE_INFINITY, nowMs)) {
+    const ownerMs = takeover?.ownerMs(comments) ?? Number.NEGATIVE_INFINITY;
+    if (isDispatchHeld(holder.takenAtMs, ownerMs, nowMs)) {
+      return false;
+    }
+    replaces = holder.commentId;
+  }
+  client.postIssueComment(number, formatDispatchComment(nowMs, token, replaces));
   return currentDispatch(client.listIssueComments(number))?.token === token;
 };
 
@@ -228,16 +244,36 @@ export type TakePrReport =
 
 /**
  * Reserves a stale pull request for one takeover session, as `take` reserves an issue, so of two
- * checks listing the same pull request only one starts a session. The marker answers nothing: once
- * it is `DISPATCH_TIMEOUT_HOURS` old with no owner activity after it, `stale` lists the pull request
- * again, so a session that never started is retried.
+ * checks listing the same pull request only one starts a session. Owner activity releases the
+ * earlier takeover immediately. An unanswered reservation keeps its usual timeout.
  */
 export const takePr = (
-  client: Pick<GitHubRestClient, "listIssueComments" | "postIssueComment">,
+  client: Pick<
+    GitHubRestClient,
+    | "listIssueComments"
+    | "postIssueComment"
+    | "getPull"
+    | "getCommitDate"
+    | "listReviews"
+    | "listReviewComments"
+  >,
   number: number,
   nowMs: number,
-  token: string = randomUUID(),
+  {
+    token = randomUUID(),
+    expectedCommentId,
+  }: { token?: string; expectedCommentId?: number | null } = {},
 ): TakePrReport =>
-  reserve(client, number, nowMs, token)
+  reserve(client, number, nowMs, token, {
+    expectedCommentId,
+    ownerMs: (comments) => {
+      const pr = client.getPull(number);
+      return latestPullOwnerMs(Date.parse(client.getCommitDate(pr.headSha)), {
+        comments,
+        reviews: client.listReviews(number),
+        replies: client.listReviewComments(number),
+      });
+    },
+  })
     ? { status: "taken", number, dispatchedAt: new Date(nowMs).toISOString() }
     : { status: "skipped", number, reason: RESERVED_ELSEWHERE };
