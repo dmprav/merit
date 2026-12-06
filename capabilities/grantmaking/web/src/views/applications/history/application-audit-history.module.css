@@ -1,6 +1,7 @@
 .history {
   display: grid;
   gap: var(--space-4);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- Version history's sections move to Sections in the section migration, which takes this spacing over. */
   margin-top: var(--space-section);
   container-type: inline-size;
 }

@@ -15,6 +15,7 @@ import {
   FrameBar,
   FrameBody,
   FrameFooter,
+  FrameOutlineContext,
   FrameTitle,
   frameRoot,
 } from "../../components/dialog/frame";
@@ -113,20 +114,23 @@ export const ReferencePane = ({
     }
     return node;
   }, []);
+  const root = frameRoot("pane", styles.reference);
   return (
     <ReadingViewportContext value={viewport}>
-      <div {...frameRoot("pane", styles.reference)} id={`${id}-reference`}>
-        <FrameBar>{toolbar || <FrameTitle plain title={label} />}</FrameBar>
-        <FrameBody
-          ref={viewport}
-          data-reading-viewport
-          data-reference-body
-          tabIndex={0}
-          role="group"
-          aria-label={label}
-        >
-          {children}
-        </FrameBody>
+      <div {...root.rootProps} id={`${id}-reference`}>
+        <FrameOutlineContext value={root.outline}>
+          <FrameBar>{toolbar || <FrameTitle plain title={label} />}</FrameBar>
+          <FrameBody
+            ref={viewport}
+            reference
+            data-reading-viewport
+            tabIndex={0}
+            role="group"
+            aria-label={label}
+          >
+            {children}
+          </FrameBody>
+        </FrameOutlineContext>
       </div>
     </ReadingViewportContext>
   );
@@ -167,37 +171,46 @@ export const WorkPane = ({
 }) => {
   const { id, toReferenceLabel } = useWorkspace();
   const viewport = useRef<HTMLDivElement>(null);
+  const root = frameRoot("pane", styles.work);
   return (
     <ReadingViewportContext value={viewport}>
-      <Element {...frameRoot("pane", styles.work)} id={`${id}-work`} aria-label={label}>
-        {toReferenceLabel && (
-          <a className={styles.jump} href={`${"#"}${id}-reference`}>
-            {toReferenceLabel}
-            <Icon name="ascending" />
-          </a>
-        )}
-        <FrameBar actions={title ? titleActions : undefined}>
-          <FrameTitle plain title={title || label} titleRef={titleRef} focusable meta={titleMeta} />
-        </FrameBar>
-        {fill ? (
-          // The child, such as a `Form`, supplies the frame's body and footer through `DialogContent`.
-          <div ref={viewport} data-reading-viewport className={styles.fill}>
-            <DialogFrameContext value={{ framed: true, title: label }}>
+      <Element {...root.rootProps} id={`${id}-work`} aria-label={label}>
+        <FrameOutlineContext value={root.outline}>
+          {toReferenceLabel && (
+            <a className={styles.jump} href={`${"#"}${id}-reference`}>
+              {toReferenceLabel}
+              <Icon name="ascending" />
+            </a>
+          )}
+          <FrameBar actions={title ? titleActions : undefined}>
+            <FrameTitle
+              plain
+              title={title || label}
+              titleRef={titleRef}
+              focusable
+              meta={titleMeta}
+            />
+          </FrameBar>
+          {fill ? (
+            // The child, such as a `Form`, supplies the frame's body and footer through `DialogContent`.
+            <div ref={viewport} data-reading-viewport className={styles.fill}>
+              <DialogFrameContext value={{ framed: true, title: label }}>
+                {children}
+              </DialogFrameContext>
+            </div>
+          ) : (
+            <FrameBody
+              ref={viewport}
+              data-reading-viewport
+              tabIndex={0}
+              role="group"
+              aria-label={label}
+            >
               {children}
-            </DialogFrameContext>
-          </div>
-        ) : (
-          <FrameBody
-            ref={viewport}
-            data-reading-viewport
-            tabIndex={0}
-            role="group"
-            aria-label={label}
-          >
-            {children}
-          </FrameBody>
-        )}
-        <FrameFooter>{footer && <div className={styles.footerRow}>{footer}</div>}</FrameFooter>
+            </FrameBody>
+          )}
+          <FrameFooter>{footer && <div className={styles.footerRow}>{footer}</div>}</FrameFooter>
+        </FrameOutlineContext>
       </Element>
     </ReadingViewportContext>
   );
