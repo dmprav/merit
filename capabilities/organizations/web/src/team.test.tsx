@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
@@ -63,7 +64,7 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
-const show = (data = initial, draftScope?: string) =>
+const show = (data = initial, draftScope?: string, settings?: ReactNode) =>
   render(
     <QueryClientProvider client={createQueryClient()}>
       <OrganizationMessagesProvider>
@@ -72,44 +73,51 @@ const show = (data = initial, draftScope?: string) =>
           draftScope={draftScope}
           transport={transport}
           revalidateAccess={revalidateAccess}
+          settings={settings}
         />
         <Toasts />
       </OrganizationMessagesProvider>
     </QueryClientProvider>,
   );
 
-it("puts workspace settings under the page title as the page's first section", () => {
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <OrganizationMessagesProvider>
-        <TeamWork
-          initial={initial}
-          transport={transport}
-          revalidateAccess={revalidateAccess}
-          settings={
-            <Section title="Merit AI">
-              <p>Chat and AI reviews are enabled.</p>
-            </Section>
-          }
-        />
-      </OrganizationMessagesProvider>
-    </QueryClientProvider>,
+it("groups settings and the team directory as sibling sections under the page title", () => {
+  show(
+    initial,
+    undefined,
+    <Section title="Merit AI">
+      <p>Chat and AI reviews are enabled.</p>
+    </Section>,
   );
 
   const outline = screen
     .getAllByRole("heading")
     .map((heading) => `${heading.tagName} ${heading.textContent}`);
-  expect(outline.slice(0, 2)).toEqual(["H1 Members & access", "H2 Merit AI"]);
-  expect(screen.getByRole("region", { name: "Merit AI" })).toBeVisible();
+  expect(outline).toEqual(["H1 Members & access", "H2 Merit AI", "H2 Workspace directory"]);
+  const settings = screen.getByRole("region", { name: "Merit AI" });
+  const directory = screen.getByRole("region", { name: "Workspace directory" });
+  expect(settings.nextElementSibling).toBe(directory);
+  const tabs = within(directory).getByRole("tablist", { name: "Team sections" });
+  expect(within(tabs).getByRole("tab", { name: /^Members/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(within(tabs).getByRole("tab", { name: /^Invitations/ })).toBeVisible();
+  expect(within(directory).getByRole("table", { name: "Members" })).toBeVisible();
 });
 
-it("shows a read-only directory to program managers", () => {
-  show({
-    ...initial,
-    subject: { ...initial.subject, administration: "none" },
-    invitations: [],
-  });
+it("shows a read-only directory to program managers without workspace settings", () => {
+  show(
+    {
+      ...initial,
+      subject: { ...initial.subject, administration: "none" },
+      invitations: [],
+    },
+    undefined,
+    false,
+  );
 
+  expect(screen.getByRole("heading", { name: /^Members /, level: 2 })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Workspace directory" })).not.toBeInTheDocument();
   expect(screen.getByText("Morgan Lee")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();

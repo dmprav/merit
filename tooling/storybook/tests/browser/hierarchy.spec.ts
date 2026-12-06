@@ -298,6 +298,25 @@ test("consecutive sections are separated by the section spacing", async ({ page 
   }
 });
 
+test("workspace settings and the team directory share the page section spacing", async ({
+  page,
+}) => {
+  await open(page, "features-team-manage-team--owner");
+  const sections = page.locator("[data-sections]").filter({
+    has: page.getByRole("region", { name: "Workspace directory" }),
+  });
+
+  const assertGap = async () => {
+    const { separations } = await boundaries(sections);
+    expect(separations).toHaveLength(1);
+    expect(separations[0]!.above).toBeCloseTo(await tokenLength(page, "--space-section"), 0);
+  };
+
+  await assertGap();
+  await page.addStyleTag({ content: ":root { --space-section: 40px; }" });
+  await assertGap();
+});
+
 /** Centres of the title's first line and of the actions, and their gap below the description. */
 const measure = async (page: Page) => {
   const header = page
