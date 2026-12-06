@@ -197,9 +197,9 @@ None.
 
 Write "None." in a section with nothing to report. Defaults, timeouts, fallbacks,
 state transitions, permission rules, and tradeoffs you chose belong in the pull
-request description, which reviewers read and the squash commit keeps. A check you left to CI is not a
-gap: CI reports its result, and listing it hides the checks nobody ran. The
-`preflight` job warns about gap entries that leave a check to CI.
+request description, which reviewers read and the squash commit keeps. CI reports
+its own results. The `preflight` job fails when a gap entry lists a check left to
+CI, keeping these sections focused on checks nobody ran.
 Omit the expected host refusal from `Could not verify` when the pinned container
 run or the PR’s CI job covers the same `visual.spec.ts` check.
 Record facts about this change in the past tense. Future work becomes a
