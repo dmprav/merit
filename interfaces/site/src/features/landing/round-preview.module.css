@@ -134,11 +134,6 @@
   border-left: 2px solid var(--warning);
 }
 
-.missing {
-  color: var(--muted);
-  font-style: italic;
-}
-
 .tableLabel {
   display: none;
 }

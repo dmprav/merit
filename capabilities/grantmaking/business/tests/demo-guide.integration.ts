@@ -185,6 +185,7 @@ it("confirms every chapter's destination and the seeded meeting date", async ({ 
     expect(guide.chapters[id].destination, id).not.toBeNull();
   }
   expect(guide.meetingDate).toBe(getExampleRound(seededAt).meetingDate);
+  expect(guide.roundRef).toBe((await fundingExampleIds(organizationId)).roundId);
 });
 
 for (const id of demoGuideChapterIds) {

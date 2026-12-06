@@ -102,7 +102,7 @@ export const exampleHarbourChoir = {
               position: "Fund with a condition",
               amount: encodeMoney(fromMinorUnits(1800000n)),
               reasoning:
-                "Fund the rehearsals and transport, which reach the people the round most wants to. The concert is not core to the round, so fund the rest and ask the choir to raise the concert costs elsewhere.",
+                "Fund the conductor and accompanist (€18,000), who make the weekly rehearsals possible for the people the round most wants to reach. Condition: the choir confirms how it will cover the venue and members' transport. The concert is not core to the round.",
               observations: [],
             },
             criteria: criteria,

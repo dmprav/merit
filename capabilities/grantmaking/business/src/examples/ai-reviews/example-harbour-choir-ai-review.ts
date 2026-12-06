@@ -104,7 +104,7 @@ export const exampleHarbourChoirAiReview = preparedReview({
     "What is the conductor's fee for each rehearsal?",
   ],
   reasoning:
-    "The rehearsals reach the people the round most wants to, and the choir is ready to start. A smaller award that funds the rehearsals and members' transport is reasonable. The concert is not core to the round and its date is provisional, so make the award conditional on that being settled.",
+    "The rehearsals reach the people the round most wants to, and the choir is ready to start. A smaller award of €18,000 that covers the conductor and accompanist keeps the weekly rehearsals running. The concert is not core to the round and its date is provisional, so make the award conditional on that being settled.",
   position: "Fund with a condition",
   amount: { minorUnits: "1800000", currency: "EUR" },
 });
