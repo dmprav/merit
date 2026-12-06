@@ -71,6 +71,10 @@ const AssessmentActions = ({
   disabled: boolean;
 }) => {
   const { t } = useTranslation("reviews");
+  const items = assessmentItems(assessment, work.pending, t);
+  if (items.length === 0) {
+    return null;
+  }
   return (
     <ActionMenu
       label={t("reviewActions", { name: assessment.reviewer })}
@@ -84,7 +88,7 @@ const AssessmentActions = ({
           <Icon name="more" />
         </Button>
       }
-      items={assessmentItems(assessment, work.pending, t)}
+      items={items}
       onAction={(action) =>
         action === "edit"
           ? onStart("edit", assessment.contactId, assessment.id)
@@ -284,8 +288,12 @@ const assessmentItems = (
   pending: ReviewState["requests"],
   t: TFunction<"reviews">,
 ) => [
-  ...(!assessment.authorUserId ? [{ id: "edit", label: t("edit") }] : []),
-  { id: "followUp", label: t("followUp") },
+  ...(!assessment.authorUserId
+    ? [
+        { id: "edit", label: t("edit") },
+        { id: "followUp", label: t("followUp") },
+      ]
+    : []),
   ...(!pending.some((request) => request.contactId === assessment.contactId)
     ? [{ id: "request", label: t("requestFollowUp") }]
     : []),

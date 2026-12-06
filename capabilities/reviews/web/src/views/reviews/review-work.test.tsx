@@ -180,6 +180,59 @@ it("closes an untouched assessment without leaving a resumable draft", async () 
   expect(data.save).not.toHaveBeenCalled();
 });
 
+it.each([
+  { authoredBy: "manager", authorUserId: undefined, canRecord: true },
+  { authoredBy: "reviewer", authorUserId: "sam", canRecord: false },
+])(
+  "offers the appropriate follow-up actions on a $authoredBy assessment",
+  async ({ authorUserId, canRecord }) => {
+    const { user, data } = renderReview({
+      application: {
+        ...application,
+        reviews: { ...application.reviews, assessments: [{ ...assessment, authorUserId }] },
+      },
+    });
+    await user.click(
+      await screen.findByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
+    );
+    const menu = within(await screen.findByRole("menu"));
+    if (canRecord) {
+      expect(menu.getByRole("menuitem", { name: "Record follow-up assessment" })).toBeVisible();
+    } else {
+      expect(
+        menu.queryByRole("menuitem", { name: "Record follow-up assessment" }),
+      ).not.toBeInTheDocument();
+      expect(
+        menu.queryByRole("menuitem", { name: "Edit recorded assessment" }),
+      ).not.toBeInTheDocument();
+    }
+    await user.click(menu.getByRole("menuitem", { name: "Request follow-up" }));
+    expect(data.save).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "request", contactId: assessment.contactId }),
+      expect.anything(),
+    );
+  },
+);
+
+it("omits the assessment menu when a reviewer-authored assessment already has a pending request", () => {
+  renderReview({
+    application: {
+      ...application,
+      reviews: {
+        ...application.reviews,
+        assessments: [{ ...assessment, authorUserId: "sam" }],
+        requests: [{ ...request, contactId: assessment.contactId, reviewer: assessment.reviewer }],
+      },
+    },
+  });
+  expect(
+    screen.queryByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: `Request actions for ${assessment.reviewer}` }),
+  ).toBeVisible();
+});
+
 const openRequestedAssessment = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(
     await screen.findByRole("button", { name: `Request actions for ${request.reviewer}` }),
