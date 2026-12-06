@@ -235,6 +235,14 @@ any exception statuses in `fallow health --complexity --production --format json
 Follow the [coverage policy](testing.md#coverage-policy-changes) before weakening
 coverage or required tests.
 
+The [CRAP gate](../../tooling/verification/coverage-reporting/crap.ts) also checks
+for 0% measured statement coverage in PRs, regardless of cyclomatic complexity.
+When CI supplies `PR_BASE_SHA`, it compares `PR_BASE_SHA...HEAD` and checks
+functions in files added to production and functions that overlap changed hunks
+in edited production files, including renames. It uses the Istanbul `coverage_pct`
+that Fallow calculates from the merged report and prints the path, line, and
+function name for each failure.
+
 Run `vp run test:checks` when changing formatting, lint, or coverage policy. Run it
 without other source checks or test commands, since its probes modify workspace
 source temporarily. Its
