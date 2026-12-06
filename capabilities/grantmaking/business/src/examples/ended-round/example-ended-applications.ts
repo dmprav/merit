@@ -6,7 +6,7 @@ import { endedExampleApplications, exampleReviewers } from "../example-labels";
 const { sam, jules } = exampleReviewers;
 
 type ReceivedReview = {
-  by: typeof sam;
+  by: typeof sam | typeof jules;
   requestId: string;
   assessmentId: string;
   date: string;

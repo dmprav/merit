@@ -108,6 +108,18 @@ type PreparedDecisionTarget = {
 
 type PreparedDecisionCase = { title: string; roundId: string };
 
+/** Rejects a prepared write to a case whose round has ended or whose application is withdrawn. */
+export const assertPreparedCaseOpen = (
+  state: { roundEnded: boolean; withdrawn: boolean } | null | undefined,
+) => {
+  if (state?.roundEnded) {
+    throw new Error("The prepared round has already ended.");
+  }
+  if (state?.withdrawn) {
+    throw new Error("The prepared application was withdrawn.");
+  }
+};
+
 /** Inserts a prepared version and the audit event a saved version writes, dated when recorded. */
 const insertPreparedDecisionVersion = async (
   tx: Transaction,
@@ -147,6 +159,7 @@ export const insertDemoDecision = async (
   if (!row) {
     throw new Error("Prepared decision case not found.");
   }
+  assertPreparedCaseOpen(row);
   // A seeded decision obeys the rules a saved one does, such as no date after the recording.
   const { outcome, amount, conditions, reason, decidedBy, decisionDate } = decision;
   const checked = checkDecisionChange({
@@ -185,6 +198,7 @@ export const amendPreparedDecision = async (
   if (!row?.current) {
     throw new Error("The prepared decision to amend was not found.");
   }
+  assertPreparedCaseOpen(row);
   const recordedAt = value.recordedAt.toISOString();
   const checked = checkDecisionChange({
     current: row.current,

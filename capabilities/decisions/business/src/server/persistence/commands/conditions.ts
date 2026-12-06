@@ -7,7 +7,7 @@ import { actorProvenance, type Actor } from "@merit/identity";
 import { decisionAuditActions } from "../../../domain/audit-actions";
 import { decisionConditionConfirmations } from "../schema";
 import { recordDecisionAuditEvent } from "./audit-events";
-import { readDecisionState } from "./decisions";
+import { assertPreparedCaseOpen, readDecisionState } from "./decisions";
 
 type ConfirmationTarget = { organizationId: string; caseId: string; roundId: string };
 
@@ -66,19 +66,15 @@ export const recordConditionConfirmation = async (
 /**
  * A dated confirmation that a prepared Fund with conditions decision's conditions were met,
  * through the rules a person's confirmation meets: the round is still open, the application is not
- * withdrawn, and the current decision funds with conditions and was recorded before the confirmation. The actor is credited by their user name.
+ * withdrawn, and the current decision funds with conditions and was recorded before the
+ * confirmation. The actor is credited by their user name.
  */
 export const confirmPreparedConditions = async (
   tx: Transaction,
   value: { organizationId: string; caseId: string; actorUserId: string; confirmedAt: Date },
 ) => {
   const state = await readDecisionState(tx, value.organizationId, value.caseId);
-  if (state?.roundEnded) {
-    throw new Error("The prepared round has already ended.");
-  }
-  if (state?.withdrawn) {
-    throw new Error("The prepared application was withdrawn.");
-  }
+  assertPreparedCaseOpen(state);
   if (state?.current?.outcome !== "Fund with conditions") {
     throw new Error("The prepared decision to confirm does not fund with conditions.");
   }

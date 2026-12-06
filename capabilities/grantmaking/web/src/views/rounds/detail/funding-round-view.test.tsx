@@ -213,18 +213,18 @@ describe("funding round overview", () => {
         <a href={`/applications/${app.id}`}>{app.title}</a>
       ),
     };
-    const view = render(<FundingRoundView {...props} endedClosure={{ failed: false, retry }} />, {
+    const view = render(<FundingRoundView {...props} endedClosure={{ state: "loading" }} />, {
       wrapper: GrantmakingMessagesProvider,
     });
     const closed = within(screen.getByRole("region", { name: "How the round closed" }));
 
     expect(closed.getByText("Loading round summary…")).toBeVisible();
-    view.rerender(<FundingRoundView {...props} endedClosure={{ failed: true, retry }} />);
+    view.rerender(<FundingRoundView {...props} endedClosure={{ state: "failed", retry }} />);
 
     expect(closed.getByText("The round summary could not be loaded.")).toBeVisible();
     await user.click(closed.getByRole("button", { name: "Reload summary" }));
     expect(retry).toHaveBeenCalledOnce();
-    view.rerender(<FundingRoundView {...props} endedClosure={{ failed: false, retry, summary }} />);
+    view.rerender(<FundingRoundView {...props} endedClosure={{ state: "ok", summary }} />);
 
     expect(closed.getByText("€26,000 of €40,000")).toBeVisible();
     expect(closed.getByText("Funded").closest("div")).toHaveTextContent("2");

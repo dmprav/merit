@@ -279,6 +279,33 @@ describe("committee decisions", () => {
     expect((await s.state(s.first)).versions.map((version) => version.revision)).toEqual([2, 1]);
   });
 
+  it("refuses a prepared amendment once the round has ended", async ({
+    db,
+    database,
+    scenario: s,
+  }) => {
+    expect(await s.record(s.first, {})).toMatchObject({ status: "ok" });
+    await database.client.query("UPDATE funding_rounds SET ended_at = now()");
+
+    await expect(
+      db.transaction((tx) =>
+        amendPreparedDecision(tx, {
+          organizationId: "alder",
+          caseId: s.first.publicId,
+          actorUserId: actor.userId,
+          recorderName: "Dana Reed",
+          recordedAt: new Date(),
+          amendment: {
+            ...decisionOf(),
+            amount: fromMinorUnits(4000n),
+            decisionDate: today(),
+            changeExplanation: "Budget reduced.",
+          },
+        }),
+      ),
+    ).rejects.toThrow("already ended");
+  });
+
   it("replays a prepared confirmation through the rules a saved confirmation meets", async ({
     db,
     database,

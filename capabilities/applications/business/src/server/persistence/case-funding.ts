@@ -46,7 +46,10 @@ export const applicationFundingRoundJoin = and(
   eq(fundingRounds.id, applicationCases.roundId),
 );
 
-/** The application and round columns a funding save reads: title, material version, round budget. */
+/**
+ * The application and round columns a funding save reads: title, material version, round budget,
+ * and whether the application is withdrawn or its round has ended.
+ */
 export const readCaseFundingContext = async (
   tx: Transaction,
   organizationId: string,

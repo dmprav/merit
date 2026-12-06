@@ -6,8 +6,9 @@ import type { EndedRoundClosure } from "@merit/grantmaking-web/contracts/pages";
 import { roundClosureOptions } from "./queries";
 
 /**
- * An ended round's closing summary, read once under the workspace's grant-work key. Refetches keep
- * the summary visible, so a rebuilt round view neither reloads nor reads again.
+ * An ended round's closing summary, kept under the workspace's grant-work key. Refreshes keep the
+ * last summary visible, so a rebuilt round view neither reloads nor flashes. A denied read shows
+ * no section.
  */
 export const useEndedRoundClosure = (
   workspaceSlug: string,
@@ -19,15 +20,13 @@ export const useEndedRoundClosure = (
     enabled: ended,
   });
 
-  return useMemo(
-    () =>
-      ended
-        ? {
-            summary: data?.status === "ok" ? data.summary : undefined,
-            failed: isError || (data !== undefined && data.status !== "ok"),
-            retry: () => void refetch(),
-          }
-        : undefined,
-    [ended, data, isError, refetch],
-  );
+  return useMemo(() => {
+    if (!ended) {
+      return undefined;
+    }
+    if (data) {
+      return data.status === "ok" ? { state: "ok", summary: data.summary } : undefined;
+    }
+    return isError ? { state: "failed", retry: () => void refetch() } : { state: "loading" };
+  }, [ended, data, isError, refetch]);
 };

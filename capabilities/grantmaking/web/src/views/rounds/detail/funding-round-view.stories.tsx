@@ -182,8 +182,7 @@ export const EndedRound: Story = {
       <a href={`/app/example/applications/${application.id}`}>{application.title}</a>
     ),
     endedClosure: {
-      failed: false,
-      retry: () => {},
+      state: "ok",
       summary: {
         token: "ended",
         endedAt,

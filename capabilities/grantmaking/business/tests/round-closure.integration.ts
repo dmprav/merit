@@ -8,6 +8,7 @@ import { withAuditFailure } from "@merit/audit/testing";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
 import { confirmDecisionConditions, recordCommitteeDecision } from "@merit/decisions/server";
+import { confirmPreparedConditions } from "@merit/decisions/server/demo";
 import { decisionOf } from "@merit/decisions/testing";
 import { actor } from "@merit/organizations/testing/workspace";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
@@ -393,5 +394,36 @@ it("refuses a prepared closure before the newest decision, and once the round ha
 
   await expect(closure.endPrepared(new Date(Date.now() + 7_200_000))).rejects.toThrow(
     "already ended",
+  );
+});
+
+it("refuses a prepared closure before the latest condition confirmation", async ({
+  db,
+  rounds,
+  closure,
+}) => {
+  const application = await rounds.createApplication("Conditional grant");
+  await rounds.recommendApplication(application, "3000");
+  expect(
+    await recordCommitteeDecision(db, actor, {
+      ...application,
+      expectedRevision: 0,
+      decision: decisionOf({
+        outcome: "Fund with conditions",
+        conditions: "Receive permit",
+      }),
+    }),
+  ).toMatchObject({ status: "ok" });
+  await db.transaction((tx) =>
+    confirmPreparedConditions(tx, {
+      organizationId: "alder",
+      caseId: application.publicId,
+      actorUserId: actor.userId,
+      confirmedAt: new Date(Date.now() + 7_200_000),
+    }),
+  );
+
+  await expect(closure.endPrepared(new Date(Date.now() + 3_600_000))).rejects.toThrow(
+    "cannot end before its latest decision or confirmation",
   );
 });

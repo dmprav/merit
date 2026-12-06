@@ -41,7 +41,7 @@ export const roundOptions = (workspaceSlug: string, publicId: string) =>
           ),
   });
 
-/** How an ended round closed. It is read once and kept under the workspace's grant-work key. */
+/** How an ended round closed, kept under the workspace's grant-work key; refreshes keep the last summary. */
 export const roundClosureOptions = (workspaceSlug: string, publicId: string) =>
   queryOptions({
     queryKey: [...fundingRoundsQueryKey(workspaceSlug), "round-closure", publicId],

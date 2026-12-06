@@ -1,11 +1,11 @@
 import { expect, it } from "vite-plus/test";
 
-import { closureBlocker } from "./closure";
+import { canEndRound } from "./closure";
 
-it("blocks closure only while an application is unresolved", () => {
-  expect(closureBlocker({ unresolved: [] })).toBeNull();
+it("allows closure only while no application is unresolved", () => {
+  expect(canEndRound({ unresolved: [] })).toBe(true);
   expect(
-    closureBlocker({
+    canEndRound({
       unresolved: [
         {
           publicId: "k7m2p9x4n6rt",
@@ -15,5 +15,5 @@ it("blocks closure only while an application is unresolved", () => {
         },
       ],
     }),
-  ).toBe("unresolved");
+  ).toBe(false);
 });

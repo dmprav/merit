@@ -94,24 +94,24 @@ export const RoundClosure = ({ data, title, renderApplicationLink }: Props) => {
  * and declined, what it committed against the budget, and the awards whose conditions were met.
  */
 export const RoundClosed = ({
-  closed: { summary, failed, retry },
+  closed,
   budget,
   renderApplicationLink,
 }: Pick<Props, "renderApplicationLink"> & { closed: EndedRoundClosure; budget: Money | null }) => {
   const { t } = useTranslation("fundingRounds");
   return (
     <Section title={t("closure.howItClosed")}>
-      {summary ? (
+      {closed.state === "ok" ? (
         <ClosureSummary
-          summary={summary}
+          summary={closed.summary}
           budget={budget}
           renderApplicationLink={renderApplicationLink}
         />
-      ) : failed ? (
+      ) : closed.state === "failed" ? (
         <Stack gap={2}>
           <Notice tone="warning">{t("closure.loadFailed")}</Notice>
           <div>
-            <Button variant="secondary" onPress={retry}>
+            <Button variant="secondary" onPress={closed.retry}>
               {t("closure.retry")}
             </Button>
           </div>

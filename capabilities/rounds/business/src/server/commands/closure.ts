@@ -4,7 +4,7 @@ import { lockWorkspaceRow, lockGrantActor } from "@merit/organizations/locks";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
 import { endRoundInput, type EndRoundRequest } from "../../api/commands/closure";
-import { closureBlocker } from "../../domain/closure";
+import { canEndRound } from "../../domain/closure";
 import type { RoundClosureWork } from "../grant-work";
 import { readRoundForClosure, recordRoundClosure } from "../persistence/commands/closure";
 import { lockFundingRound } from "../persistence/commands/locks";
@@ -42,7 +42,7 @@ export const endRound = async (
     if (summary.token !== request.expectedToken) {
       return { status: "conflict" } as const;
     }
-    if (closureBlocker(summary)) {
+    if (!canEndRound(summary)) {
       return { status: "unresolved" } as const;
     }
 

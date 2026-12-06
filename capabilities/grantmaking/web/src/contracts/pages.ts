@@ -43,11 +43,10 @@ export type RoundClosureData = {
 };
 
 /** An ended round's closing summary as read: `retry` reads it again after a failure. */
-export type EndedRoundClosure = {
-  summary?: RoundClosureSummary;
-  failed: boolean;
-  retry: () => void;
-};
+export type EndedRoundClosure =
+  | { state: "loading" }
+  | { state: "failed"; retry: () => void }
+  | { state: "ok"; summary: RoundClosureSummary };
 
 export type RoundData = {
   closure?: RoundClosureData;

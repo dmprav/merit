@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "@merit/db";
 import { actorProvenance, type Actor } from "@merit/identity";
 
-import { closureBlocker, type RoundClosureSummary } from "../../../domain/closure";
+import { canEndRound, type RoundClosureSummary } from "../../../domain/closure";
 import { roundAuditActions } from "../../../domain/preparation";
 import { fundingRounds } from "../schema";
 import { recordRoundAuditEvent } from "./audit-events";
@@ -116,7 +116,7 @@ export const endPreparedRound = async (
     throw new Error("The prepared round has already ended.");
   }
   const { summary, latestActivityAt } = await value.readFacts(round);
-  if (closureBlocker(summary) || summary.outstandingReviews > 0) {
+  if (!canEndRound(summary) || summary.outstandingReviews > 0) {
     throw new Error("The prepared round has unsettled applications or outstanding reviews.");
   }
   if (latestActivityAt && value.endedAt < latestActivityAt) {

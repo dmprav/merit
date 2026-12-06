@@ -93,7 +93,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           {
             id: "865d9499-383d-51ad-b77c-443d996cfc1f",
             contactId: exampleReviewers.sam.contactId,
-            reviewer: "Sam Morgan",
+            reviewer: exampleReviewers.sam.reviewer,
             applicationVersion: 1,
             criteriaVersion: 1,
             criteria: criteriaVersion1,
@@ -104,7 +104,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           {
             id: "d5c9141b-2628-50c7-9748-e066a8403b1d",
             contactId: exampleReviewers.jules.contactId,
-            reviewer: "Jules Patel",
+            reviewer: exampleReviewers.jules.reviewer,
             applicationVersion: 1,
             criteriaVersion: 2,
             criteria: criteria,
@@ -117,7 +117,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           {
             id: "c58ea4b5-f34c-5419-a79d-a4cb24d69c35",
             contactId: exampleReviewers.sam.contactId,
-            reviewer: "Sam Morgan",
+            reviewer: exampleReviewers.sam.reviewer,
             requestId: "865d9499-383d-51ad-b77c-443d996cfc1f",
             previousId: null,
             versions: [
@@ -141,7 +141,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           {
             id: "4cf223f0-93e0-5fb4-8fcf-85395283057b",
             contactId: exampleReviewers.jules.contactId,
-            reviewer: "Jules Patel",
+            reviewer: exampleReviewers.jules.reviewer,
             requestId: "d5c9141b-2628-50c7-9748-e066a8403b1d",
             previousId: null,
             versions: [
@@ -234,7 +234,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           {
             id: "0a93f345-b11a-5cb9-ae94-34fb191330bf",
             contactId: exampleReviewers.sam.contactId,
-            reviewer: "Sam Morgan",
+            reviewer: exampleReviewers.sam.reviewer,
             applicationVersion: 1,
             criteriaVersion: 2,
             criteria: criteria,
@@ -245,7 +245,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           {
             id: "531f58d2-e4d6-5a8c-ad7f-872ec2157226",
             contactId: exampleReviewers.jules.contactId,
-            reviewer: "Jules Patel",
+            reviewer: exampleReviewers.jules.reviewer,
             applicationVersion: 1,
             criteriaVersion: 2,
             criteria: criteria,
@@ -258,7 +258,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           {
             id: "0bfbed25-17c1-58ea-ba16-f50bc05c120a",
             contactId: exampleReviewers.sam.contactId,
-            reviewer: "Sam Morgan",
+            reviewer: exampleReviewers.sam.reviewer,
             requestId: "0a93f345-b11a-5cb9-ae94-34fb191330bf",
             previousId: null,
             versions: [
@@ -282,7 +282,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           {
             id: "63bd950f-49e5-505f-9b64-ff74e1979d43",
             contactId: exampleReviewers.jules.contactId,
-            reviewer: "Jules Patel",
+            reviewer: exampleReviewers.jules.reviewer,
             requestId: "531f58d2-e4d6-5a8c-ad7f-872ec2157226",
             previousId: null,
             versions: [
