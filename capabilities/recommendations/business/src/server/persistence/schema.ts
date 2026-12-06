@@ -10,7 +10,13 @@ import {
   positiveCheck,
   provenanceCheck,
   recordedAt,
+  sqlStringList,
 } from "@merit/db/schema";
+
+import {
+  fundingRecommendationPositions,
+  recommendationPositions,
+} from "../../domain/recommendation-outcome";
 
 export const recommendationVersions = pgTable(
   "recommendation_versions",
@@ -21,7 +27,7 @@ export const recommendationVersions = pgTable(
     revision: integer().notNull(),
     applicationVersion: integer("material_version"),
     recordedDate: date("recorded_date"),
-    position: text({ enum: ["Fund", "Fund with a condition", "Defer"] }).notNull(),
+    position: text({ enum: recommendationPositions }).notNull(),
     allocationMinorUnits: moneyMinorUnits("allocation_minor_units").notNull(),
     allocationCurrency: text("allocation_currency").$type<"EUR">().notNull().default("EUR"),
     reasoning: text().notNull(),
@@ -40,14 +46,10 @@ export const recommendationVersions = pgTable(
     index("recommendation_versions_material_idx").on(t.caseId, t.applicationVersion),
     index("recommendation_versions_actor_user_idx").on(t.actorUserId),
     positiveCheck("recommendation_version_positive", t.revision),
-    enumCheck("recommendation_position_check", t.position, [
-      "Fund",
-      "Fund with a condition",
-      "Defer",
-    ]),
+    enumCheck("recommendation_position_check", t.position, recommendationPositions),
     check(
       "recommendation_allocation_check",
-      sql`${t.allocationMinorUnits} >= 0 AND ${t.allocationCurrency} = 'EUR' AND ((${t.position} = 'Defer' AND ${t.allocationMinorUnits} = 0) OR (${t.position} IN ('Fund', 'Fund with a condition') AND ${t.allocationMinorUnits} > 0))`,
+      sql`${t.allocationMinorUnits} >= 0 AND ${t.allocationCurrency} = 'EUR' AND ((${t.position} = 'Defer' AND ${t.allocationMinorUnits} = 0) OR (${t.position} IN (${sqlStringList(fundingRecommendationPositions)}) AND ${t.allocationMinorUnits} > 0))`,
     ),
     nonBlankCheck("recommendation_reasoning_check", t.reasoning),
     check(

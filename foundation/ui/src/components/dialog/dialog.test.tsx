@@ -1,7 +1,7 @@
 import { render as renderBase, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactElement } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { MessagesProvider } from "@merit/i18n";
 
@@ -188,11 +188,6 @@ it("frames a centered dialog with one header, one scrolling body, and a footer w
 });
 
 it("frames a reference popover with the same header and a footer inside the body's frame", async () => {
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }));
   const user = userEvent.setup();
   render(
     <PopoverDialog
@@ -214,5 +209,4 @@ it("frames a reference popover with the same header and a footer inside the body
     within(dialog).getByRole("button", { name: "Copy link" }).closest("[data-frame-footer]"),
   ).not.toBeNull();
   expect(dialog.querySelectorAll("[data-frame-body]")).toHaveLength(1);
-  vi.unstubAllGlobals();
 });

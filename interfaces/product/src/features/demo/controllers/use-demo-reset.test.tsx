@@ -4,6 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { AnalyticsProvider } from "@merit/analytics";
 
+import { readyDemo } from "../../../../tests/demo-guide";
 import type { StartDemo } from "../contracts";
 import { useDemoReset } from "./use-demo-reset";
 
@@ -27,7 +28,7 @@ it("keeps reset recoverable on failure and hands off only a ready replacement wo
   expect(onReady).not.toHaveBeenCalled();
   expect(analytics.track).not.toHaveBeenCalled();
 
-  const ready = { status: "ready", workspaceSlug: "replacement", expiresAt: "2027-01-25" } as const;
+  const ready = readyDemo("replacement");
   start.mockResolvedValueOnce(ready);
   await act(() => result.current.confirm());
 

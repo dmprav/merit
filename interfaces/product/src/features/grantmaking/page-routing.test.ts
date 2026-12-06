@@ -4,18 +4,22 @@ import { encodeApplicationDetail, encodeRoundPage, roundView } from "@merit/gran
 import { makeApplication, makeRound } from "@merit/grantmaking/testing/fixtures";
 import { createQueryClient } from "@merit/query";
 
+import { readWorkspace } from "../workspace/data/server/workspace.functions";
 import { resourceRef } from "./contracts/resource-url";
 import { applicationsOptions } from "./data/queries";
 import {
   readFundingApplicationPage,
   readFundingRoundPage,
+  readFundingRounds,
   readWorkspaceApplications,
 } from "./data/server/funding-round.functions";
-import { loadApplicationPage, loadPublicPage } from "./page-routing";
+import { loadApplicationPage, loadPublicPage, loadWorkspaceGrantList } from "./page-routing";
 
+vi.mock("../workspace/data/server/workspace.functions", () => ({ readWorkspace: vi.fn() }));
 vi.mock("./data/server/funding-round.functions", () => ({
   readFundingApplicationPage: vi.fn(),
   readFundingRoundPage: vi.fn(),
+  readFundingRounds: vi.fn(),
   readWorkspaceApplications: vi.fn(),
 }));
 const publicId = "b8q3w5j7c2df";
@@ -44,6 +48,37 @@ const page = {
   workspaceSlug: "alder",
 };
 beforeEach(() => vi.mocked(readFundingApplicationPage).mockReset());
+
+it("redirects team-only members before loading grant lists or rounds", async () => {
+  vi.mocked(readWorkspace).mockResolvedValueOnce({
+    status: "ok",
+    workspace: {
+      id: "org_alder",
+      slug: "alder",
+      name: "Alder",
+      kind: "standard",
+      demoExpiresAt: null,
+      role: "member",
+      administration: "administrator",
+      canWorkOnGrants: false,
+      canViewTeam: true,
+      canAssessGrants: false,
+    },
+  });
+  const loadList = vi.fn(async () => {});
+
+  await expect(
+    loadWorkspaceGrantList(createQueryClient(), "alder", loadList),
+  ).rejects.toMatchObject({
+    options: {
+      to: "/app/$workspaceSlug/settings/members",
+      params: { workspaceSlug: "alder" },
+      replace: true,
+    },
+  });
+  expect(loadList).not.toHaveBeenCalled();
+  expect(readFundingRounds).not.toHaveBeenCalled();
+});
 
 it("keeps an authorized round available when its application list fails and retries the list", async () => {
   const client = createQueryClient();

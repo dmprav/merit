@@ -5,6 +5,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
+    "./testing": "./src/testing.ts",
     "./status-indicator": "./src/patterns/status-indicator/status-indicator.tsx",
     "./timestamp": "./src/patterns/timestamp/timestamp.tsx",
     "./conversation": "./src/patterns/conversation/conversation.tsx",

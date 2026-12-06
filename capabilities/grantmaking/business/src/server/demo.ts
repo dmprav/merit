@@ -6,7 +6,6 @@ import { seedExampleContacts } from "@merit/contacts/server/demo";
 import { sha256Hex } from "@merit/crypto";
 import type { Transaction } from "@merit/db";
 import { encodeDecision } from "@merit/decisions/domain";
-import { fromMinorUnits } from "@merit/money";
 import { insertAiReview } from "@merit/reviews/server/demo";
 import { encodeRound } from "@merit/rounds/domain";
 import { insertPreparedRound } from "@merit/rounds/server/demo";
@@ -14,14 +13,17 @@ import { insertPreparedRound } from "@merit/rounds/server/demo";
 import { decodeApplication, encodeRoundOverview } from "../domain/encoding";
 import { applicationRecordSchema } from "../domain/model";
 import { exampleDayOffset, shiftCalendarDate, shiftInstant } from "../examples/dated-example";
+import { demoGuideCandidatesFor } from "../examples/demo-guide";
 import { exampleAiReviewProvider, exampleAiReviews } from "../examples/example-ai-reviews";
 import { exampleDecisions, exampleRound } from "../examples/example-data";
+import { exampleApplications } from "../examples/example-labels";
+import { exampleWorkshopOriginalRequest } from "../examples/example-workshop-saturdays";
 import { getExampleRound } from "../examples/get-example-round";
 import { insertExampleApplication, deleteDemoFunding } from "./persistence/commands/demo";
 
 export const exampleSeedVersion = 3;
 export const fundingExampleAuthor = { id: "merit-example-author", name: exampleRound.manager };
-const workshopApplication = "A3";
+const workshopApplication = exampleApplications.workshopSaturdays;
 
 /** Fixture labels stay in the scenario; each workspace gets its own stable record identities. */
 export const fundingExampleIds = async (organizationId: string) => {
@@ -44,9 +46,15 @@ export const fundingExampleIds = async (organizationId: string) => {
   return {
     roundId: await id(example.id),
     applications,
-    workshopApplicationId: applications[workshopApplication],
   };
 };
+
+/**
+ * The records each demo guide chapter opens in this workspace, with the example amounts its
+ * sentence names. Pure: `readDemoGuide` confirms which records still exist.
+ */
+export const demoGuideCandidates = async (organizationId: string) =>
+  demoGuideCandidatesFor(await fundingExampleIds(organizationId));
 
 /** One prepared review per example application, written as the example's manager. The demo never calls a provider. */
 const seedPreparedAiReview = async (
@@ -263,7 +271,7 @@ const originalWorkshopMaterial = (
     ...source,
     id: content.id,
     version: 1,
-    requested: fromMinorUnits(1800000n),
+    requested: exampleWorkshopOriginalRequest,
     contactId: content.contactId,
     reviews: {
       ...content.reviews,

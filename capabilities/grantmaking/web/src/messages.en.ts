@@ -24,10 +24,29 @@ export const en = {
   ...roundsMessages,
   ...activityMessages,
   ...searchMessages,
-  journey: {
-    title: "Review a revised request",
-    application: "Review Workshop Saturdays",
-    budget: "Check the round budget",
+  demoGuide: {
+    title: "Before the committee meets",
+    opening:
+      "Dana Reed prepared this round and is now on leave, so you’re taking it to the committee on {{meetingDate}}.",
+    openingUndated:
+      "Dana Reed prepared this round and is now on leave, so you’re taking it to the committee.",
+    chapters: {
+      whatChanged: {
+        link: "What changed",
+        sentence:
+          "The request rose from {{before}} to {{after}} when the free venue fell through. Sam’s review still assesses version 1.",
+      },
+      citedAiReading: {
+        link: "A cited AI reading",
+        sentence:
+          "The prepared AI review quotes the application for each claim. Compare it with Sam and Jules, who disagree.",
+      },
+      commitWithinBudget: {
+        link: "Commit within budget",
+        sentence:
+          "Neighbour Table already commits {{committed}}. Try a recommendation and watch the budget preview.",
+      },
+    },
   },
   demo: {
     guide: "Demo guide",

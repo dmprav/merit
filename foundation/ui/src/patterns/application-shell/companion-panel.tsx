@@ -14,6 +14,7 @@ import { ModalFrame } from "../../components/dialog/modal-frame";
 import { pushQuery, useMediaQuery } from "../../foundations/viewport";
 import styles from "./companion-panel.module.css";
 import { companionWidthLimits, clampWidth, ResizeSeparator } from "./companion-resize";
+import { restoreLostFocus } from "./navigation-state";
 
 export type ApplicationCompanion = {
   /** Names the panel and is its visible title. */
@@ -41,14 +42,6 @@ export type ApplicationCompanion = {
   footer?: ReactNode;
 };
 
-const restoreFocus = (opener: Element | null) => {
-  const target =
-    opener instanceof HTMLElement && opener !== document.body && opener.isConnected
-      ? opener
-      : document.getElementById("main");
-  target?.focus({ preventScroll: true });
-};
-
 /** Remembers what had focus as the panel opened and puts focus back when it closes. */
 const useFocusReturn = (isOpen: boolean) => {
   const [opener, setOpener] = useState<Element | null>(null);
@@ -74,13 +67,6 @@ const useFocusReturn = (isOpen: boolean) => {
   }, [isOpen, opener]);
 
   return opener;
-};
-
-const restoreLostFocus = (opener: Element | null) => {
-  const active = document.activeElement;
-  if (!active || active === document.body || !active.isConnected) {
-    restoreFocus(opener);
-  }
 };
 
 /**

@@ -4,13 +4,21 @@ import { sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
 import { createFundingApplication, selectApplicationContact } from "@merit/applications/server";
+import { ensureInactiveUser } from "@merit/auth/server";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
+import { demoGuideChapterIds, type DemoGuideCandidates } from "@merit/grantmaking/api";
 import {
   createGrantmakingService,
   getFundingRoundOverview,
+  readDemoGuide,
   readRoundClosure,
 } from "@merit/grantmaking/server";
+import {
+  demoGuideCandidates,
+  fundingExampleAuthor,
+  seedFundingExample,
+} from "@merit/grantmaking/server/demo";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { createFundingRound } from "@merit/rounds/server";
 
@@ -37,6 +45,37 @@ const application = ({ applicationId }: Records) => ({ workspaceSlug, applicatio
 const notFound = { status: "not_found" };
 
 const forbidden = { status: "forbidden" };
+
+const euros = (minorUnits: string) => ({ minorUnits, currency: "EUR" as const });
+
+// The guide's candidates name the readable records; its facts never depend on them.
+const guideCandidates = ({ roundId, applicationId }: Records): DemoGuideCandidates => ({
+  roundId,
+  chapters: {
+    whatChanged: {
+      candidate: { kind: "application", applicationRef: applicationId, tab: "reviews" },
+      facts: { before: euros("1800000"), after: euros("2200000") },
+    },
+    citedAiReading: {
+      candidate: { kind: "application", applicationRef: applicationId, tab: "reviews" },
+      facts: {},
+    },
+    commitWithinBudget: {
+      candidate: { kind: "round", roundRef: roundId, section: "applications" },
+      facts: { committed: euros("2400000") },
+    },
+  },
+});
+
+const unresolvedGuide = (candidates: DemoGuideCandidates) => ({
+  meetingDate: null,
+  chapters: Object.fromEntries(
+    demoGuideChapterIds.map((id) => [
+      id,
+      { destination: null, facts: candidates.chapters[id].facts },
+    ]),
+  ),
+});
 
 // Each read with the result it returns to a workspace member without grant access.
 const queries: [string, Query, unknown][] = [
@@ -118,6 +157,12 @@ const queries: [string, Query, unknown][] = [
     (_service, { roundId }, db) =>
       readRoundClosure(db, actor, { workspaceSlug, publicId: roundId }),
     notFound,
+  ],
+  [
+    "demo guide",
+    (_service, records, db) =>
+      readDemoGuide(db, actor, { workspaceSlug, candidates: guideCandidates(records) }),
+    unresolvedGuide(guideCandidates(placeholders)),
   ],
   [
     "application history",
@@ -241,3 +286,29 @@ for (const [name, query, denied] of queries) {
     expect(await query(service, records, db)).toEqual(denied);
   });
 }
+
+const seedDemoGuide = async (db: Database) => {
+  await db.transaction(async (tx) =>
+    seedFundingExample(
+      tx,
+      "alder",
+      actor.userId,
+      await ensureInactiveUser(tx, fundingExampleAuthor),
+    ),
+  );
+  return demoGuideCandidates("alder");
+};
+
+it("never confirms demo guide records through another workspace", async ({ db }) => {
+  const candidates = await seedDemoGuide(db);
+  expect(await readDemoGuide(db, actor, { workspaceSlug, candidates })).not.toEqual(
+    unresolvedGuide(candidates),
+  );
+
+  expect(
+    await readDemoGuide(db, { userId: "birch-manager" }, { workspaceSlug, candidates }),
+  ).toEqual(unresolvedGuide(candidates));
+  expect(
+    await readDemoGuide(db, { userId: "birch-manager" }, { workspaceSlug: "birch", candidates }),
+  ).toEqual(unresolvedGuide(candidates));
+});

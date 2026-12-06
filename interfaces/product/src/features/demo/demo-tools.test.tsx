@@ -1,18 +1,10 @@
-import { QueryClientProvider } from "@tanstack/react-query";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { createQueryClient } from "@merit/query";
+import { demoGuideChapterIds } from "@merit/grantmaking/api";
 
-import { WebMessagesProvider } from "../../app/messages";
+import { demoGuide, readyDemo } from "../../../tests/demo-guide";
+import { renderWithRouter } from "../../../tests/render-with-router";
 import { WorkspaceNavigationContext } from "../workspace/workspace-navigation";
 import { readDemo, startDemo } from "./data/server/demo.functions";
 import { DemoGuidance, DemoTools } from "./demo-tools";
@@ -32,12 +24,27 @@ const workspace = {
   canViewTeam: true,
 };
 
-const ready = {
-  status: "ready" as const,
-  workspaceSlug: workspace.slug,
-  expiresAt: workspace.demoExpiresAt,
-  applicationRef: "workshop-example",
-  roundRef: "local-connections-example",
+const ready = readyDemo(workspace.slug);
+
+const chapters = {
+  whatChanged: {
+    link: "What changed",
+    href: "/app/demo-example/applications/workshop-example?tab=reviews",
+    sentence:
+      "The request rose from €18,000 to €22,000 when the free venue fell through. Sam’s review still assesses version 1.",
+  },
+  citedAiReading: {
+    link: "A cited AI reading",
+    href: "/app/demo-example/applications/ride-example?tab=reviews",
+    sentence:
+      "The prepared AI review quotes the application for each claim. Compare it with Sam and Jules, who disagree.",
+  },
+  commitWithinBudget: {
+    link: "Commit within budget",
+    href: "/app/demo-example/rounds/local-connections-example?section=applications",
+    sentence:
+      "Neighbour Table already commits €24,000. Try a recommendation and watch the budget preview.",
+  },
 };
 
 beforeEach(() => {
@@ -45,50 +52,98 @@ beforeEach(() => {
   vi.mocked(startDemo).mockReset().mockResolvedValue(ready);
 });
 
-it("recovers the suggested task list after a failed readDemo call", async () => {
-  vi.mocked(readDemo).mockResolvedValueOnce({ status: "unavailable" }).mockResolvedValueOnce(ready);
-
-  const client = createQueryClient();
-  const root = createRootRoute({
-    component: () => (
-      <WorkspaceNavigationContext value={{ workspaces: [workspace], canAdminister: false }}>
-        <DemoGuidance>
-          <DemoTools workspace={workspace} />
-        </DemoGuidance>
-      </WorkspaceNavigationContext>
-    ),
-  });
-  const rounds = createRoute({
-    getParentRoute: () => root,
-    path: "/app/$workspaceSlug/rounds",
-    component: () => null,
-  });
-  const router = createRouter({
-    routeTree: root.addChildren([rounds]),
-    history: createMemoryHistory({ initialEntries: ["/app/demo-example/rounds"] }),
-    defaultPendingMinMs: 0,
-  });
-  await router.load();
-
-  render(
-    <QueryClientProvider client={client}>
-      <WebMessagesProvider>
-        <RouterProvider router={router} />
-      </WebMessagesProvider>
-    </QueryClientProvider>,
+const openGuide = async () => {
+  const { user } = await renderWithRouter(
+    <WorkspaceNavigationContext value={{ workspaces: [workspace], canAdminister: false }}>
+      <DemoGuidance>
+        <DemoTools workspace={workspace} />
+      </DemoGuidance>
+    </WorkspaceNavigationContext>,
+    "/app/demo-example/rounds",
   );
-
-  const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Demo guide" }));
-  const dialog = await screen.findByRole("dialog", { name: "Demo guide" });
+  return { user, dialog: await screen.findByRole("dialog", { name: "Demo guide" }) };
+};
+
+it("opens each chapter in display order with its sentence and the meeting date", async () => {
+  const { dialog } = await openGuide();
+  const list = await within(dialog).findByRole("list");
+
+  expect(within(dialog).getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
+  expect(
+    within(dialog).getByText(
+      "Dana Reed prepared this round and is now on leave, so you’re taking it to the committee on 26 January 2027.",
+    ),
+  ).toBeVisible();
+  expect(within(list).getAllByRole("listitem")).toHaveLength(demoGuideChapterIds.length);
+  expect(
+    within(list)
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(demoGuideChapterIds.map((id) => chapters[id].link));
+  for (const id of demoGuideChapterIds) {
+    expect(within(list).getByRole("link", { name: chapters[id].link })).toHaveAttribute(
+      "href",
+      chapters[id].href,
+    );
+    expect(within(list).getByText(chapters[id].sentence)).toBeVisible();
+  }
+  expect(within(dialog).queryByText(/Some example records are no longer available/)).toBeNull();
+});
+
+it("keeps a missing chapter's sentence without its link and offers the rounds once", async () => {
+  vi.mocked(readDemo).mockResolvedValue(
+    readyDemo(workspace.slug, demoGuide({ missing: ["citedAiReading"] })),
+  );
+  const { dialog } = await openGuide();
+  const list = await within(dialog).findByRole("list");
+
+  expect(within(list).getByText(chapters.citedAiReading.sentence)).toBeVisible();
+  expect(within(list).getByText(chapters.citedAiReading.link)).toBeVisible();
+  expect(within(list).queryByRole("link", { name: chapters.citedAiReading.link })).toBeNull();
+  expect(within(list).getByRole("link", { name: chapters.whatChanged.link })).toBeVisible();
+  expect(within(list).getByRole("link", { name: chapters.commitWithinBudget.link })).toBeVisible();
+  expect(within(dialog).getAllByText(/Some example records are no longer available/)).toHaveLength(
+    1,
+  );
+  expect(within(dialog).getByRole("link", { name: "Explore funding rounds" })).toHaveAttribute(
+    "href",
+    "/app/demo-example/rounds",
+  );
+});
+
+it("leaves every chapter unlinked when no example record resolves", async () => {
+  vi.mocked(readDemo).mockResolvedValue(
+    readyDemo(workspace.slug, demoGuide({ missing: demoGuideChapterIds, meetingDate: null })),
+  );
+  const { dialog } = await openGuide();
+  const list = await within(dialog).findByRole("list");
+
+  expect(within(list).queryAllByRole("link")).toEqual([]);
+  for (const id of demoGuideChapterIds) {
+    expect(within(list).getByText(chapters[id].link)).toBeVisible();
+    expect(within(list).getByText(chapters[id].sentence)).toBeVisible();
+  }
+  expect(
+    within(dialog).getByText(
+      "Dana Reed prepared this round and is now on leave, so you’re taking it to the committee.",
+    ),
+  ).toBeVisible();
+  expect(within(dialog).getByRole("link", { name: "Explore funding rounds" })).toBeVisible();
+});
+
+it("recovers the chapters after a failed readDemo call", async () => {
+  vi.mocked(readDemo).mockResolvedValueOnce({ status: "unavailable" }).mockResolvedValueOnce(ready);
+  const { user, dialog } = await openGuide();
 
   expect(await within(dialog).findByRole("status")).toHaveTextContent(
     "We couldn’t load the suggested tasks",
   );
+  expect(within(dialog).queryByRole("list")).toBeNull();
 
   await user.click(within(dialog).getByRole("button", { name: "Try again" }));
 
   expect(
-    await within(dialog).findByRole("link", { name: "Review Workshop Saturdays" }),
+    await within(dialog).findByRole("link", { name: chapters.whatChanged.link }),
   ).toBeVisible();
 });

@@ -208,6 +208,18 @@ export const getFundingApplicationContent = async (
   });
 };
 
+const historyPage = <Row extends { revision: number; recordedAt: Date }>(
+  rows: readonly Row[],
+  limit: number,
+) => {
+  const page = pageOf(rows, limit, (row) => row.revision);
+  const entries = page.entries.map((row) => ({
+    ...row,
+    recordedAt: row.recordedAt.toISOString(),
+  }));
+  return { status: "ok", entries, nextRevision: page.next } as const;
+};
+
 export const listFundingRoundHistory = async (
   db: Database,
   actor: Actor,
@@ -219,12 +231,7 @@ export const listFundingRoundHistory = async (
       return { status: "not_found" } as const;
     }
     const rows = await readRoundPreparationHistory(tx, access.organizationId, request);
-    const page = pageOf(rows, request.limit, (row) => row.revision);
-    const entries = page.entries.map((row) => ({
-      ...row,
-      recordedAt: row.recordedAt.toISOString(),
-    }));
-    return { status: "ok", entries, nextRevision: page.next } as const;
+    return historyPage(rows, request.limit);
   });
 };
 
@@ -239,12 +246,7 @@ export const listFundingApplicationHistory = async (
       return { status: "not_found" } as const;
     }
     const rows = await reads.readApplicationHistorySummaries(tx, actor.userId, request);
-    const page = pageOf(rows, request.limit, (row) => row.revision);
-    const entries = page.entries.map((row) => ({
-      ...row,
-      recordedAt: row.recordedAt.toISOString(),
-    }));
-    return { status: "ok", entries, nextRevision: page.next } as const;
+    return historyPage(rows, request.limit);
   });
 };
 

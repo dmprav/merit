@@ -212,7 +212,7 @@ count toward prop usage in that pass.
 
 Run `vp run check:duplication` to check production code across the repository,
 including copies in the same file or directory. It reports clone groups of
-12 lines or more and fails when a group remains after exclusions. Generated
+10 lines or more and fails when a group remains after exclusions. Generated
 TypeScript is excluded. Reuse an existing implementation when the copies share
 meaning and failure behavior. If both copies belong to separate contracts,
 record the reason beside the group's fingerprint and instance count in
@@ -352,6 +352,8 @@ object. Tests, fixtures, and mocks are outside the rule's scope.
 | Documentation links, headings, agent budgets, review-config alignment           | `vp run check:docs`, `vp run test:docs`, `vp run test:ci` ([verification record](../../tooling/verification/verification-record.ts))     |
 | Shell commands receive Actions expressions through environment variables        | `vp run test:ci` ([workflow contracts](../../tooling/verification/ci.test.ts))                                                           |
 | Secret scanning and dependency advisories                                       | `vp run check:security` ([secrets config](../../tooling/verification/secrets.config.ts))                                                 |
+| Drizzle schema CHECKs use named values for string membership lists              | `vp run check:code` ([CHECK list rule](../../tooling/verification/lint-check-lists.ts))                                                  |
+| Migrated provenance CHECKs enforce valid interface and client ID pairs          | `vp run @merit/app#test:integration` ([catalog test](../../app/tests/database-schema.integration.ts))                                    |
 | Applied migrations & destructive git guards                                     | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks`                                                                |
 | Agent CLIs reach GitHub only via REST `gh api`, never GraphQL                   | `vp run test:agents` ([GitHub client tests](../../tooling/agents/github.test.ts))                                                        |
 | Autonomous `agent:pr` protected-path & migration policy                         | `node tooling/verification/agent-policy.ts` ([CI check](../../tooling/verification/agent-policy.ts)) & `vp run test:ci`                  |

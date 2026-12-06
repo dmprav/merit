@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
 
+import { readyDemo } from "../../../tests/demo-guide";
 import { renderWithRouter } from "../../../tests/render-with-router";
 import { WorkspaceNavigationContext } from "../workspace/workspace-navigation";
 import { readDemo, startDemo } from "./data/server/demo.functions";
@@ -20,13 +21,7 @@ const workspace = {
   canWorkOnGrants: true,
   canViewTeam: true,
 };
-const ready = {
-  status: "ready" as const,
-  workspaceSlug: workspace.slug,
-  expiresAt: workspace.demoExpiresAt,
-  applicationRef: "workshop-example",
-  roundRef: "local-connections-example",
-};
+const ready = readyDemo(workspace.slug);
 beforeEach(() => {
   vi.mocked(readDemo).mockReset().mockResolvedValue(ready);
   vi.mocked(startDemo).mockReset().mockResolvedValue(ready);

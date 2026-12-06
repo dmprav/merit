@@ -12,8 +12,10 @@ import {
   assertSafeManagedDatabaseName,
   buildLocalDatabaseUrl,
   DEFAULT_COMPOSE_DATABASE_URL,
+  dropLocalDatabase,
   loadPgClient,
   parseLocalComposeDatabase,
+  recreateLocalDatabase,
 } from "./local-postgres.ts";
 import { isLinkedGitWorktree, resetLocalDatabase, resolveResetTarget } from "./reset-db.ts";
 
@@ -403,6 +405,34 @@ const makeRepoWithPg = (prefix: string, pgSource: string) => {
   writeFileSync(join(pgDir, "index.js"), pgSource);
   return repoRoot;
 };
+
+it("recreates a database on the same connection after dropping it", async () => {
+  const repoRoot = makeRepoWithPg(
+    "merit-pg-repo-",
+    `const log = require("node:path").join(__dirname, "queries.log");
+     const append = (line) => require("node:fs").appendFileSync(log, line + "\\n");
+     module.exports = { Client: class {
+       async connect() { append("connect"); }
+       async query(sql) { append(sql); }
+       async end() { append("end"); }
+     } };`,
+  );
+
+  await expect(dropLocalDatabase("merit", undefined, repoRoot)).rejects.toThrow(/protected/);
+  await dropLocalDatabase("merit_alpha", undefined, repoRoot);
+  await recreateLocalDatabase("merit_beta", undefined, repoRoot);
+
+  const log = join(repoRoot, "foundation/db/node_modules/pg/queries.log");
+  expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
+    "connect",
+    'DROP DATABASE IF EXISTS "merit_alpha" WITH (FORCE)',
+    "end",
+    "connect",
+    'DROP DATABASE IF EXISTS "merit_beta" WITH (FORCE)',
+    'CREATE DATABASE "merit_beta"',
+    "end",
+  ]);
+});
 
 it("loads pg from the repository's foundation/db and falls back to this checkout's", () => {
   const repoRoot = makeRepoWithPg(

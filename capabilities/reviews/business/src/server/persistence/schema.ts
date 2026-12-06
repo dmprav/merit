@@ -11,9 +11,10 @@ import {
   timestamp,
   unique,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
-import { applicationCases, materialVersions } from "@merit/applications/schema";
+import { applicationCases, applicationMaterialForeignKey } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
 import { contacts } from "@merit/contacts/schema";
 import {
@@ -24,8 +25,15 @@ import {
   positiveCheck,
   provenanceCheck,
   recordedAt,
+  sqlStringList,
 } from "@merit/db/schema";
 import { fundingRounds, criteriaVersions } from "@merit/rounds/schema";
+
+import {
+  assessmentPositions,
+  reviewClosureCauses,
+  zeroAmountAssessmentPositions,
+} from "../../domain/review-state";
 
 export {
   aiReviewRuns,
@@ -36,6 +44,24 @@ export {
   aiReviewCitations,
   aiReviewQuestions,
 } from "./ai-review-tables";
+
+const reviewCaseForeignKey = (organizationId: AnyPgColumn, caseId: AnyPgColumn) =>
+  foreignKey({
+    columns: [organizationId, caseId],
+    foreignColumns: [applicationCases.organizationId, applicationCases.id],
+  }).onDelete("cascade");
+
+const reviewContactForeignKey = (organizationId: AnyPgColumn, contactId: AnyPgColumn) =>
+  foreignKey({
+    columns: [organizationId, contactId],
+    foreignColumns: [contacts.organizationId, contacts.id],
+  });
+
+const reviewCriteriaForeignKey = (roundId: AnyPgColumn, version: AnyPgColumn) =>
+  foreignKey({
+    columns: [roundId, version],
+    foreignColumns: [criteriaVersions.roundPublicId, criteriaVersions.version],
+  });
 
 export const reviewRequests = pgTable(
   "review_requests",
@@ -68,22 +94,10 @@ export const reviewRequests = pgTable(
       columns: [t.organizationId, t.criteriaRoundPublicId],
       foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
     }),
-    foreignKey({
-      columns: [t.organizationId, t.caseId],
-      foreignColumns: [applicationCases.organizationId, applicationCases.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      columns: [t.organizationId, t.contactId],
-      foreignColumns: [contacts.organizationId, contacts.id],
-    }),
-    foreignKey({
-      columns: [t.caseId, t.applicationVersion],
-      foreignColumns: [materialVersions.caseId, materialVersions.version],
-    }),
-    foreignKey({
-      columns: [t.criteriaRoundPublicId, t.criteriaVersion],
-      foreignColumns: [criteriaVersions.roundPublicId, criteriaVersions.version],
-    }),
+    reviewCaseForeignKey(t.organizationId, t.caseId),
+    reviewContactForeignKey(t.organizationId, t.contactId),
+    applicationMaterialForeignKey(t.caseId, t.applicationVersion),
+    reviewCriteriaForeignKey(t.criteriaRoundPublicId, t.criteriaVersion),
     index("review_requests_round_idx").on(t.organizationId, t.criteriaRoundPublicId),
     index("review_requests_case_idx").on(t.organizationId, t.caseId),
     index("review_requests_contact_idx").on(t.organizationId, t.contactId),
@@ -113,7 +127,7 @@ export const reviewRequests = pgTable(
     ),
     check(
       "review_requests_closed_cause_check",
-      sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} in ('application_withdrawn', 'round_ended'))`,
+      sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} in (${sqlStringList(reviewClosureCauses)}))`,
     ),
   ],
 );
@@ -133,14 +147,8 @@ export const assessments = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.caseId, t.id] }),
-    foreignKey({
-      columns: [t.organizationId, t.caseId],
-      foreignColumns: [applicationCases.organizationId, applicationCases.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      columns: [t.organizationId, t.contactId],
-      foreignColumns: [contacts.organizationId, contacts.id],
-    }),
+    reviewCaseForeignKey(t.organizationId, t.caseId),
+    reviewContactForeignKey(t.organizationId, t.contactId),
     unique("assessments_request_key").on(t.caseId, t.requestId),
     foreignKey({
       columns: [t.caseId, t.requestId],
@@ -179,10 +187,7 @@ export const assessmentVersions = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.caseId, t.assessmentId, t.version] }),
-    foreignKey({
-      columns: [t.organizationId, t.caseId],
-      foreignColumns: [applicationCases.organizationId, applicationCases.id],
-    }).onDelete("cascade"),
+    reviewCaseForeignKey(t.organizationId, t.caseId),
     foreignKey({
       columns: [t.organizationId, t.criteriaRoundPublicId],
       foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
@@ -191,14 +196,8 @@ export const assessmentVersions = pgTable(
       columns: [t.caseId, t.assessmentId],
       foreignColumns: [assessments.caseId, assessments.id],
     }).onDelete("cascade"),
-    foreignKey({
-      columns: [t.caseId, t.applicationVersion],
-      foreignColumns: [materialVersions.caseId, materialVersions.version],
-    }),
-    foreignKey({
-      columns: [t.criteriaRoundPublicId, t.criteriaVersion],
-      foreignColumns: [criteriaVersions.roundPublicId, criteriaVersions.version],
-    }),
+    applicationMaterialForeignKey(t.caseId, t.applicationVersion),
+    reviewCriteriaForeignKey(t.criteriaRoundPublicId, t.criteriaVersion),
     index("assessment_versions_case_idx").on(t.organizationId, t.caseId),
     index("assessment_versions_round_idx").on(t.organizationId, t.criteriaRoundPublicId),
     index("assessment_versions_material_idx").on(t.caseId, t.applicationVersion),
@@ -210,7 +209,7 @@ export const assessmentVersions = pgTable(
     ),
     check(
       "assessment_versions_position_check",
-      sql`${t.position} is null or ${t.position} in ('Fund', 'Fund with a condition', 'Defer', 'Decline')`,
+      sql`${t.position} is null or ${t.position} in (${sqlStringList(assessmentPositions)})`,
     ),
     check(
       "assessment_versions_amount_check",
@@ -218,7 +217,7 @@ export const assessmentVersions = pgTable(
     ),
     check(
       "assessment_versions_position_amount_check",
-      sql`${t.position} is null or ${t.amountMinorUnits} is null or (${t.position} in ('Decline', 'Defer')) = (${t.amountMinorUnits} = 0)`,
+      sql`${t.position} is null or ${t.amountMinorUnits} is null or (${t.position} in (${sqlStringList(zeroAmountAssessmentPositions)})) = (${t.amountMinorUnits} = 0)`,
     ),
     check(
       "assessment_versions_reasoning_check",

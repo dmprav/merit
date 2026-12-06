@@ -4,13 +4,14 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { AnalyticsProvider } from "@merit/analytics";
 
+import { readyDemo } from "../../../../tests/demo-guide";
 import type { StartDemo } from "../contracts";
 import { useDemoEntry } from "./use-demo-entry";
 
 it.each([false, true])(
   "enters an existing demo once with guided=%s without starting another workspace",
   (guided) => {
-    const ready = { status: "ready", workspaceSlug: "existing", expiresAt: "2027-01-25" } as const;
+    const ready = readyDemo("existing");
     const start = vi.fn<StartDemo>();
     const enter = vi.fn();
     const { rerender, result } = renderHook(() => useDemoEntry(ready, start, enter, guided));
@@ -32,7 +33,7 @@ it("retains a retryable entry after a failed start and enters only a ready works
   expect(result.current.pending).toBe(false);
   expect(enter).not.toHaveBeenCalled();
 
-  const ready = { status: "ready", workspaceSlug: "replacement", expiresAt: "2027-01-25" } as const;
+  const ready = readyDemo("replacement");
   start.mockResolvedValueOnce(ready);
   await act(() => result.current.start(false));
 
@@ -61,7 +62,7 @@ it.each([false, true])(
     expect(enter).not.toHaveBeenCalled();
     expect(analytics.track).not.toHaveBeenCalled();
 
-    const ready = { status: "ready", workspaceSlug: "new-demo", expiresAt: "2027-01-25" } as const;
+    const ready = readyDemo("new-demo");
     start.mockResolvedValueOnce(ready);
     await act(() => result.current.start(false));
 
