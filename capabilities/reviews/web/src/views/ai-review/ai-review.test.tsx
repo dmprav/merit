@@ -125,7 +125,7 @@ describe("AI review section", () => {
     ["withdrawn", "Withdrawn applications can't be reviewed."],
     [
       "rate_limited",
-      "Merit AI has reached its shared limit. Try again later. The prepared review below is unchanged.",
+      "Merit AI has reached its shared limit. Try again later. The prepared review above is unchanged.",
     ],
     ["too_large", "This application is too long to review in one pass. Nothing was sent."],
   ] as const)("explains %s in visible text instead of offering a run", (availability, message) => {
@@ -266,7 +266,7 @@ describe("AI review section", () => {
   });
 
   it.each([
-    [[aiReviewFixture()], " The prepared review below is unchanged."],
+    [[aiReviewFixture()], " The prepared review above is unchanged."],
     [[], ""],
   ])(
     "shows when a refused review can run, and the prepared review only if one exists",

@@ -167,7 +167,7 @@ export const RateLimitedWithPreparedReview: Story = {
     const section = await startRun(context);
     const explanation = await section.findByRole("status");
     await expect(explanation).toHaveTextContent(
-      /Merit AI has reached its shared limit\. Live reviews can resume at .*The prepared review below is unchanged\./,
+      /Merit AI has reached its shared limit\. Live reviews can resume at .*The prepared review above is unchanged\./,
     );
     await expect(section.getByRole("button", { name: /Merit AI/ })).toBeVisible();
   },
