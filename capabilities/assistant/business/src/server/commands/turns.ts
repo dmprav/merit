@@ -78,10 +78,10 @@ const decideGroup = (row: Stored, previewId: string, decision: GroupDecision) =>
   if (decision.decision === "decline" && stillPending) {
     return change(state, "awaiting_approval");
   }
-  return change(
-    state,
-    decision.decision === "approve" || state.deferred.length ? "running" : "completed",
-  );
+  if (decision.decision === "approve" || state.deferred.length) {
+    return change(state, "running");
+  }
+  return change(state, waiting.some((item) => item.returnToStopped) ? "stopped" : "completed");
 };
 
 type TurnInput = { message: string; page?: string };
@@ -166,7 +166,11 @@ const commands = (deps: TurnDependencies, args: Address) => {
       }
       // Supersede this retry opportunity so an earlier action cannot be retried twice.
       delete action.retry;
-      state.groups.push({ id: crypto.randomUUID(), actions: [newAction(fresh.preview)] });
+      const replacement = newAction(fresh.preview);
+      if (status === "stopped") {
+        replacement.returnToStopped = true;
+      }
+      state.groups.push({ id: crypto.randomUUID(), actions: [replacement] });
       return change(state, "awaiting_approval");
     });
 

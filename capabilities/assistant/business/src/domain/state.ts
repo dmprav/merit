@@ -44,6 +44,7 @@ const action = z.object({
   retry: assistantPreviewSchema.optional(),
   delivery: deliveryTicketSchema.optional(),
   resendOnly: z.literal(true).optional(),
+  returnToStopped: z.literal(true).optional(),
   deliveryAttempt: z
     .object({ id: z.string(), until: z.number().optional(), errors: z.number().optional() })
     .optional(),
@@ -233,7 +234,14 @@ export const publicState = (state: ConversationState, allowRetry: boolean) => ({
   groups: state.groups.map((item) => ({
     id: item.id,
     actions: item.actions.map(
-      ({ retry, delivery, deliveryAttempt: _attempt, resendOnly: _resendOnly, ...action }) => ({
+      ({
+        retry,
+        delivery,
+        deliveryAttempt: _attempt,
+        resendOnly: _resendOnly,
+        returnToStopped: _returnToStopped,
+        ...action
+      }) => ({
         ...action,
         canRetry: allowRetry && action.status === "failed" && Boolean(retry || delivery),
       }),
