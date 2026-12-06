@@ -322,6 +322,64 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     }
   });
 
+  describe("feature view date formatting", () => {
+    test.each([
+      [source, 'new Date("2027-01-18T14:30:00Z").toLocaleString("en-GB", { timeZone: "UTC" })'],
+      [
+        "interfaces/product/src/features/probe/views/detail.ts",
+        '(recordedAt: Date | number) => recordedAt["toLocaleString"]()',
+      ],
+      ["interfaces/site/src/features/probe/views/detail.ts", "new Date().toLocaleDateString()"],
+      ["interfaces/admin/src/features/probe/views/detail.ts", "new Date().toLocaleTimeString()"],
+    ])("rejects manual date formatting in %s", async (path, expression) => {
+      const report = await check(
+        { [path]: `export const value = ${expression};` },
+        "Use Timestamp, CalendarDate, or useFormat for date and time formatting in views.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(
+        "merit-architecture(feature-view-date-formatting)",
+      );
+    });
+
+    test.each([
+      ["parenthesized key", 'export const value = new Date()[("toLocaleString")]();'],
+      [
+        "constant key",
+        'const method = "toLocaleString"; export const value = new Date()[method]();',
+      ],
+    ])("rejects manual date formatting through a %s", async (_name, code) => {
+      const report = await check(
+        { [source]: code },
+        "Use Timestamp, CalendarDate, or useFormat for date and time formatting in views.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(
+        "merit-architecture(feature-view-date-formatting)",
+      );
+    });
+
+    test("allows locale formatting for numbers and arrays and leaves dynamic keys alone", async () => {
+      await check({
+        [source]: `
+          const method = "toLocaleString";
+          export const amount = (42).toLocaleString();
+          export const values = [1, 2].toLocaleString();
+          export const computedAmount = (42)[("toLocaleString")]();
+          export const computedValues = [1, 2][method]();
+          export const dynamic = (key: "toLocaleString" | "toISOString") => new Date()[key]();
+        `,
+      });
+    });
+
+    test("allows manual formatting outside feature views and in test fixtures", async () => {
+      const code = "export const value = new Date().toLocaleDateString();";
+      await check({
+        "capabilities/grantmaking/web/src/views/probe.test.ts": code,
+        "interfaces/product/src/features/probe/data/format.ts": code,
+        "interfaces/emails/src/features/probe/format.ts": code,
+      });
+    });
+  });
+
   describe("shared crypto boundary", () => {
     test.each([
       ['export { createHash as makeHash } from "node:crypto";', "eslint(no-restricted-imports)"],

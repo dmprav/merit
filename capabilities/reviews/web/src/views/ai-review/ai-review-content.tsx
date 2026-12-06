@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useLocaleSettings } from "@merit/i18n";
 import { useFormat } from "@merit/i18n/format";
 import { decodeMoney } from "@merit/money";
 import type { AiReviewEntry } from "@merit/reviews/domain";
@@ -18,6 +17,7 @@ import { PersonIdentity } from "@merit/ui/person-identity";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
+import { Timestamp } from "@merit/ui/timestamp";
 
 import { AssessmentOutcome } from "../reviews/reading/assessment-outcome";
 import { AiReviewBasis, AiReviewBasisNotice } from "./ai-review-basis";
@@ -40,7 +40,7 @@ export const AiReviewContent = ({
   onInspectVersion?: (version: number) => void;
 }) => {
   const { t } = useTranslation("aiReview");
-  const { calendarDate } = useFormat();
+  const { timestamp } = useFormat();
   const { reading, reviews } = work;
   const { selected, previous, root, heading, back, openEarlier } = reading;
   const [earlierOpen, setEarlierOpen] = useState(false);
@@ -62,7 +62,7 @@ export const AiReviewContent = ({
           icon="assistant"
           nameAs="h3"
           description={t("entryMeta", {
-            date: calendarDate(selected.recordedAt.slice(0, 10)),
+            date: timestamp(selected.recordedAt),
             model: selected.model,
           })}
         />
@@ -117,24 +117,13 @@ export const AiReviewContent = ({
 /** Who ran it, with what, and on which material, as a recorded assessment's details do. */
 const RunDetails = ({ review }: { review: AiReviewEntry }) => {
   const { t } = useTranslation("aiReview");
-  const { formatLocale } = useLocaleSettings();
   return (
     <section aria-label={t("details.runDetails")}>
       <DescriptionList layout="rows">
         <DescriptionListItem label={t("details.model")}>{review.model}</DescriptionListItem>
         <DescriptionListItem label={t("details.provider")}>{review.provider}</DescriptionListItem>
         <DescriptionListItem label={t("details.runOn")}>
-          <time dateTime={review.recordedAt}>
-            {new Date(review.recordedAt).toLocaleString(formatLocale, {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-              timeZone: "UTC",
-            })}{" "}
-            UTC
-          </time>
+          <Timestamp value={review.recordedAt} />
         </DescriptionListItem>
         <DescriptionListItem label={t("details.runBy")}>{review.runBy.name}</DescriptionListItem>
         <DescriptionListItem label={t("details.via")}>
@@ -229,11 +218,11 @@ const EarlierRun = ({
   onOpen: (id: string) => void;
 }) => {
   const { t } = useTranslation("aiReview");
-  const { calendarDate } = useFormat();
+  const { timestamp } = useFormat();
   return (
     <TimelineEntry
       title={t("entryMeta", {
-        date: calendarDate(review.recordedAt.slice(0, 10)),
+        date: timestamp(review.recordedAt),
         model: review.model,
       })}
       attribution={

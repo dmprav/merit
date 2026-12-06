@@ -99,7 +99,7 @@ export const en = {
   submitted: "Your assessment has been submitted.",
   amended: "Your assessment has been amended.",
   submittedBy: "Submitted by {{name}}",
-  submittedOn: "Submitted by {{name}} on {{date}}",
+  submittedOn: "Submitted by {{name}} on <date/>",
   history: "Earlier submitted versions",
   version: "Version {{version}}",
   amendmentHelp: "The manager can read your amendment and all earlier versions.",

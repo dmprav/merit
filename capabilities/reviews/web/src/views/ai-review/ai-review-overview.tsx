@@ -29,7 +29,7 @@ export const AiReviewOverview = ({
   readOnly?: boolean;
 }) => {
   const { t } = useTranslation("aiReview");
-  const { calendarDate } = useFormat();
+  const { timestamp } = useFormat();
   const latest = work.reviews[0];
 
   return (
@@ -42,7 +42,7 @@ export const AiReviewOverview = ({
             author={t("author")}
             authorIcon="assistant"
             meta={t("entryMeta", {
-              date: calendarDate(latest.recordedAt.slice(0, 10)),
+              date: timestamp(latest.recordedAt),
               model: latest.model,
             })}
             summary={<AiReviewSummary review={latest} />}
@@ -109,6 +109,7 @@ const RunUnavailable = ({
 
 const RunFailure = ({ work }: { work: AiReviewWork }) => {
   const { t } = useTranslation("aiReview");
+  const { timestamp } = useFormat();
   const { failure } = work;
   if (!failure || failure.kind === "not_available") {
     return null;
@@ -134,7 +135,7 @@ const RunFailure = ({ work }: { work: AiReviewWork }) => {
       }
     >
       {failure.kind === "spendLimit"
-        ? t("spendLimit", { time: new Date(failure.retryAt).toLocaleString() })
+        ? t("spendLimit", { time: timestamp(failure.retryAt) })
         : t(failure.kind)}
     </Notice>
   );

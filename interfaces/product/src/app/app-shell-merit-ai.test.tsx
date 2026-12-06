@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vite-plus/test";
 
 import type { Conversation } from "@merit/assistant/conversation";
+import { MessagesProvider, type LocaleSettings } from "@merit/i18n";
 import { createQueryClient } from "@merit/query";
 import { mockViewport } from "@merit/test-support/ui/viewport";
 import { compactQuery, pushQuery } from "@merit/ui/testing";
@@ -25,12 +26,12 @@ import {
 } from "../../tests/assistant-fixture";
 import { readyDemo } from "../../tests/demo-guide";
 import { readDemo } from "../features/demo/data/server/demo.functions";
-import type { ConversationClient } from "../features/merit-ai/contracts";
+import { AssistantRequestError, type ConversationClient } from "../features/merit-ai/contracts";
 import { MeritAiSetup } from "../features/merit-ai/merit-ai";
 import { WorkspaceNavigationContext } from "../features/workspace/workspace-navigation";
 import { grantWorkQueryKey } from "../shared/grant-work-query-key";
 import { AppShell, type ShellContext, type ShellWorkspace } from "./app-shell";
-import { WebMessagesProvider } from "./messages";
+import { webMessages } from "./messages";
 
 vi.mock("../features/demo/data/server/demo.functions", () => ({
   readDemo: vi.fn(),
@@ -56,12 +57,14 @@ const show = async ({
   open = false,
   client = assistantFixture(),
   queryClient = createQueryClient(),
+  locale,
 }: {
   workspace?: ShellWorkspace;
   path?: string;
   open?: boolean;
   client?: ConversationClient;
   queryClient?: ReturnType<typeof createQueryClient>;
+  locale?: LocaleSettings;
 } = {}) => {
   const current: ShellContext = { kind: "workspace", workspace };
   const root = createRootRoute({
@@ -103,7 +106,13 @@ const show = async ({
         <RouterProvider router={router} />
       </QueryClientProvider>
     </MeritAiSetup>,
-    { wrapper: WebMessagesProvider },
+    {
+      wrapper: ({ children }) => (
+        <MessagesProvider messages={webMessages} locale={locale}>
+          {children}
+        </MessagesProvider>
+      ),
+    },
   );
   await waitFor(() => expect(document.getElementById("main")).not.toBeNull());
   return { router, user: userEvent.setup() };
@@ -652,6 +661,32 @@ describe("live conversation", () => {
         await user.click(approve);
       }
       await waitFor(() => expect(queries.getQueryState(key)?.isInvalidated).toBe(true));
+    },
+  );
+
+  it.each(["request error", "saved conversation"])(
+    "shows the restart time from a %s in the app locale and viewer's time zone",
+    async (source) => {
+      const resolved = new Intl.DateTimeFormat().resolvedOptions();
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+        ...resolved,
+        timeZone: "America/Los_Angeles",
+      });
+      const retryAt = "2026-12-03T02:30:00Z";
+      const conversation = answeredConversation();
+      const client = assistantFixture(conversation);
+      const open = vi.spyOn(client, "open");
+      if (source === "request error") {
+        open.mockRejectedValueOnce(new AssistantRequestError("rate_limited", "budget", retryAt));
+      } else {
+        open.mockResolvedValueOnce({ ...conversation, status: "failed", retryAt });
+      }
+
+      await show({ client, open: true, locale: { language: "en", formatLocale: "en-CA" } });
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Live requests can resume at Dec 2, 2026, 06:30 p.m.",
+      );
     },
   );
 

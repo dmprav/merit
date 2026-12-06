@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vite-plus/test";
 
+import { formatTimestamp } from "@merit/i18n/format";
 import { Toasts } from "@merit/ui/toast";
 
 import type { ReviewerSession } from "../../controllers/reviewer/use-reviewer";
@@ -399,6 +400,16 @@ it("keeps unsaved writing visible after access ends", async () => {
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Unsaved assessment" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Copy draft" })).toBeVisible();
+});
+
+it("shows when the assessment was submitted", () => {
+  const page = submittedPage();
+  renderReviewer(page);
+
+  const recordedAt = page.assessment!.versions[0]!.recorder!.recordedAt;
+  const time = screen.getByText(formatTimestamp(recordedAt, "en-GB"));
+  expect(time).toHaveAttribute("datetime", recordedAt);
+  expect(time.parentElement).toHaveTextContent("Submitted by Sam Morgan on");
 });
 
 it("keeps the submitted assessment readable after the round ends and hides amendment controls", () => {
