@@ -18,7 +18,11 @@ import {
   prScreenshotCapturePaths,
   selectPrStories,
 } from "../verification/pr-screenshots.ts";
-import { resolvePrRange } from "../verification/verification-record.ts";
+import {
+  readChangedFiles,
+  resolvePrRange,
+  touchedPaths,
+} from "../verification/verification-record.ts";
 import { captureStories } from "./capture-stories.ts";
 
 const buildStorybook = (cwd: string, dist: string, extraArgs: string[] = []) => {
@@ -49,16 +53,8 @@ const buildBase = ({
   checkoutRef: string;
   tmp: string;
 }) => {
-  const changed = runGit(repoRoot, [
-    "diff",
-    "--name-only",
-    baseRef,
-    checkoutRef,
-    "--",
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-  ]).trim();
-  if (changed) {
+  const changed = touchedPaths(readChangedFiles(repoRoot, `${baseRef}..${checkoutRef}`));
+  if (changed.some((path) => path === "pnpm-lock.yaml" || path === "pnpm-workspace.yaml")) {
     return { fallbackReason: "dependencies changed" };
   }
 

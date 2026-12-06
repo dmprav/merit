@@ -255,6 +255,60 @@ it("rejects functions with more than five parameters in check:code", () => {
   );
 }, 30_000);
 
+it("rejects explicit any in check:code, including in test files", () => {
+  withSource("explicit-any.test.ts", "export const value: any = 1;\n", (path) => {
+    const result = run(["run", "--no-cache", "check:code", path]);
+    const output = result.stdout + result.stderr;
+
+    expect(result.status, output).toBe(1);
+    expect(output).toContain("typescript(no-explicit-any)");
+  });
+}, 30_000);
+
+it("requires shared clients for git, changed files, and GitHub REST in tooling scripts", () => {
+  const source = `import { execFileSync, spawnSync } from "node:child_process";
+import { runGit, runGitBuffer } from "../../git.ts";
+
+execFileSync("git", ["status"]);
+spawnSync("git", ["status"]);
+runGit(".", ["diff", "main..HEAD", "--name-only"]);
+runGitBuffer(".", ["diff", "--name-status", "main..HEAD"]);
+export const origin = "https://api.github.com";
+export const endpoint = \`https://api.github.com/repos/\${process.env.GITHUB_REPOSITORY}\`;
+
+runGit(".", ["ls-tree", "--name-only", "HEAD"]);
+runGit(".", ["diff", "main..HEAD", "--", "--name-status"]);
+spawnSync("pnpm", ["--version"]);
+export const repositoryUrl = "https://github.com/example/repo";
+`;
+  withSource(
+    "shared-clients.ts",
+    source,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
+
+      expect(result.status, result.stdout + result.stderr).toBe(1);
+      expect(
+        diagnostics.filter(({ code }) => code === "merit(prefer-shared-tooling-clients)"),
+      ).toHaveLength(6);
+      expect(result.stdout).toContain("Use runGit or runGitBuffer");
+      expect(result.stdout).toContain("Use readChangedFiles");
+      expect(result.stdout).toContain("Use createGitHubRestClient");
+    },
+    "tooling/verification",
+  );
+  withSource(
+    "shared-clients.test.ts",
+    source,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+    },
+    "tooling/verification",
+  );
+}, 65_000);
+
 const contractMembers = (count: number) =>
   Array.from({ length: count }, (_, index) => `  member${index}: string;\n`);
 

@@ -323,6 +323,12 @@ signatures with multiple positional booleans. A single required boolean can
 represent a domain value. Boolean settings can be named properties of an options
 object. Tests, fixtures, and mocks are outside the rule's scope.
 
+`merit/prefer-shared-tooling-clients` runs on production TypeScript under `tooling/`.
+It directs raw git subprocess calls to `runGit` or `runGitBuffer`, changed-file
+diffs to `readChangedFiles`, and GitHub REST URLs to `createGitHubRestClient`.
+The shared implementations, the scratch repository helper, tests, and fixtures
+are outside the rule's scope.
+
 | Rule                                                                            | Enforcer                                                                                                                                 |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Capability, role, and browser/server seams                                      | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
@@ -334,6 +340,8 @@ object. Tests, fixtures, and mocks are outside the rule's scope.
 | Dead code, unused exports, package cycles                                       | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
 | Unused React props and optional props omitted by production callers             | `vp run code-health` ([Fallow regression tests](../../tooling/verification/fallow.test.ts))                                              |
 | Function length, parameter count, complexity, unsafe `any`                      | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
+| No explicit `any` in linted TypeScript, including tests and fixtures            | `vp run check:code` ([lint rules](../../tooling/verification/lint.ts))                                                                   |
+| Tooling uses shared git, changed-file, and GitHub REST helpers                  | `vp run check:code` ([tooling clients rule](../../tooling/verification/lint-tooling-clients.ts))                                         |
 | Production non-UI operation arguments are explicit                              | `vp run check:code` ([operation argument rule](../../tooling/verification/lint-boolean-flag-params.ts))                                  |
 | Production server modules disallow top-level `let`                              | `vp run check:code` ([server state rule](../../tooling/verification/lint-server-state.ts))                                               |
 | Exported `*Service`, `*Operations`, and `*Dependencies` contracts               | `vp run check:code` caps production contracts at 12 top-level members ([rule](../../tooling/verification/lint-contract-members.ts))      |
