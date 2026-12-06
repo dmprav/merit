@@ -5,10 +5,10 @@ import {
   useEffectEvent,
   useRef,
   type FocusEvent,
-  type RefObject,
 } from "react";
 
 import { compactQuery, matchesMedia } from "../../foundations/viewport";
+import shellStyles from "./application-shell.module.css";
 import sidebarStyles from "./application-sidebar.module.css";
 
 export const LocationKeyContext = createContext<string | undefined>(undefined);
@@ -39,12 +39,20 @@ export const restoreLostFocus = (target: Element | null) => {
 const controlLabel = (control: Element) =>
   control.getAttribute("aria-label") ?? control.textContent?.trim();
 
+const onlyMatch = <T>(candidates: Iterable<T>, matches: (candidate: T) => boolean) => {
+  const matching = Array.from(candidates).filter(matches);
+  return matching.length === 1 ? (matching[0] ?? null) : null;
+};
+
+const rowDestination = (control: Element) =>
+  control.closest("li")?.querySelector<HTMLAnchorElement>(":scope > a[href]")?.href;
+
 const navigationCounterpart = (destination: HTMLElement | null, source: Element | null) => {
   if (!destination || !source) {
     return null;
   }
   if (source.closest(`.${sidebarStyles.contextTrigger}, .${sidebarStyles.contextPopover}`)) {
-    return destination.querySelector(`.${sidebarStyles.contextTrigger}`);
+    return destination.querySelector<HTMLButtonElement>(`.${sidebarStyles.contextTrigger}`);
   }
   if (source instanceof HTMLAnchorElement && source.hasAttribute("href")) {
     const links = Array.from(
@@ -52,73 +60,80 @@ const navigationCounterpart = (destination: HTMLElement | null, source: Element 
     ).filter((link) => link.href === source.href);
     return links.length === 1
       ? (links[0] ?? null)
-      : (links.find((link) => controlLabel(link) === controlLabel(source)) ?? null);
+      : onlyMatch(links, (link) => controlLabel(link) === controlLabel(source));
   }
   if (source instanceof HTMLButtonElement) {
     const label = controlLabel(source);
-    const buttons = destination.querySelectorAll(
+    const href = rowDestination(source);
+    const buttons = destination.querySelectorAll<HTMLButtonElement>(
       'button:not(:disabled):not([aria-disabled="true"])',
     );
-    return Array.from(buttons).find((button) => label && controlLabel(button) === label) ?? null;
+    return label
+      ? onlyMatch(
+          buttons,
+          (button) => rowDestination(button) === href && controlLabel(button) === label,
+        )
+      : null;
   }
   return null;
 };
 
-const restoreAfterResize = (compact: boolean, getTarget: () => Element | null) => {
+const restoreAfterResize = (compact: boolean, restore: () => void) => {
   // Wait for CSS-hidden controls to blur and for closing focus scopes to restore their triggers.
   requestAnimationFrame(() => {
     if (matchesMedia(compactQuery) === compact) {
-      restoreLostFocus(getTarget());
+      restore();
     }
   });
 };
 
-const useBreakpointSurface = (
+const portalTrigger = (surface: Element, source: Element) => {
+  const dialog = source.closest('[role="dialog"]');
+  // The drawer restores its own focus, including when a workspace option was focused.
+  if (!dialog?.id || dialog.matches(`.${shellStyles.drawerDialog}`)) {
+    return null;
+  }
+  return onlyMatch(
+    surface.querySelectorAll("button[aria-controls]"),
+    (button) => button.getAttribute("aria-controls") === dialog.id,
+  );
+};
+
+const restoreInPortal = (destination: HTMLElement | null, trigger: Element, source: Element) => {
+  const counterpart = navigationCounterpart(destination, trigger);
+  const controlledId = counterpart?.getAttribute("aria-controls");
+  const dialog = controlledId ? document.getElementById(controlledId) : null;
+  const target = navigationCounterpart(dialog, source);
+  // A remounted dialog may take focus itself before the shell can restore its focused control.
+  if (target && document.activeElement === dialog) {
+    target.focus({ preventScroll: true });
+    return;
+  }
+  restoreLostFocus(target ?? dialog ?? counterpart);
+};
+
+const restoreSurface = (
   compact: boolean,
-  surface: RefObject<HTMLElement | null>,
-  counterpart: RefObject<HTMLElement | null>,
-  popupFocus?: RefObject<Element | null>,
+  surface: HTMLElement,
+  source: Element | null,
+  getCounterpart: () => HTMLElement | null,
+  inSidebarPopup = false,
 ) => {
-  const restore = useCallback(
-    (element: HTMLElement, active: Element | null) => {
-      const inside = element.contains(active);
-      if (
-        matchesMedia(compactQuery) !== compact &&
-        (inside || (active != null && popupFocus?.current === active))
-      ) {
-        restoreAfterResize(!compact, () =>
-          navigationCounterpart(counterpart.current, inside ? active : null),
-        );
-      }
-    },
-    [compact, counterpart, popupFocus],
-  );
-
-  const onBlur = ({ currentTarget, target, relatedTarget }: FocusEvent<HTMLElement>) => {
-    // A media rule can hide the surface before React receives the viewport change.
-    if (!relatedTarget) {
-      restore(currentTarget, target);
-    }
-  };
-
-  const track = useCallback(
-    (element: HTMLElement | null) => {
-      surface.current = element;
-      if (!element) {
-        return;
-      }
-      return () => {
-        restore(element, document.activeElement);
-        surface.current = null;
-        if (popupFocus) {
-          popupFocus.current = null;
-        }
-      };
-    },
-    [popupFocus, restore, surface],
-  );
-
-  return { track, onBlur };
+  if (!source || matchesMedia(compactQuery) === compact) {
+    return;
+  }
+  if (surface.contains(source)) {
+    restoreAfterResize(!compact, () =>
+      restoreLostFocus(navigationCounterpart(getCounterpart(), source)),
+    );
+    return;
+  }
+  const trigger = portalTrigger(surface, source);
+  if (trigger) {
+    restoreAfterResize(!compact, () => restoreInPortal(getCounterpart(), trigger, source));
+  } else if (inSidebarPopup) {
+    restoreAfterResize(!compact, () => restoreLostFocus(null));
+  }
 };
 
 /** Read focus before removing a navigation surface and restore it after the swap. */
@@ -127,13 +142,49 @@ export const useBreakpointNavigationFocus = () => {
   const header = useRef<HTMLElement | null>(null);
   const sidebarFocus = useRef<Element | null>(null);
   const drawerFocus = useRef<Element | null>(null);
-  const { track: trackSidebar, onBlur: onSidebarBlur } = useBreakpointSurface(
-    false,
-    sidebar,
-    header,
-    sidebarFocus,
-  );
-  const { track: trackHeader, onBlur: onHeaderBlur } = useBreakpointSurface(true, header, sidebar);
+
+  const trackSidebar = useCallback((element: HTMLElement | null) => {
+    if (!element) {
+      return;
+    }
+    sidebar.current = element;
+    return () => {
+      const active = document.activeElement;
+      restoreSurface(false, element, active, () => header.current, sidebarFocus.current === active);
+      sidebar.current = null;
+      sidebarFocus.current = null;
+    };
+  }, []);
+
+  const trackHeader = useCallback((element: HTMLElement | null) => {
+    if (!element) {
+      return;
+    }
+    header.current = element;
+    return () => {
+      restoreSurface(true, element, document.activeElement, () => sidebar.current);
+      header.current = null;
+    };
+  }, []);
+
+  // A media rule can hide the surface before React receives the viewport change.
+  const onSidebarBlur = ({ currentTarget, target, relatedTarget }: FocusEvent<HTMLElement>) => {
+    if (!relatedTarget) {
+      restoreSurface(
+        false,
+        currentTarget,
+        target,
+        () => header.current,
+        sidebarFocus.current === target,
+      );
+    }
+  };
+
+  const onHeaderBlur = ({ currentTarget, target, relatedTarget }: FocusEvent<HTMLElement>) => {
+    if (!relatedTarget) {
+      restoreSurface(true, currentTarget, target, () => sidebar.current);
+    }
+  };
 
   const onSidebarFocusCapture = ({ target }: FocusEvent<HTMLElement>) => {
     // React focus events reach the sidebar from portalled popups such as the workspace switcher.
@@ -158,7 +209,9 @@ export const useBreakpointNavigationFocus = () => {
           content.contains(active) || active?.closest(`.${sidebarStyles.contextPopover}`)
             ? active
             : null;
-        restoreAfterResize(false, () => navigationCounterpart(sidebar.current, source));
+        restoreAfterResize(false, () =>
+          restoreLostFocus(navigationCounterpart(sidebar.current, source)),
+        );
       }
     };
   }, []);

@@ -1,13 +1,15 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useState, type ReactNode } from "react";
+import { cloneElement, useEffect, useState, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { mockViewport } from "@merit/test-support/ui/viewport";
 
 import { ActionMenu } from "../../components/action-menu/action-menu";
 import { Button } from "../../components/button/button";
+import { PopoverDialog } from "../../components/dialog/dialog";
 import { compactQuery, pushQuery } from "../../foundations/viewport";
+import { ApplicationNavigationRow } from "./application-navigation";
 import {
   ApplicationAccount,
   ApplicationContext,
@@ -347,6 +349,44 @@ it("focuses the matching sidebar button when widening removes the open drawer", 
   await waitFor(() => expect(screen.getByRole("button", { name: "Search" })).toHaveFocus());
 });
 
+it.each([false, true])(
+  "uses the pin row destination before matching a repeated action label (ambiguous: %s)",
+  async (ambiguous) => {
+    const user = userEvent.setup();
+    render(
+      cloneElement(shell, {
+        navigation: (
+          <ul>
+            {["first", "second"].map((round) => (
+              <ApplicationNavigationRow
+                key={round}
+                reorderKey={round}
+                action={<Button aria-label="Unpin Garden Project">Unpin</Button>}
+              >
+                <a href={ambiguous ? "/shared" : `/${round}`}>Garden Project, {round} round</a>
+              </ApplicationNavigationRow>
+            ))}
+          </ul>
+        ),
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Open navigation" }));
+
+    const secondAction = () =>
+      within(screen.getAllByRole("listitem")[1]!).getByRole("button", {
+        name: "Unpin Garden Project",
+      });
+
+    secondAction().focus();
+
+    changeViewport({ compact: false });
+
+    await waitFor(() =>
+      expect(ambiguous ? screen.getByRole("main") : secondAction()).toHaveFocus(),
+    );
+  },
+);
+
 const switcherName = "Alder Foundation: Switch workspace";
 
 it.each([false, true])(
@@ -419,6 +459,29 @@ it.each([false, true])(
 
     expect(utility).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Demo guide" })).toHaveFocus());
+  },
+);
+
+it.each([false, true])(
+  "restores the focused chapter in a remounted utility dialog (from compact: %s)",
+  async (compact) => {
+    changeViewport({ compact });
+    render(
+      cloneElement(shell, {
+        utility: (
+          <PopoverDialog title="Demo guide" isOpen trigger={<Button>Demo guide</Button>}>
+            <a href="/chapter">What changed</a>
+          </PopoverDialog>
+        ),
+      }),
+    );
+    const chapter = screen.getByRole("link", { name: "What changed" });
+    chapter.focus();
+
+    changeViewport({ compact: !compact });
+
+    expect(chapter).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("link", { name: "What changed" })).toHaveFocus());
   },
 );
 
