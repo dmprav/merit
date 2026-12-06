@@ -54,7 +54,7 @@ const Example = () => {
     >
       {({ summary, action, editor }) => (
         <>
-          <div>{summary}</div>
+          {summary && <div>{summary}</div>}
           {editor ?? <div>{action}</div>}
         </>
       )}

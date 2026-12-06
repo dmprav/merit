@@ -68,6 +68,7 @@ test("quiet pane headings are no lighter than the first text under them", async 
   for (const story of [
     "features-applications-committee-decision--summary-with-history",
     "features-applications-recommendation--default",
+    "features-applications-committee-decision--amend-decision",
   ]) {
     await open(page, story);
     const pairs = await page

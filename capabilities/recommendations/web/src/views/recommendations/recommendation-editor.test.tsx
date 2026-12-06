@@ -37,7 +37,14 @@ const EditableRecommendation = ({
   Partial<
     Pick<
       ComponentProps<typeof RecommendationEditor>,
-      "application" | "round" | "draft" | "conflict" | "disabled" | "showActionLabel" | "children"
+      | "application"
+      | "round"
+      | "ready"
+      | "draft"
+      | "conflict"
+      | "disabled"
+      | "showActionLabel"
+      | "children"
     >
   >) => {
   const [draft, setDraft] = useState<RecommendationDraft | undefined>(initialDraft);
@@ -475,6 +482,56 @@ it("focuses the retained draft when access ends during a save", async () => {
   await user.type(screen.getByRole("textbox", { name: "Reasoning" }), "New reasoning");
   await user.click(screen.getByRole("button", { name: "Save recommendation" }));
   expect(await screen.findByRole("region", { name: "Recommendation draft" })).toHaveFocus();
+  // With the form gone, the saved recommendation is back as the summary.
+  expect(screen.getByText(application.managerRecommendation!.reasoning)).toBeVisible();
+});
+
+it("keeps the saved recommendation visible while the editor is loading", async () => {
+  const user = userEvent.setup();
+  render(<EditableRecommendation ready={false} onSave={vi.fn()} />, {
+    wrapper: GrantmakingMessagesProvider,
+  });
+  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
+
+  expect(screen.getByText("Preparing editor…")).toBeVisible();
+  expect(screen.getByText(application.managerRecommendation!.reasoning)).toBeVisible();
+});
+
+it("shows the form, not a stale retained notice, when reopened after another tab cleared the draft", async () => {
+  const user = userEvent.setup();
+
+  const Tabs = () => {
+    const [draft, setDraft] = useState<RecommendationDraft | undefined>({
+      position: "Fund",
+      amount: "20000",
+      reasoning: "Keep this.",
+    });
+    return (
+      <>
+        <button onClick={() => setDraft(undefined)}>Clear from another tab</button>
+        <RecommendationEditor
+          application={application}
+          round={round}
+          disabled={false}
+          draft={draft}
+          onDraftChange={setDraft}
+          onSave={async () => ({ status: "signed_out" })}
+        />
+      </>
+    );
+  };
+
+  render(<Tabs />, { wrapper: GrantmakingMessagesProvider });
+  await user.click(screen.getByRole("button", { name: /Resume editing recommendation for/ }));
+  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+  expect(await screen.findByText(/Sign in again/)).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Clear from another tab" }));
+  expect(screen.queryByText(/Sign in again/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
+
+  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeVisible();
+  expect(screen.queryByText(/Sign in again/)).not.toBeInTheDocument();
 });
 
 it("recovers a withdrawn application's retained recommendation without offering a save", async () => {
@@ -713,4 +770,97 @@ it("keeps newer shared writing when a pending save closes the editor", async () 
   await act(async () => finish(null));
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
   expect(onDraftChange).not.toHaveBeenCalledWith(undefined);
+});
+
+const sectionTitles = () =>
+  within(screen.getByRole("form"))
+    .getAllByRole("heading", { level: 3 })
+    .map((heading) => heading.textContent);
+
+it.each([
+  {
+    name: "a saved recommendation above the draft and its budget impact when revising",
+    saved: true,
+    open: /Edit recommendation for/,
+    titles: ["Saved recommendation", "Your recommendation", "Budget impact"],
+  },
+  {
+    name: "only the draft and its budget impact for a first recommendation",
+    saved: false,
+    open: /Add recommendation for/,
+    titles: ["Your recommendation", "Budget impact"],
+  },
+])("sets apart $name as sections", async ({ saved, open, titles }) => {
+  const user = userEvent.setup();
+  render(
+    <EditableRecommendation
+      application={{
+        ...application,
+        managerRecommendation: saved ? application.managerRecommendation : null,
+      }}
+      onSave={vi.fn()}
+    />,
+    { wrapper: GrantmakingMessagesProvider },
+  );
+  await user.click(screen.getByRole("button", { name: open }));
+
+  expect(sectionTitles()).toEqual(titles);
+  // The saved recommendation shows once, in its own section, while the form is open.
+  const reasoning = application.managerRecommendation!.reasoning;
+  expect(screen.queryAllByText(reasoning, { ignore: "textarea" })).toHaveLength(saved ? 1 : 0);
+  if (saved) {
+    expect(
+      within(screen.getByRole("region", { name: "Saved recommendation" })).getByText(reasoning),
+    ).toBeVisible();
+  }
+  expect(
+    within(screen.getByRole("region", { name: "Your recommendation" })).getByRole("textbox", {
+      name: "Reasoning",
+    }),
+  ).toBeVisible();
+  expect(
+    within(screen.getByRole("region", { name: "Budget impact" })).getByRole("status", {
+      name: "Budget preview",
+    }),
+  ).toBeVisible();
+});
+
+it("shows the newer saved recommendation after a concurrent change refreshes the record", async () => {
+  const user = userEvent.setup();
+  const draft = {
+    position: "Fund",
+    amount: "20000",
+    reasoning: "My unfinished reasoning.",
+  } as const;
+
+  const editor = (reasoning: string, conflict?: { kind: "record_changed"; revision: string }) => (
+    <RecommendationEditor
+      application={{
+        ...application,
+        managerRecommendation: { ...application.managerRecommendation!, reasoning },
+      }}
+      round={round}
+      draft={draft}
+      conflict={conflict}
+      onDraftChange={vi.fn()}
+      onSave={vi.fn()}
+    />
+  );
+
+  const view = render(editor("The first saved reasoning."), {
+    wrapper: GrantmakingMessagesProvider,
+  });
+  await user.click(screen.getByRole("button", { name: /Resume editing recommendation for/ }));
+  expect(screen.getByRole("region", { name: "Saved recommendation" })).toHaveTextContent(
+    "The first saved reasoning.",
+  );
+
+  view.rerender(editor("Someone else saved this.", { kind: "record_changed", revision: "2" }));
+
+  expect(screen.getByRole("region", { name: "Saved recommendation" })).toHaveTextContent(
+    "Someone else saved this.",
+  );
+  expect(screen.getByRole("textbox", { name: "Reasoning" })).toHaveValue(
+    "My unfinished reasoning.",
+  );
 });

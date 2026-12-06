@@ -10,6 +10,7 @@ import { decodeRoundView, encodeRoundOverview } from "@merit/grantmaking/api";
 import type { FundingRoundOverviewData, RoundView } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
 import { add, fromMinorUnits, subtract } from "@merit/money";
+import { RecommendationJudgment } from "@merit/recommendations-web/judgment";
 
 import { GrantmakingMessagesProvider } from "../../messages";
 import { ApplicationContainedPreview } from "../../testing/application-preview";
@@ -59,7 +60,7 @@ const twoVersions = [version(2, amendedDecision), version(1, firstDecision)];
 
 type PreviewProps = Omit<
   ComponentProps<typeof DecisionEditor>,
-  "round" | "application" | "onSave" | "versions" | "onDraftChange"
+  "round" | "application" | "onSave" | "versions" | "onDraftChange" | "renderRecommendation"
 > & {
   round: FundingRoundOverviewData;
   application: { id: string };
@@ -101,6 +102,13 @@ const EditablePreview = ({ versions: encodedVersions, ...args }: PreviewProps) =
       <DecisionEditor
         {...args}
         versions={versions}
+        renderRecommendation={(recommendation) => (
+          <RecommendationJudgment
+            recommendation={recommendation}
+            manager={round.manager}
+            applicationVersion={application.version}
+          />
+        )}
         draft={draft}
         onDraftChange={setDraft}
         application={application}
@@ -184,6 +192,77 @@ export const RecordFirstDecision: Story = {
     await expect(canvas.getByRole("status", { name: "Budget preview" })).toHaveTextContent(
       /Available with this decision\s*€8,000/,
     );
+  },
+};
+
+const roundWith = (
+  change: (application: RoundView["applications"][number]) => RoundView["applications"][number],
+) => {
+  const round = getExampleRound();
+  return encodeRoundOverview({
+    ...round,
+    applications: round.applications.map((application) =>
+      application.id === "A1" ? change(application) : application,
+    ),
+  });
+};
+
+/** Without a recommendation the section says so, and a decision still starts blank. */
+export const NoRecommendation: Story = {
+  args: { round: roundWith((application) => ({ ...application, managerRecommendation: null })) },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /Record decision for/ }));
+
+    const recommendation = within(canvas.getByRole("region", { name: "Manager recommendation" }));
+    await expect(
+      recommendation.getByText("No recommendation saved. A decision does not need one."),
+    ).toBeVisible();
+    await expect(canvas.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  },
+};
+
+const longReasoning = [
+  "The pilot reached more people than any other proposal this round, and the hall has confirmed every date.",
+  "I recommend funding in full, with reporting on unique participants and repeat attendance, because the pilot counted attendances but not people. Without that, the committee cannot tell whether the same few residents are returning or the programme is widening its reach.",
+  "If the committee prefers a smaller award, the volunteer coordination budget is the line to review first.",
+].join("\n\n");
+
+/** A multi-paragraph recommendation and long conditions wrap inside their sections. */
+export const LongReasoning: Story = {
+  args: {
+    round: roundWith((application) => ({
+      ...application,
+      managerRecommendation: {
+        ...application.managerRecommendation!,
+        reasoning: longReasoning,
+      },
+    })),
+    versions: [
+      version(1, {
+        ...amendedDecision,
+        changeExplanation: undefined,
+        conditions:
+          "Confirm the dates with the community hall in writing before the first session, report unique participants and repeat attendance after the sixth session, and share the volunteer rota with the programme officer.",
+      }),
+    ],
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /Change decision for/ }));
+
+    const recommendation = within(canvas.getByRole("region", { name: "Manager recommendation" }));
+    await expect(recommendation.getByText(/widening its reach/)).toBeVisible();
+    await expect(canvas.getByRole("region", { name: "Current decision" })).toBeVisible();
+  },
+};
+
+/** Amending shows the saved decision above the form, with the recommendation above that. */
+export const AmendDecision: Story = {
+  args: { versions: twoVersions },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /Change decision for/ }));
+
+    await expect(canvas.getByRole("region", { name: "Current decision" })).toBeVisible();
+    await expect(canvas.getByRole("region", { name: "Budget impact" })).toBeVisible();
   },
 };
 

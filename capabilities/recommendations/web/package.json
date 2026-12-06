@@ -9,6 +9,7 @@
     "./messages": "./src/messages.tsx",
     "./editor": "./src/views/recommendations/recommendation-editor.tsx",
     "./work": "./src/work.ts",
+    "./judgment": "./src/judgment.ts",
     "./contracts": "./src/contracts/recommendations.ts",
     "./drafts": "./src/controllers/recommendations/recommendation-drafts.tsx",
     "./message-content": "./src/views/recommendations/messages.en.ts",
