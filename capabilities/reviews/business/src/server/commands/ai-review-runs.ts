@@ -1,5 +1,6 @@
 import { lockApplicationCase } from "@merit/applications/locks";
 import type { DatabaseRunner, Transaction } from "@merit/db";
+import { walkKeysetPages } from "@merit/db/paging";
 import { actorProvenance, type Actor } from "@merit/identity";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { writeWorkspace } from "@merit/organizations/transactions";
@@ -35,18 +36,12 @@ export const reconcileAiReviewRuns = async ({
   database: DatabaseRunner;
   start: WorkSignal;
 }): Promise<void> => {
-  const pageSize = 100;
-  let after: AiReviewRunWork | undefined;
-  for (;;) {
-    const page = await database((db) => listPendingAiReviewRuns(db, after, pageSize));
-    for (const { organizationId, runId } of page) {
-      await start({ organizationId, runId });
-    }
-    after = page.at(-1);
-    if (page.length < pageSize || !after) {
-      return;
-    }
-  }
+  await walkKeysetPages<AiReviewRunWork>(
+    (limit, after) => database((db) => listPendingAiReviewRuns(db, after, limit)),
+    async (work) => {
+      await start(work);
+    },
+  );
 };
 
 const missing = { status: "not_found" } as const;

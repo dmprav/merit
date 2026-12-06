@@ -1,6 +1,6 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
-import { pageOf } from "./paging";
+import { pageOf, walkKeysetPages } from "./paging";
 
 const rows = [{ id: "a" }, { id: "b" }, { id: "c" }];
 
@@ -14,4 +14,10 @@ it("drops the extra row and returns the cursor of the last kept row", () => {
 
 it("returns an empty page without a cursor", () => {
   expect(pageOf([], 2, (row: { id: string }) => row.id)).toEqual({ entries: [], next: null });
+});
+
+it("stops a keyset walk when visiting a row fails", async () => {
+  const visit = vi.fn().mockRejectedValue(new Error("start failed"));
+  await expect(walkKeysetPages(async () => rows, visit)).rejects.toThrow("start failed");
+  expect(visit).toHaveBeenCalledExactlyOnceWith(rows[0]);
 });
