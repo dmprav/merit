@@ -69,14 +69,14 @@ export const createAccountDemoServices = (
     if (result.status !== "ready") {
       return result;
     }
-    // MCP keeps its own result: the "What changed" application and the example round.
+    // MCP keeps its own result: the "What changed" application and the example round, which the
+    // guide confirms in the actor's workspace.
     const { guide, ...ready } = await demoDestination(database, result.workspace, actor);
     const application = guide.chapters.whatChanged.destination;
-    const budgetCall = guide.chapters.commitWithinBudget.destination;
     return {
       ...ready,
       ...(application ? { applicationRef: application.applicationRef } : {}),
-      ...(budgetCall ? { roundRef: (await demoGuideCandidates(result.workspace.id)).roundId } : {}),
+      ...(guide.roundRef ? { roundRef: guide.roundRef } : {}),
     };
   },
 });

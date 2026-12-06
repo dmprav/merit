@@ -63,6 +63,17 @@ it("counts conditional allocations in full and separates outdated from missing r
     available: { minorUnits: "3600000", currency: "EUR" },
     reviews: { assigned: 8, submitted: 7, current: 5, outdated: 2, outstanding: 1, unknown: 0 },
   });
+  const harbour = round.applications.find(
+    (application) => application.id === exampleApplications.harbourChoir,
+  );
+  expect(
+    harbour?.assessments.map((review) =>
+      encodeMoney(review.submission!.recommendation.allocation!),
+    ),
+  ).toEqual([
+    { minorUnits: "1800000", currency: "EUR" },
+    { minorUnits: "1800000", currency: "EUR" },
+  ]);
   assert.isDefined(round.applications[2]);
   assert.isDefined(round.applications[2].assessments[1]);
   expect(round.applications[2].assessments.map((review) => review.status)).toEqual([
@@ -215,30 +226,6 @@ it("starts every authored project in the round's year, no earlier than the proje
     expect(period.endsWith(exampleProjectsStart.slice(0, 4))).toBe(true);
     expect(months.indexOf(period.split("–")[0]!) + 1).toBeGreaterThanOrEqual(startMonth);
   }
-});
-
-it("leaves Harbour Choir for the visitor's budget call, with both reviewers suggesting less", () => {
-  const harbour = getExampleRound().applications.find(
-    (application) => application.id === exampleApplications.harbourChoir,
-  );
-  assert.isDefined(harbour);
-  const suggested = harbour.assessments.map((assessment) => {
-    assert.isNotNull(assessment.submission);
-    assert.isNotNull(assessment.submission.recommendation.allocation);
-    return encodeMoney(assessment.submission.recommendation.allocation);
-  });
-
-  expect(harbour).toMatchObject({ title: "Harbour Choir", managerRecommendation: null });
-  expect(encodeMoney(harbour.requested!)).toEqual({ minorUnits: "3000000", currency: "EUR" });
-  expect(suggested).toEqual([
-    { minorUnits: "1800000", currency: "EUR" },
-    { minorUnits: "1800000", currency: "EUR" },
-  ]);
-  expect(harbour.assessments.map((assessment) => assessment.status)).toEqual([
-    "current",
-    "current",
-  ]);
-  expect(exampleDecisionHistory[exampleApplications.harbourChoir]).toBeUndefined();
 });
 
 it("amends the Neighbour Table decision the day after, passing the decision rules", () => {

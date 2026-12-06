@@ -52,6 +52,8 @@ export type DemoGuideChapter<K extends DemoGuideChapterId> = {
 };
 
 export type DemoGuide = {
+  /** The example round when it exists in a workspace the actor works on; null otherwise. */
+  roundRef: string | null;
   /** The round's committee meeting as a calendar date; null when the round is unresolved. */
   meetingDate: string | null;
   chapters: { [K in DemoGuideChapterId]: DemoGuideChapter<K> };

@@ -31,6 +31,7 @@ export const demoGuide = ({
   missing = [],
   meetingDate = "2027-01-26",
 }: { missing?: readonly DemoGuideChapterId[]; meetingDate?: string | null } = {}): DemoGuide => ({
+  roundRef: "round-1",
   meetingDate,
   chapters: mapDemoGuideChapters<"chapter">((id) => ({
     destination: missing.includes(id) ? null : example.chapters[id].candidate,

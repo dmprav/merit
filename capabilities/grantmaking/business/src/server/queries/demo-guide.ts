@@ -18,7 +18,7 @@ const demoGuideInput = z.strictObject({ workspaceSlug: workspaceSlugSchema });
 
 const confirmedGuide = (
   candidates: DemoGuideCandidates,
-  records: { meetingDate: string | null; applicationIds: string[] } | null,
+  records: { roundId: string | null; meetingDate: string | null; applicationIds: string[] } | null,
 ): DemoGuide => {
   // Activity needs no seeded record: it opens for anyone who can read the workspace.
   const exists = (destination: DemoGuideDestination) => {
@@ -31,6 +31,7 @@ const confirmedGuide = (
   };
 
   return {
+    roundRef: records?.roundId ?? null,
     meetingDate: records?.meetingDate ?? null,
     chapters: mapDemoGuideChapters<"chapter">((id) => {
       const { candidate, facts } = candidates.chapters[id];

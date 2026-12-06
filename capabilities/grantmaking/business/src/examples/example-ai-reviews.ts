@@ -1,13 +1,13 @@
 import type { AiReviewOutput } from "@merit/reviews/domain";
 
 import {
-  budget,
-  connection,
-  demand,
-  readiness,
-  review,
-} from "./applications/example-ai-review-support";
-import { exampleHarbourChoirAiReview } from "./applications/example-harbour-choir-ai-review";
+  exampleCriterionBudget,
+  exampleCriterionConnection,
+  exampleCriterionDemand,
+  exampleCriterionReadiness,
+  preparedReview,
+} from "./ai-reviews/example-ai-review-support";
+import { exampleHarbourChoirAiReview } from "./ai-reviews/example-harbour-choir-ai-review";
 import { exampleApplications } from "./example-labels";
 
 /** Prepared AI reviews of the fictional applications. The demo never calls a provider. Every quote
@@ -15,10 +15,10 @@ import { exampleApplications } from "./example-labels";
 export const exampleAiReviewProvider = { provider: "Example", model: "Prepared example" } as const;
 
 export const exampleAiReviews: Record<string, AiReviewOutput> = {
-  [exampleApplications.neighbourTable]: review({
+  [exampleApplications.neighbourTable]: preparedReview({
     criteria: [
       {
-        criterionId: connection,
+        criterionId: exampleCriterionConnection,
         claims: [
           {
             text: "A weekly shared meal gives residents a regular reason to meet over 24 weeks.",
@@ -49,7 +49,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: demand,
+        criterionId: exampleCriterionDemand,
         claims: [
           {
             text: "The pilot's attendance figure cannot show how many different residents it reached.",
@@ -76,7 +76,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: readiness,
+        criterionId: exampleCriterionReadiness,
         claims: [
           {
             text: "The venue dates are confirmed.",
@@ -103,7 +103,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: budget,
+        criterionId: exampleCriterionBudget,
         claims: [
           {
             text: "The request is itemised and food is the largest line.",
@@ -132,10 +132,10 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
     position: "Fund",
     amount: { minorUnits: "2400000", currency: "EUR" },
   }),
-  [exampleApplications.rideTogether]: review({
+  [exampleApplications.rideTogether]: preparedReview({
     criteria: [
       {
-        criterionId: connection,
+        criterionId: exampleCriterionConnection,
         claims: [
           {
             text: "Shared journeys are meant to build connections as well as reach activities.",
@@ -153,7 +153,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: demand,
+        criterionId: exampleCriterionDemand,
         claims: [
           {
             text: "A survey shows transport is a barrier for most prospective participants.",
@@ -171,7 +171,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: readiness,
+        criterionId: exampleCriterionReadiness,
         claims: [
           {
             text: "The accessible vehicle is not yet secured.",
@@ -189,7 +189,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: ["The transport budget is provisional."],
       },
       {
-        criterionId: budget,
+        criterionId: exampleCriterionBudget,
         claims: [
           {
             text: "Transport is most of the request, and the applicant calls it provisional.",
@@ -221,10 +221,10 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
     position: "Fund with a condition",
     amount: { minorUnits: "2800000", currency: "EUR" },
   }),
-  [exampleApplications.workshopSaturdays]: review({
+  [exampleApplications.workshopSaturdays]: preparedReview({
     criteria: [
       {
-        criterionId: connection,
+        criterionId: exampleCriterionConnection,
         claims: [
           {
             text: "The social element is central to the workshops.",
@@ -242,7 +242,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: demand,
+        criterionId: exampleCriterionDemand,
         claims: [
           {
             text: "Interest is real but not yet confirmed.",
@@ -260,7 +260,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: [],
       },
       {
-        criterionId: readiness,
+        criterionId: exampleCriterionReadiness,
         claims: [
           {
             text: "The replacement venue is not booked, so dates are not fixed.",
@@ -278,7 +278,7 @@ export const exampleAiReviews: Record<string, AiReviewOutput> = {
         concerns: ["Bookings cannot open until the venue is confirmed."],
       },
       {
-        criterionId: budget,
+        criterionId: exampleCriterionBudget,
         claims: [
           {
             text: "The request rose by €4,000 for venue hire.",

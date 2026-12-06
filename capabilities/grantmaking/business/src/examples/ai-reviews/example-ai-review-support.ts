@@ -3,7 +3,12 @@ import { aiReviewOutputSchema, type AiReviewOutput } from "@merit/reviews/domain
 import { exampleRound } from "../example-data";
 
 // The review schema rejects a missing criterion ID when the module loads.
-export const [connection, demand, readiness, budget] = exampleRound.criteria.map(({ id }) => id);
+export const [
+  exampleCriterionConnection,
+  exampleCriterionDemand,
+  exampleCriterionReadiness,
+  exampleCriterionBudget,
+] = exampleRound.criteria.map(({ id }) => id);
 
 const fieldSources = new Set(["title", "applicant", "requested", "projectPeriod", "submittedOn"]);
 
@@ -14,7 +19,7 @@ type PreparedReview = {
 };
 
 /** Prepared reviews quote an answer's response, and a field citation quotes that field. */
-export const review = <T extends PreparedReview>(value: T): AiReviewOutput => {
+export const preparedReview = <T extends PreparedReview>(value: T): AiReviewOutput => {
   for (const section of value.criteria) {
     for (const claim of section.claims) {
       for (const citation of claim.citations) {

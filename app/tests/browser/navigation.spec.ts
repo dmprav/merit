@@ -163,7 +163,7 @@ test(
     await expect(
       page
         .getByRole("status")
-        .filter({ hasText: `${4 + preceding} of ${4 + preceding} applications` }),
+        .filter({ hasText: `${5 + preceding} of ${5 + preceding} applications` }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Next year's meals", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add application", exact: true })).toBeDisabled();
@@ -175,7 +175,7 @@ test(
     await expect(
       page
         .getByRole("status")
-        .filter({ hasText: `${3 + preceding} of ${4 + preceding} applications` }),
+        .filter({ hasText: `${4 + preceding} of ${5 + preceding} applications` }),
     ).toBeVisible();
     if (testInfo.project.use.isMobile) {
       await page.getByRole("button", { name: /Sort applications/ }).click();
@@ -208,7 +208,7 @@ test(
     await expect(
       page
         .getByRole("status")
-        .filter({ hasText: `${3 + preceding} of ${4 + preceding} applications` }),
+        .filter({ hasText: `${4 + preceding} of ${5 + preceding} applications` }),
     ).toBeVisible();
     await page.evaluate(() => {
       window.scrollTo(0, 0);
@@ -245,7 +245,7 @@ test(
     await expect(
       page
         .getByRole("status")
-        .filter({ hasText: `${3 + preceding} of ${5 + preceding} applications` }),
+        .filter({ hasText: `${4 + preceding} of ${6 + preceding} applications` }),
     ).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
@@ -524,7 +524,7 @@ test("application list preserves search, filter, sort, and position when returni
     await page.getByRole("button", { name: "Requested", exact: true }).click();
   }
 
-  await expect(page.getByRole("status").filter({ hasText: "1 of 3 applications" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "1 of 4 applications" })).toBeVisible();
 
   await scrollBy(page, roundRegions, 80);
   // Keyboard focus brings a row partly beneath the sticky toolbar and table head fully into view.
@@ -580,7 +580,7 @@ test("application list preserves search, filter, sort, and position when returni
 
   await expect(
     page.getByRole("table", { name: "Applications", exact: true }).getByRole("row"),
-  ).toHaveCount(4);
+  ).toHaveCount(5);
 
   await page.screenshot({ path: testInfo.outputPath("application-list.png"), fullPage: true });
 

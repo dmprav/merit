@@ -1,10 +1,16 @@
-import { budget, connection, demand, readiness, review } from "./example-ai-review-support";
+import {
+  exampleCriterionBudget,
+  exampleCriterionConnection,
+  exampleCriterionDemand,
+  exampleCriterionReadiness,
+  preparedReview,
+} from "./example-ai-review-support";
 
 /** Harbour Choir's prepared review. Every quote is verbatim from its example material. */
-export const exampleHarbourChoirAiReview = review({
+export const exampleHarbourChoirAiReview = preparedReview({
   criteria: [
     {
-      criterionId: connection,
+      criterionId: exampleCriterionConnection,
       claims: [
         {
           text: "Open rehearsals give older adults who live alone a regular place to meet.",
@@ -29,7 +35,7 @@ export const exampleHarbourChoirAiReview = review({
       concerns: [],
     },
     {
-      criterionId: demand,
+      criterionId: exampleCriterionDemand,
       claims: [
         {
           text: "A waiting list shows demand beyond the current choir.",
@@ -47,7 +53,7 @@ export const exampleHarbourChoirAiReview = review({
       concerns: [],
     },
     {
-      criterionId: readiness,
+      criterionId: exampleCriterionReadiness,
       claims: [
         {
           text: "The people and the rehearsal venue are in place; the concert date is provisional.",
@@ -69,7 +75,7 @@ export const exampleHarbourChoirAiReview = review({
       concerns: [],
     },
     {
-      criterionId: budget,
+      criterionId: exampleCriterionBudget,
       claims: [
         {
           text: "The conductor is the largest cost, and the concert is a small part of the request.",

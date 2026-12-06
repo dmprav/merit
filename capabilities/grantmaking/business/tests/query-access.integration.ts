@@ -68,6 +68,7 @@ const guideCandidates = ({ roundId, applicationId }: Records): DemoGuideCandidat
 });
 
 const unresolvedGuide = (candidates: DemoGuideCandidates) => ({
+  roundRef: null,
   meetingDate: null,
   chapters: Object.fromEntries(
     demoGuideChapterIds.map((id) => [

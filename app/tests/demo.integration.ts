@@ -22,7 +22,6 @@ import {
   ensureFundingExampleAuthors,
   fundingExampleAuthor,
   fundingExampleIntakeAuthor,
-  demoGuideCandidates,
   fundingExampleIds,
   seedFundingExample,
 } from "@merit/grantmaking/server/demo";
@@ -319,14 +318,14 @@ test("web and MCP share the hourly demo allowance across starts and resets", asy
   for (const id of demoGuideChapterIds) {
     expect(state.guide.chapters[id].destination, id).not.toBeNull();
   }
-  // MCP keeps its own result shape, naming the "What changed" application and the example round.
+  // MCP keeps its own result shape, naming the "What changed" application and the confirmed round.
   const { guide, ...ready } = state;
   expect(
     await createAccountDemoServices(database, "192.0.2.2").start(actor, { fresh: false }),
   ).toEqual({
     ...ready,
     applicationRef: guide.chapters.whatChanged.destination?.applicationRef,
-    roundRef: (await demoGuideCandidates(current.workspace.id)).roundId,
+    roundRef: guide.roundRef,
   });
 });
 

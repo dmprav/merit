@@ -15,8 +15,7 @@ export const exampleHarbourChoir = {
   title: "Harbour Choir",
   version: 1,
   requested: exampleHarbourChoirRequest,
-  summary:
-    "Weekly open rehearsals and a summer harbour concert for older adults who live alone. Both reviewers suggest €18,000.",
+  summary: "Weekly open rehearsals and a summer harbour concert for older adults who live alone.",
   submission: {
     version: 1,
     organization: "Harbour Community Choir",
