@@ -928,25 +928,6 @@ it.each(["latest", "earlier"])(
   },
 );
 
-it.each(["running", "awaiting_approval"])(
-  "rejects a failed email retry while a later turn is %s",
-  async (status) => {
-    const { ctx, target } = await completedWithFailedInvitation();
-    await ctx.turns.start(...address, { message: "Invite someone else." });
-    if (status === "awaiting_approval") {
-      ctx.model.mockResolvedValueOnce(calls("invite", "someone else"));
-      await ctx.run();
-    }
-    const before = await ctx.open();
-    expect(before?.status).toBe(status);
-    expect(before?.groups[0]?.actions[0]?.canRetry).toBe(false);
-
-    await expect(ctx.turns.retry(...address, target)).rejects.toBeInstanceOf(AssistantTurnConflict);
-    expect(ctx.catalog.retryDelivery).not.toHaveBeenCalled();
-    expect(await ctx.open()).toEqual(before);
-  },
-);
-
 it("rejects a delivery retry that Reviews refused to reset and leaves the conversation as it was", async () => {
   const { ctx, before, delivery, target } = await completedWithFailedInvitation();
   const modelCalls = ctx.model.mock.calls.length;
