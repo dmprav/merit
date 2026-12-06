@@ -17,6 +17,10 @@ describe("landing preview", () => {
       proposed: round.totals.proposed,
       remaining: round.totals.remaining,
     });
+    expect(preview.round.applications.find((item) => item.id === "A1")).toMatchObject({
+      title: "Neighbour Table",
+      reviews: { current: 1, outdated: 1, outstanding: 0, unknown: 0 },
+    });
     expect(preview.round.applications.find((item) => item.id === "A3")).toMatchObject({
       title: "Workshop Saturdays",
       reviews: { current: 0, outdated: 1, outstanding: 1, unknown: 0 },

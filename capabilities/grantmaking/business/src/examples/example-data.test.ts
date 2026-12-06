@@ -4,6 +4,7 @@ import { encodeMoney, sum, parseMoney } from "@merit/money";
 import { aiReviewInput, verifyAiReviewOutput } from "@merit/reviews/domain";
 
 import { exampleAiReviewProvider, exampleAiReviews } from "./example-ai-reviews";
+import { criteria, criteriaVersion1 } from "./example-criteria";
 import { exampleProjectsStart } from "./example-data";
 import { getExampleRound } from "./get-example-round";
 
@@ -89,6 +90,21 @@ it("leaves only Sam Morgan's Neighbour Table assessment on the first criteria ve
   expect(round.criteriaHistory[0]?.criteria.map(({ id }) => id)).toEqual(
     round.criteria.map(({ id }) => id),
   );
+});
+
+it("differs between criteria versions only in the Community connection description", () => {
+  const changed = criteria.flatMap((criterion, index) => {
+    const earlier = criteriaVersion1[index]!;
+    return Object.keys(criterion)
+      .filter(
+        (field) =>
+          criterion[field as keyof typeof criterion] !== earlier[field as keyof typeof earlier],
+      )
+      .map((field) => `${criterion.title}.${field}`);
+  });
+
+  expect(criteria).toHaveLength(criteriaVersion1.length);
+  expect(changed).toEqual(["Community connection.description"]);
 });
 
 it("keeps each read independent", () => {

@@ -7,9 +7,9 @@ import { seedExampleContacts } from "@merit/contacts/server/demo";
 import { sha256Hex } from "@merit/crypto";
 import type { Database, Transaction } from "@merit/db";
 import { encodeDecision } from "@merit/decisions/domain";
-import { encodeMoney } from "@merit/money";
+import { encodeMoney, toDecimal } from "@merit/money";
 import { insertAiReview } from "@merit/reviews/server/demo";
-import { encodeRound } from "@merit/rounds/domain";
+import { decodeRound, encodeRound } from "@merit/rounds/domain";
 import { insertPreparedRound, recordPreparedRoundChange } from "@merit/rounds/server/demo";
 
 import { decodeApplication, encodeRoundOverview } from "../domain/encoding";
@@ -226,53 +226,60 @@ const seedExampleApplication = async (
 
 /**
  * Dana Reed cut the budget before any submission, then revised the criteria after the first
- * assessment. The round row holds the final state; each event records the step that led to it.
+ * assessment. The round starts as it was authored (version 1, €70,000) and each change is replayed
+ * through the rounds rules, so the history is what an edit would have recorded.
  */
 const seedRoundHistory = async (
   db: Transaction,
   options: {
     organizationId: string;
-    roundId: string;
     snapshot: ReturnType<typeof encodeRound>;
     authors: FundingExampleAuthors;
     days: number;
   },
 ) => {
-  const { organizationId, roundId, snapshot, authors, days } = options;
-  const [original, revised] = snapshot.criteriaHistory;
-  if (!original || !revised) {
-    throw new Error("The example round needs two criteria versions.");
+  const { organizationId, snapshot, authors, days } = options;
+  const [original] = snapshot.criteriaHistory;
+  if (!original) {
+    throw new Error("The example round needs its first criteria version.");
   }
-  const beforeCut = {
-    ...snapshot,
-    budget: encodeMoney(exampleRoundChanges.budget.before),
-    criteriaVersion: original.version,
-    criteria: original.criteria,
-    criteriaHistory: [original],
-  };
-  const budgetCut = { ...beforeCut, budget: snapshot.budget };
-  const common = {
-    organizationId,
-    roundId,
-    actorUserId: authors.preparedByUserId,
-  };
-  await recordPreparedRoundChange(db, {
+  const finalBudget = decodeRound(snapshot).budget;
+  if (!finalBudget) {
+    throw new Error("The example round needs a budget.");
+  }
+  const common = { organizationId, actorUserId: authors.preparedByUserId };
+  const cut = await recordPreparedRoundChange(db, {
     ...common,
-    revision: 1,
-    action: "budget",
-    reason: exampleRoundChanges.budget.reason,
-    before: beforeCut,
-    after: budgetCut,
+    round: decodeRound({
+      ...snapshot,
+      budget: encodeMoney(exampleRoundChanges.budget.before),
+      criteriaVersion: original.version,
+      criteria: original.criteria,
+      criteriaHistory: [original],
+    }),
+    change: {
+      section: "budget",
+      amount: toDecimal(finalBudget),
+      reason: exampleRoundChanges.budget.reason,
+    },
     recordedAt: shiftInstant(new Date(exampleRoundChanges.budget.recordedAt), days),
   });
-  await recordPreparedRoundChange(db, {
+  const revised = await recordPreparedRoundChange(db, {
     ...common,
-    revision: 2,
-    action: "criteria",
-    before: budgetCut,
-    after: snapshot,
+    round: cut,
+    change: {
+      section: "criteria",
+      criteria: snapshot.criteria.map((criterion) => ({
+        id: criterion.id,
+        title: criterion.title,
+        description: criterion.description ?? "",
+      })),
+    },
     recordedAt: shiftInstant(new Date(exampleRoundChanges.criteria.recordedAt), days),
   });
+  if (JSON.stringify(encodeRound(revised)) !== JSON.stringify(snapshot)) {
+    throw new Error("The replayed round history must end at the prepared round.");
+  }
 };
 
 /**
@@ -308,7 +315,7 @@ export const seedFundingExample = async (
   const { applications: items } = encodeRoundOverview(example);
   const snapshot = encodeRound({ ...example, id: ids.roundId });
   await insertPreparedRound(db, { organizationId, managerUserId, snapshot });
-  await seedRoundHistory(db, { organizationId, roundId: ids.roundId, snapshot, authors, days });
+  await seedRoundHistory(db, { organizationId, snapshot, authors, days });
 
   for (const [position, application] of items.entries()) {
     await seedExampleApplication(db, {

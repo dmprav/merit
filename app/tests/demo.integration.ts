@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
 import { createFundingApplication } from "@merit/applications/server";
@@ -11,6 +11,7 @@ import { demoGuideChapterIds } from "@merit/grantmaking/api";
 import {
   getFundingRoundPage,
   getFundingApplicationPage,
+  listFundingRoundHistory,
   listFundingRounds,
   listWorkspaceActivity,
   roundBudgetHistory,
@@ -36,6 +37,7 @@ import { seedWorkspace } from "@merit/organizations/testing";
 import { saveFundingRecommendation } from "@merit/recommendations/server";
 import { aiReviews } from "@merit/reviews/schema";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
+import { fundingRounds } from "@merit/rounds/schema";
 import { databaseTest as test } from "@merit/test-support/database";
 
 import { removeExpiredDemoData } from "../src/server/demo/demo-cleanup.server";
@@ -424,6 +426,25 @@ test("prepares a round history: a budget cut, a criteria revision and two author
     ["round.budget_changed", "Dana Reed"],
   ]);
 
+  // The seeded changes took the round's revisions in order, as edits would have.
+  const history = await listFundingRoundHistory(db, actor, { workspaceSlug, roundId: ids.roundId });
+  assert(history.status === "ok");
+  expect(history.entries.map((entry) => entry.revision)).toEqual([1, 2]);
+  expect(
+    (await db.select({ revision: fundingRounds.revision }).from(fundingRounds)).map(
+      (row) => row.revision,
+    ),
+  ).toContain(2);
+  const material = await db.execute<{ recorded_by_user_id: string | null }>(
+    sql`select m.recorded_by_user_id from material_versions m
+      join application_cases c on c.id = m.case_id
+      where c.organization_id = ${started.workspace.id}`,
+  );
+  expect(material.rows.length).toBeGreaterThan(3);
+  expect(new Set(material.rows.map((row) => row.recorded_by_user_id))).toEqual(
+    new Set([fundingExampleIntakeAuthor.id]),
+  );
+
   // Only Sam Morgan's Neighbour Table assessment rests on the earlier criteria.
   const flagged: string[][] = [];
   for (const publicId of Object.values(ids.applications)) {
@@ -498,11 +519,33 @@ test("prepared history has happened by the seed day and the committee meeting is
     expect(prepared.filter((date) => date >= seedDay)).toEqual([]);
   }
 
+  const actor = { userId: "alice" };
+  const workspaceSlug = seeded.workspace.slug;
+  const budget = await roundBudgetHistory(db, actor, { workspaceSlug, roundId: ids.roundId });
+  const activity = await listWorkspaceActivity(db, actor, { workspaceSlug });
+  assert(budget.status === "ok");
+  assert(activity.status === "ok");
+  const roundDates = datesIn({
+    budget: budget.entries,
+    activity: activity.entries.filter((entry) => entry.subject.type === "round"),
+  });
+
+  expect(roundDates).toHaveLength(3);
+  expect(roundDates.filter((date) => date >= seedDay)).toEqual([]);
+
   const decided = await getFundingApplicationPage(
     db,
     { userId: "alice" },
     { workspaceSlug: seeded.workspace.slug, publicId: ids.applications.A1! },
   );
+  const samAssessed = decided!.application.assessments.find(
+    (assessment) => assessment.reviewer === "Sam Morgan",
+  )!.submission!.date;
+  const criteriaChanged = activity.entries.find(
+    (entry) => entry.action === "round.criteria_changed",
+  )!;
+
+  expect(criteriaChanged.recordedAt.slice(0, 10) >= samAssessed!).toBe(true);
   const decisionDate = decided!.decision.versions[0]!.decision.decisionDate;
 
   expect(decisionDate >= decided!.application.submission!.submittedOn!).toBe(true);

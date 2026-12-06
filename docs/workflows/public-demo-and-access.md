@@ -97,7 +97,7 @@ Workshop Saturdays' revision; Dana made the recommendations, decision and round 
 the prepared work happened in the days before it was created, and the committee meets
 on the day the copy expires. The round title and project periods name the year the funded
 work starts, after that meeting.
-Search finds records and Activity shows changes made in this copy. Applications include
+Search finds records and Activity shows the prepared history and changes made in this copy. Applications include
 [prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);
 live runs and [chat](../guides/merit-ai.md) require a configured provider and workspace consent. Guidance describes the authored
 starting situation and does not restrict or repair the visitor's changes. Prepared
