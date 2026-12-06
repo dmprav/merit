@@ -17,12 +17,14 @@ test("headings step down by level and stay larger than the prose they introduce"
   const section = await fontSize(
     page.getByRole("heading", { level: 2, name: "Assessment criteria" }),
   );
-  const subsection = await fontSize(
-    page.getByRole("heading", { level: 3, name: "Community need" }),
-  );
-  const minor = await fontSize(page.getByRole("heading", { level: 4, name: "Evidence" }));
-  expect(section).toBeGreaterThan(subsection);
-  expect(subsection).toBeGreaterThan(minor);
+  const entryTitle = await fontSize(page.locator("dt").first());
+  expect(section).toBeGreaterThan(entryTitle);
+  await open(page, "patterns-sections--nesting");
+  const top = await fontSize(page.getByRole("heading", { level: 2 }));
+  const middle = await fontSize(page.getByRole("heading", { level: 3 }));
+  const minor = await fontSize(page.getByRole("heading", { level: 4 }));
+  expect(top).toBeGreaterThan(middle);
+  expect(middle).toBeGreaterThan(minor);
 
   // A section heading outranks the reading prose it introduces.
   await open(page, "patterns-page-composition--standard");
@@ -35,13 +37,12 @@ test("headings step down by level and stay larger than the prose they introduce"
   const criteria = await fontSize(
     page.getByRole("heading", { level: 2, name: "Assessment criteria" }),
   );
-  const criterion = await fontSize(page.locator("ul h3"));
-  const reading = await page
-    .locator("ul li p")
-    .first()
-    .evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize));
+  const entries = page.getByRole("region", { name: "Assessment criteria" });
+  expect(await entries.getByRole("heading").count()).toBe(1);
+  const criterion = await fontSize(entries.locator("dt"));
+  const description = await fontSize(entries.locator("dd"));
   expect(criteria).toBeGreaterThan(criterion);
-  expect(criterion).toBeGreaterThanOrEqual(reading);
+  expect(criterion).toBeGreaterThanOrEqual(description);
 });
 
 test("quiet pane headings read in the foreground colour", async ({ page }) => {

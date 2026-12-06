@@ -14,6 +14,7 @@ import {
 import { Icon } from "../../components/icon/icon";
 import { Reading, Stack } from "../../components/layout/layout";
 import { Notice } from "../../components/notice/notice";
+import { Text } from "../../components/text/text";
 import { ApplicationPage } from "../application-shell/application-shell";
 import { ConfirmationDialog } from "../confirmation-dialog/confirmation-dialog";
 import { PageHeader } from "../page-header/page-header";
@@ -93,19 +94,20 @@ export const SectionHeaders: Story = {
           <p className={styles.description}>Compare the applications in this round.</p>
         </Section>
         <Section title="Assessment criteria">
-          <Sections>
-            <Section title="Community need">
-              <Stack>
-                <Reading as="p">How clearly the proposal shows who it serves.</Reading>
-                <Section title="Evidence">
-                  <p className={styles.description}>Survey results and letters of support.</p>
-                </Section>
-              </Stack>
-            </Section>
-            <Section title="Deliverability">
-              <Reading as="p">Whether the plan, people and budget can deliver the work.</Reading>
-            </Section>
-          </Sections>
+          <Stack as="dl" gap={3}>
+            <div>
+              <dt>
+                <Text variant="emphasis">Community need</Text>
+              </dt>
+              <dd>How clearly the proposal shows who it serves.</dd>
+            </div>
+            <div>
+              <dt>
+                <Text variant="emphasis">Deliverability</Text>
+              </dt>
+              <dd>Whether the plan, people and budget can deliver the work.</dd>
+            </div>
+          </Stack>
         </Section>
         <Section
           title="Manager recommendation for Local Connections 2027"

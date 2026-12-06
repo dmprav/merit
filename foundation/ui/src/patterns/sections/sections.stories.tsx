@@ -208,21 +208,21 @@ export const Page: Story = {
 export const Nesting: Story = {
   render: () => (
     <div className={styles.page}>
-      <PageHeader title="Assessment guidance" />
+      <PageHeader title="Applicant guidance" />
       <Sections>
         <Section title="Purpose">
           <Reading as="p">Support projects that bring neighbours together.</Reading>
         </Section>
-        <Section title="Assessment criteria">
+        <Section title="Eligibility">
           <Sections>
-            <Section title="Community need">
+            <Section title="Applicant organisations">
               <Stack>
-                <Reading as="p">How clearly the proposal shows who it serves.</Reading>
+                <Reading as="p">Who may apply for funding in this round.</Reading>
                 <Sections>
-                  <Section title="Evidence">
-                    <Reading as="p">Survey results and letters of support.</Reading>
+                  <Section title="Registered charities">
+                    <Reading as="p">Registration number and latest accounts.</Reading>
                   </Section>
-                  <Section title="A long criterion title that wraps onto a second line in a narrow column">
+                  <Section title="A long section title that wraps onto a second line in a narrow column">
                     <Text as="p" variant="missing">
                       No guidance yet
                     </Text>
@@ -230,8 +230,8 @@ export const Nesting: Story = {
                 </Sections>
               </Stack>
             </Section>
-            <Section title="Deliverability">
-              <Reading as="p">Whether the plan, people and budget can deliver the work.</Reading>
+            <Section title="Eligible activities">
+              <Reading as="p">Work the funding may and may not pay for.</Reading>
             </Section>
           </Sections>
         </Section>
@@ -239,11 +239,13 @@ export const Nesting: Story = {
     </div>
   ),
   play: async ({ canvas }) => {
+    await expect(canvas.getByRole("heading", { level: 2, name: "Eligibility" })).toBeVisible();
     await expect(
-      canvas.getByRole("heading", { level: 2, name: "Assessment criteria" }),
+      canvas.getByRole("heading", { level: 3, name: "Applicant organisations" }),
     ).toBeVisible();
-    await expect(canvas.getByRole("heading", { level: 3, name: "Community need" })).toBeVisible();
-    await expect(canvas.getByRole("heading", { level: 4, name: "Evidence" })).toBeVisible();
+    await expect(
+      canvas.getByRole("heading", { level: 4, name: "Registered charities" }),
+    ).toBeVisible();
   },
 };
 
