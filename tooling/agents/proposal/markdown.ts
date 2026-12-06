@@ -1,5 +1,6 @@
 import { normalizeRepoPath } from "../../cli.ts";
 import type { MatchedMechanism } from "../../verification/architecture/mechanisms.ts";
+import type { RepoIdentity } from "../github/transport.ts";
 import type { ProposalInput, ProposalTierClassification, ProposalEvidence } from "./input.ts";
 
 /** A zero-width space splits a quoted comment opener, so only the real marker starts a parse match. */
@@ -18,20 +19,19 @@ const renderDetails = (summary: string, body: readonly string[]) => [
   "</details>",
 ];
 
-const renderDesignDetails = (
-  design: Extract<ProposalInput, { kind: "design" }>["design"],
-): string[] =>
-  renderDetails("Architecture design & sequencing (not auto-executed)", [
+const renderDesignDetails = ({
+  design,
+  change,
+}: Extract<ProposalInput, { kind: "design" }>): string[] =>
+  renderDetails("Design options and rollout", [
     "**Options:**",
     renderBullets(design.options),
     "",
-    `**Recommendation:** ${neutralizeCommentOpeners(design.recommendation)}`,
+    "**Proposed scope:**",
+    renderBullets(change),
     "",
     "**PR sequence:**",
     ...design.prSequence.map((step, index) => `${index + 1}. ${neutralizeCommentOpeners(step)}`),
-    "",
-    "**Open questions:**",
-    renderBullets(design.openQuestions),
     "",
   ]);
 
@@ -100,6 +100,19 @@ const renderImpact = ({ impact, impactClass }: Pick<ProposalInput, "impact" | "i
   "",
 ];
 
+const renderEvidenceLink = (repo: RepoIdentity, evidence: ProposalEvidence): string[] => {
+  const [citation] = evidence.citations;
+  if (!citation) {
+    return [];
+  }
+  const separator = citation.lastIndexOf(":");
+  const path = citation.slice(0, separator).split("/");
+  const lines = citation.slice(separator + 1).replace("-", "-L");
+  const ref = evidence.commit ?? "HEAD";
+  const urlPath = [repo.owner, repo.name, "blob", ref, ...path].map(encodeURIComponent).join("/");
+  return [`[Evidence source](<https://github.com/${urlPath}#L${lines}>)`, ""];
+};
+
 /** What a builder needs to confirm the finding: the command, its output, where, and the test to pick up. */
 const renderEvidence = (evidence: ProposalEvidence): string[] => {
   const transcript = `$ ${evidence.command}\n${evidence.output}`;
@@ -136,9 +149,11 @@ export const renderProposalMarkdown = (
   proposal: ProposalInput,
   classification: ProposalTierClassification,
   depth: number,
+  repo?: RepoIdentity,
 ): string => {
   const normalizedPaths = [...new Set(proposal.paths.map(normalizeRepoPath))];
-  const [{ type, branch, commit }] = proposal.evidence; // the marker records the first entry
+  const [firstEvidence] = proposal.evidence;
+  const { type, branch, commit } = firstEvidence; // the marker records the first entry
   const metadata = JSON.stringify({
     kind: proposal.kind,
     ...(proposal.run !== undefined ? { run: proposal.run } : { parent: proposal.parent }),
@@ -150,24 +165,50 @@ export const renderProposalMarkdown = (
     .replaceAll("<", "\\u003c")
     .replaceAll(">", "\\u003e");
 
-  const visible = [
-    `**${neutralizeCommentOpeners(proposal.title)}**`,
-    `\`${renderBlastRadius(proposal, classification, depth, normalizedPaths.length)}\``,
+  const maintainerSummary =
+    proposal.kind === "design"
+      ? [
+          "## Decision needed",
+          "",
+          renderBullets(proposal.design.openQuestions),
+          "",
+          "## Recommended approach",
+          "",
+          neutralizeCommentOpeners(proposal.design.recommendation),
+        ]
+      : [
+          ...(proposal.ambiguous
+            ? ["## Decision needed", "", neutralizeCommentOpeners(proposal.decision), ""]
+            : []),
+          "## Proposed change",
+          "",
+          renderBullets(proposal.change),
+        ];
+
+  const body = [
+    neutralizeCommentOpeners(proposal.why),
     "",
-    `**Why:** ${neutralizeCommentOpeners(proposal.why)}`,
+    ...maintainerSummary,
     "",
-    ...renderImpact(proposal),
-    ...proposal.evidence.flatMap(renderEvidence),
-    "**Change:**",
-    ...proposal.change.map((item) => `- ${neutralizeCommentOpeners(item)}`),
-    `**Decision / catch:** ${neutralizeCommentOpeners(proposal.decision)}`,
-    `**Why NOT:** ${neutralizeCommentOpeners(proposal.whyNot)}`,
+    ...(repo ? renderEvidenceLink(repo, firstEvidence) : []),
+    ...renderDetails("Evidence and reproduction", proposal.evidence.flatMap(renderEvidence)),
     "",
     ...(proposal.kind === "design"
-      ? renderDesignDetails(proposal.design)
+      ? renderDesignDetails(proposal)
       : renderBriefDetails(proposal.brief, classification.mechanisms.matched)),
+    "",
+    ...renderDetails("Proposal context", [
+      ...renderImpact(proposal),
+      ...(proposal.kind === "pr" && proposal.ambiguous
+        ? []
+        : [`**Decision context:** ${neutralizeCommentOpeners(proposal.decision)}`, ""]),
+      `**Trade-off:** ${neutralizeCommentOpeners(proposal.whyNot)}`,
+      "",
+      `\`${renderBlastRadius(proposal, classification, depth, normalizedPaths.length)}\``,
+      "",
+    ]),
     "",
   ].join("\n");
 
-  return `${visible}\n<!-- merit-proposal: ${metadata} -->\n`;
+  return `${body}\n<!-- merit-proposal: ${metadata} -->\n`;
 };

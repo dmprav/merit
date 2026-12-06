@@ -46,8 +46,9 @@ pull request needs an owner.
 
 ## Evidence
 
-Read the issue with `queue.ts issue <n>`. The body's Evidence sections name the evidence (the marker holds only the first). The
-`dispatchedAt` in your prompt is this session's dispatch; if the issue's `dispatchedAt`
+Read the issue with `queue.ts issue <n>` and find every evidence entry in the body.
+The marker holds only the first. The `dispatchedAt` in your prompt is this session's
+dispatch; if the issue's `dispatchedAt`
 is already a different one, your dispatch expired and the issue went to another
 session: stop without building. Use the prompt's value, never the one you read, below.
 
@@ -163,5 +164,6 @@ File out-of-scope discoveries, valid non-blocking review findings, and design pu
 requests 2..N as issues through [proposal.ts](../../tooling/agents/proposal.ts), with
 `parent: {"type": "pr", "number": <pr>}` and the
 [evidence rules](scout.md#evidence-rules) the scout follows, including `impact` and
-`impactClass`; drop a `minor` follow-up. Never leave a follow-up
+`impactClass`. Use the same [issue writing guidance](scout.md#write-the-issue-for-a-maintainer-scanning-the-queue).
+Drop a `minor` follow-up. Never leave a follow-up
 only in the pull request's Follow-ups section.
