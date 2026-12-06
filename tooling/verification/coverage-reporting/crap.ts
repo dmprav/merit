@@ -8,6 +8,8 @@ import { sha256HexSync } from "@merit/crypto/node";
 
 import { runGit } from "../../git.ts";
 import { REPO_ROOT } from "../../paths.ts";
+import { isProductCoveragePath } from "../coverage.ts";
+import { readChangedFiles } from "../verification-record.ts";
 import { writeMergedCoverage } from "./merge.ts";
 
 const threshold = 30;
@@ -26,13 +28,17 @@ const healthReport = z.object({
       line_count: z.number(),
       cyclomatic: z.number(),
       crap: z.number().nullish(),
+      coverage_pct: z.number().min(0).max(100).nullish(),
       coverage_source: z.string().nullish(),
     }),
   ),
 });
 
-const functionId = (finding: z.infer<typeof healthReport>["findings"][number]) =>
-  `${finding.path} :: ${finding.name}`;
+type Finding = z.infer<typeof healthReport>["findings"][number];
+
+const functionId = ({ path, name }: Finding) => `${path} :: ${name}`;
+
+const functionLocation = ({ path, line, name }: Finding) => `${path}:${line} ${name}`;
 
 const sourceFingerprint = (source: string, line: number, col: number, count: number) => {
   const lines = source.split("\n").slice(line - 1, line - 1 + count);
@@ -40,11 +46,86 @@ const sourceFingerprint = (source: string, line: number, col: number, count: num
   return sha256HexSync([first, ...lines.map((text) => text.trimStart())].join("\n")).slice(0, 12);
 };
 
+const readChangedHunks = (root: string, range: string, path: string) => {
+  const patch = runGit(root, [
+    "--literal-pathspecs",
+    "diff",
+    "--follow",
+    "--find-renames",
+    "--raw",
+    "-z",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--text",
+    "--unified=0",
+    "--inter-hunk-context=0",
+    range,
+    "--",
+    path,
+  ]);
+  // The NUL-delimited raw record gives the original path of a rename.
+  const [metadata, previousPath] = patch.split("\0", 2);
+  if (/ R\d+$/u.test(metadata ?? "") && previousPath && !isProductCoveragePath(previousPath)) {
+    return null;
+  }
+  return Array.from(
+    patch.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gmu),
+    ([, start, count]) => ({
+      start: Number(start),
+      count: Number(count ?? 1),
+    }),
+  );
+};
+
+const isUncoveredChange = (
+  finding: Finding,
+  hunks: ReturnType<typeof readChangedHunks> | undefined,
+) => {
+  if (finding.coverage_source !== "istanbul" || finding.coverage_pct !== 0 || hunks === undefined) {
+    return false;
+  }
+  if (hunks === null) {
+    return true;
+  }
+  const end = finding.line + finding.line_count;
+  return hunks.some(({ start, count }) => {
+    // A deletion has no HEAD line. Its gap must fall inside the function.
+    if (count === 0) {
+      return finding.line <= start && start + 1 < end;
+    }
+    return start < end && finding.line < start + count;
+  });
+};
+
+const collectUncovered = (
+  root: string,
+  files: ReadonlySet<string>,
+  findings: Finding[],
+  range: string | undefined,
+) => {
+  if (!range) {
+    return [];
+  }
+  const changed = new Map(
+    readChangedFiles(root, range)
+      .filter(({ path, status }) => status !== "deleted" && files.has(path))
+      .map(({ path }) => [path, readChangedHunks(root, range, path)] as const),
+  );
+
+  return findings
+    .filter((finding) => isUncoveredChange(finding, changed.get(finding.path)))
+    .map(functionLocation);
+};
+
 export const collectRisk = (
   root: string,
   files: ReadonlySet<string>,
   raw: unknown,
-  readSource = (file: string) => readFileSync(join(root, file), "utf8"),
+  {
+    prRange,
+    readSource = (file: string) => readFileSync(join(root, file), "utf8"),
+  }: { prRange?: string; readSource?: (file: string) => string } = {},
 ) => {
   const findings = healthReport
     .parse(raw)
@@ -73,16 +154,16 @@ export const collectRisk = (
     const occurrence = (occurrences.get(key) ?? 0) + 1;
     occurrences.set(key, occurrence);
 
-    // At 0% coverage the score is CC squared plus CC. Smaller functions cannot fail this gate.
+    // At 0% coverage the score is CC squared plus CC.
     const maxScore = finding.cyclomatic * (finding.cyclomatic + 1);
     if (finding.coverage_source !== "istanbul" && maxScore >= threshold) {
-      unmatched.push(`${finding.path}:${finding.line} ${finding.name}`);
+      unmatched.push(functionLocation(finding));
     }
     if (finding.coverage_source === "istanbul" && (finding.crap ?? 0) >= threshold) {
       risk.set(`${key} #${occurrence}`, { score: finding.crap ?? 0, line: finding.line });
     }
   }
-  return { risk, unmatched };
+  return { risk, unmatched, uncovered: collectUncovered(root, files, findings, prRange) };
 };
 
 export const compareRisk = (risk: ReturnType<typeof collectRisk>["risk"], baseline: Baseline) =>
@@ -149,12 +230,15 @@ const run = (input: string, output: string) => {
     throw new Error("Fallow returned an incomplete measured function scan.");
   }
 
-  const { risk, unmatched } = collectRisk(REPO_ROOT, files, health);
+  const base = process.env.PR_BASE_SHA;
+  const { risk, unmatched, uncovered } = collectRisk(REPO_ROOT, files, health, {
+    prRange: base ? `${base}...HEAD` : undefined,
+  });
   const snapshot = Object.fromEntries([...risk].map(([id, { score }]) => [id, score]));
   writeFileSync(join(output, "crap-findings.json"), `${JSON.stringify(snapshot, null, 2)}\n`);
 
   const baseline = rules.parse(JSON.parse(readFileSync(join(REPO_ROOT, baselinePath), "utf8")));
-  validateBaseline(process.env.PR_BASE_SHA, baseline);
+  validateBaseline(base, baseline);
   const regressions = compareRisk(risk, baseline);
   const resolved = resolvedRisk(risk, baseline);
   for (const [id, { score, line }] of regressions) {
@@ -173,7 +257,17 @@ const run = (input: string, output: string) => {
       `Missing function coverage for ${unmatched.length} functions:\n${unmatched.join("\n")}`,
     );
   }
-  if (regressions.length > 0 || unmatched.length > 0 || resolved.length > 0) {
+  if (uncovered.length > 0) {
+    console.error(
+      `Changed production functions with 0% measured coverage (${uncovered.length}):\n${uncovered.join("\n")}`,
+    );
+  }
+  if (
+    regressions.length > 0 ||
+    unmatched.length > 0 ||
+    resolved.length > 0 ||
+    uncovered.length > 0
+  ) {
     process.exitCode = 1;
   }
 };
