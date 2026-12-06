@@ -1,4 +1,5 @@
 import type { Database } from "@merit/db";
+import { walkKeysetPages } from "@merit/db/paging";
 import { assignmentScope, readScoped } from "@merit/organizations/transactions";
 import type { StartOutcome } from "@merit/workflows";
 import { waitForOutcome, type OutcomeWait } from "@merit/workflows/outcome";
@@ -351,23 +352,8 @@ export const reconcileReviewerMessages = async ({
 }: {
   database: ReviewerDeliveryDependencies["database"];
   start: (work: ReviewerMessageWork) => Promise<StartOutcome>;
-}) => {
-  const pageSize = 100;
-  let after: string | undefined;
-  let listed = 0;
-  let started = 0;
-  for (;;) {
-    const page = await database((db) => listPendingReviewerMessages(db, pageSize, after));
-    for (const { messageId, assignmentId, kind, userId } of page) {
-      listed += 1;
-      if ((await start({ messageId, assignmentId, kind, userId })) === "started") {
-        started += 1;
-      }
-    }
-    const last = page.at(-1);
-    if (!last || page.length < pageSize) {
-      return { listed, started };
-    }
-    after = last.messageId;
-  }
-};
+}) =>
+  walkKeysetPages<ReviewerMessageWork>(
+    (limit, after) => database((db) => listPendingReviewerMessages(db, limit, after?.messageId)),
+    async (work) => (await start(work)) === "started",
+  );
