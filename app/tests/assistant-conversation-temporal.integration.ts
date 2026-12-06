@@ -11,6 +11,7 @@ import { changeWorkspaceContact } from "@merit/contacts/server";
 import { withDatabase, type Database } from "@merit/db";
 import { contactWork } from "@merit/grantmaking/testing/contact-work";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import {
   reviewRevisionSchema,
@@ -20,6 +21,7 @@ import {
 import { saveApplicationReview, type ReviewerMessageWork } from "@merit/reviews/server";
 import { createReviewService } from "@merit/reviews/server";
 import { inlineReviewerDelivery } from "@merit/reviews/testing";
+import { aiReviewRunWorkflowId } from "@merit/reviews/workflow/ai-review";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { currentTraceId } from "@merit/telemetry";
 import {
@@ -1291,5 +1293,63 @@ it(
       { activity: "executeReviewRun", queue: s.queues.turns },
       { activity: "settleInterruptedReviewRun", queue: s.queues.main },
     ]);
+  },
+);
+
+it.for(["released", "cancelled"] as const)(
+  "handles a %s outcome while an AI review is waiting for a provider slot",
+  { timeout: 40_000 },
+  async (outcome, { runtime, scenario: s, database }) => {
+    const review = vi.fn(async (input: AiReviewerRequest) => reviewReply(input));
+    s.aiReview.provider = review;
+    const service = createReviewService({
+      database: (operation) => withDatabase(runtime, operation),
+      reviewer: { provider: "OpenAI", model: "scripted" },
+      startReviewWork: s.background.startReviewWork,
+      stopReviewWork: s.background.stopReviewWork,
+    });
+    const work = { organizationId: "alder", runId: randomUUID() };
+    const request = { workspaceSlug, publicId: s.applicationId, runId: work.runId };
+    await database.client.query(
+      `insert into provider_admissions (organization_id, user_id, kind, started_at)
+       select $1, $2, 'assistant_step', statement_timestamp() from generate_series(1, $3::int)`,
+      [work.organizationId, actor.userId, providerAdmissionLimits.inFlight],
+    );
+    expect(await service.startAiReviewRun(actor, request)).toMatchObject({
+      status: "ok",
+      run: { state: "queued" },
+    });
+
+    const execution = s.client().workflow.getHandle(aiReviewRunWorkflowId(work));
+    await vi.waitFor(
+      async () => {
+        const history = await execution.fetchHistory();
+        expect(history.events?.some((event) => event.timerStartedEventAttributes)).toBe(true);
+      },
+      { timeout: 10_000, interval: 50 },
+    );
+    expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+      run: { state: "queued" },
+    });
+    expect(review).not.toHaveBeenCalled();
+
+    if (outcome === "cancelled") {
+      expect(await service.cancelAiReviewRun(actor, request)).toMatchObject({
+        run: { state: "cancelled" },
+      });
+    } else {
+      await database.client.query(
+        "update provider_admissions set finished_at = statement_timestamp() where kind = 'assistant_step'",
+      );
+    }
+    await execution.result();
+    expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+      run: { state: outcome === "released" ? "saved" : "cancelled" },
+    });
+    expect(review).toHaveBeenCalledTimes(outcome === "released" ? 1 : 0);
+    if (outcome === "cancelled") {
+      const history = await execution.fetchHistory();
+      expect(history.events?.some((event) => event.timerCanceledEventAttributes)).toBe(true);
+    }
   },
 );
