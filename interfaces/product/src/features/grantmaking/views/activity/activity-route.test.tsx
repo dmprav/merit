@@ -209,8 +209,8 @@ it("follows the cursor with the same filters and drops it when a filter changes"
   expect(requests().at(-1)?.after).toBeUndefined();
 });
 
-it("links each record to its default page from the list and event details", async () => {
-  const { user } = await renderActivity();
+it("links each record to its default page from the list", async () => {
+  await renderActivity();
   const table = within(await screen.findByRole("list", { name: "Activity" }));
 
   expect(table.getByRole("link", { name: "Workshop Saturdays" })).toHaveAttribute(
@@ -220,12 +220,6 @@ it("links each record to its default page from the list and event details", asyn
   expect(table.getByRole("link", { name: "Neighbourhood grants" })).toHaveAttribute(
     "href",
     "/app/alder/rounds/neighbourhood-grants-k7m2p9x4n6rt",
-  );
-  await user.click(table.getAllByRole("button", { name: /^Details: Application recorded/ })[0]!);
-  expect(table.getAllByRole("link", { name: "Workshop Saturdays" })).toHaveLength(2);
-  expect(table.getAllByRole("link", { name: "Workshop Saturdays" })[1]).toHaveAttribute(
-    "href",
-    "/app/alder/applications/workshop-saturdays-b8q3w5j7c2df",
   );
 });
 

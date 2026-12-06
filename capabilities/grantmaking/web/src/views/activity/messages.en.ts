@@ -4,7 +4,6 @@ export const activityMessages = {
     details: "Details",
     detailsLabel: "Details: {{action}}, {{record}}",
     record: "Record",
-    recordedAt: "Recorded at",
     source: "Source",
     reason: "Reason",
     person: "Person",

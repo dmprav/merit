@@ -12,7 +12,6 @@ import { Reading, Stack } from "@merit/ui/layout";
 import { CollectionRecovery, useCollectionRecovery } from "@merit/ui/paged-content";
 import { Text } from "@merit/ui/text";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
-import { Timestamp } from "@merit/ui/timestamp";
 
 import type { ActivityFilters } from "../../contracts/pages";
 import styles from "./workspace-activity.module.css";
@@ -306,6 +305,14 @@ const FilterControls = ({
   );
 };
 
+/** What the entry line does not already show: the reason, a fuller source, a deleted record's name. */
+const detailFacts = (entry: ActivityEntry) => ({
+  reason: entry.reason,
+  // The line names an assistant or MCP client itself; only an unrecorded interface adds words.
+  source: !entry.provenance,
+  removedName: entry.record ? null : entry.subject.name,
+});
+
 const ActivityEvent = ({
   entry,
   renderRecordLink,
@@ -316,6 +323,7 @@ const ActivityEvent = ({
   const { t } = useTranslation(["fundingRounds", "contacts"]);
   const recordTitle = entry.record?.title || entry.subject.name || t("activity.unavailableRecord");
   const action = t(actionLabel(entry.action));
+  const facts = detailFacts(entry);
   return (
     <TimelineEntry
       headingLevel={2}
@@ -339,49 +347,45 @@ const ActivityEvent = ({
         />
       }
     >
-      <Disclosure
-        title={t("activity.details")}
-        aria-label={t("activity.detailsLabel", { action, record: recordTitle })}
-      >
-        <ActivityDetails entry={entry} renderRecordLink={renderRecordLink} />
-      </Disclosure>
+      {(facts.reason || facts.source || facts.removedName) && (
+        <div className={styles.details}>
+          <Disclosure
+            title={t("activity.details")}
+            aria-label={t("activity.detailsLabel", { action, record: recordTitle })}
+          >
+            <ActivityDetails entry={entry} />
+          </Disclosure>
+        </div>
+      )}
     </TimelineEntry>
   );
 };
 
-const ActivityDetails = ({
-  entry,
-  renderRecordLink,
-}: {
-  entry: ActivityEntry;
-  renderRecordLink: WorkspaceActivityProps["renderRecordLink"];
-}) => {
-  const { t } = useTranslation(["fundingRounds", "contacts"]);
-  const recordTitle = entry.record?.title || entry.subject.name || t("activity.unavailableRecord");
+const ActivityDetails = ({ entry }: { entry: ActivityEntry }) => {
+  const { t } = useTranslation("fundingRounds");
+  const { reason, source, removedName } = detailFacts(entry);
   return (
     <Stack gap={5}>
-      <DescriptionList layout="rows">
-        <DescriptionListItem label={t("activity.record")}>
-          {entry.record ? renderRecordLink(entry.record, recordTitle) : recordTitle}
-          {!entry.record && entry.subject.name && (
-            <Text variant="missing">{t("activity.unavailableRecord")}</Text>
+      {(removedName || source) && (
+        <DescriptionList layout="rows">
+          {removedName && (
+            <DescriptionListItem label={t("activity.record")}>
+              {removedName}
+              <Text variant="missing">{t("activity.unavailableRecord")}</Text>
+            </DescriptionListItem>
           )}
-        </DescriptionListItem>
-        <DescriptionListItem label={t("activity.person")}>
-          {entry.actor || t("contacts:unknownPerson")}
-        </DescriptionListItem>
-        <DescriptionListItem label={t("activity.recordedAt")}>
-          <Timestamp value={entry.recordedAt} />
-        </DescriptionListItem>
-        <DescriptionListItem label={t("activity.source")}>
-          <ActionProvenance value={entry.provenance} detail />
-        </DescriptionListItem>
-      </DescriptionList>
-      {entry.reason && (
+          {source && (
+            <DescriptionListItem label={t("activity.source")}>
+              <ActionProvenance value={entry.provenance} detail />
+            </DescriptionListItem>
+          )}
+        </DescriptionList>
+      )}
+      {reason && (
         <DescriptionList>
           <DescriptionListItem label={t("activity.reason")}>
             <Reading prose={false} as="p">
-              {entry.reason}
+              {reason}
             </Reading>
           </DescriptionListItem>
         </DescriptionList>

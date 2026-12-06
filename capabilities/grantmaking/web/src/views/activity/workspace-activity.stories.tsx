@@ -182,7 +182,7 @@ export const Populated: StoryObj<typeof meta> = {
     const canvas = within(canvasElement);
     await expect(canvas.getAllByText("Recorded by Dana Reed")).not.toHaveLength(0);
     await expect(
-      canvas.getAllByText(formatTimestamp("2027-01-20T11:00:00.000Z", "en-GB"))[0],
+      canvas.getByText(formatTimestamp("2027-01-20T11:00:00.000Z", "en-GB")),
     ).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Neighbour Table" })).toBeVisible();
     await expect(canvas.getByText("Recommendation saved")).toBeVisible();
@@ -214,16 +214,23 @@ export const LongText: StoryObj<typeof meta> = {
 export const McpProvenance: StoryObj<typeof meta> = {
   args: {
     entries: [
-      entry(1, { provenance: { interface: "mcp", clientId: "grant-assistant" } }),
+      entry(1, {
+        action: "round.budget_changed",
+        record: localRound,
+        reason: "Raised after the council grant.",
+        provenance: { interface: "mcp", clientId: "grant-assistant" },
+      }),
       ...recent.slice(1, 3),
     ],
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getAllByRole("button", { name: /^Details:/ })[0]!);
-    await expect(canvas.getByText("Source").closest("div")).toHaveTextContent(
-      "via MCP client grant-assistant",
-    );
+    const row = within(within(canvasElement).getAllByRole("listitem")[0]!);
+    // The line names the client; the details add the reason without repeating it.
+    await expect(row.getByText("via MCP client grant-assistant")).toBeVisible();
+    await userEvent.click(row.getByRole("button", { name: /^Details: Round budget changed/ }));
+    const details = within(row.getByRole("group"));
+    await expect(details.getByText("Raised after the council grant.")).toBeVisible();
+    await expect(row.getAllByText("via MCP client grant-assistant")).toHaveLength(1);
   },
 };
 
@@ -282,6 +289,8 @@ export const EventDetails: StoryObj<typeof meta> = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /^Details: Application withdrawn/ }));
-    await expect(canvas.getByText(/The residents secured funding/)).toBeVisible();
+    await expect(
+      within(canvas.getByRole("group")).getByText(/The residents secured funding/),
+    ).toBeVisible();
   },
 };

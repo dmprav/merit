@@ -77,7 +77,7 @@ time, or "Unknown person", with the web, assistant or MCP-client provenance), wh
 and the record's current title with a link to its default page. A record that has
 since been deleted shows the name recorded with the entry, without a link, or "No
 longer available" when no name was recorded. Actions this page does not recognize
-read "Changed". Open a withdrawal or reinstatement entry to read its reason.
+read "Changed". Expand Details on a withdrawal or reinstatement entry to read its reason.
 
 | Shown                                                                                                                                                                                  | Not shown here                                             |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |

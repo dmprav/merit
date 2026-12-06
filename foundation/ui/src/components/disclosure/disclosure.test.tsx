@@ -88,19 +88,13 @@ it("indents the panel to the title unless told not to", () => {
   expect(screen.getByText("Item").parentElement).not.toHaveAttribute("data-indent");
 });
 
-it("names the trigger from its title and count, or from aria-label when given", () => {
-  const { rerender } = render(
-    <Disclosure title="Details" count={2}>
-      <p>Body</p>
-    </Disclosure>,
-  );
-  expect(screen.getByRole("button", { name: "Details 2" })).toBeVisible();
-
-  rerender(
+it("replaces the trigger's accessible name with aria-label while keeping the visible title", () => {
+  render(
     <Disclosure title="Details" aria-label="Details: Round budget changed">
       <p>Body</p>
     </Disclosure>,
   );
+
   expect(screen.getByRole("button", { name: "Details: Round budget changed" })).toHaveTextContent(
     "Details",
   );

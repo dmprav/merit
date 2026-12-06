@@ -17,6 +17,11 @@
   white-space: nowrap;
 }
 
+/* Details read at a reading measure, not the full width of the page. */
+.details {
+  max-width: var(--measure-reading);
+}
+
 .more {
   display: flex;
   justify-content: center;
