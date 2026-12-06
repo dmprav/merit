@@ -320,11 +320,31 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       );
     });
 
-    test("allows locale formatting for numbers and arrays in views", async () => {
+    test.each([
+      ["parenthesized key", 'export const value = new Date()[("toLocaleString")]();'],
+      [
+        "constant key",
+        'const method = "toLocaleString"; export const value = new Date()[method]();',
+      ],
+    ])("rejects manual date formatting through a %s", async (_name, code) => {
+      const report = await check(
+        { [source]: code },
+        "Use Timestamp, CalendarDate, or useFormat for date and time formatting in views.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(
+        "merit-architecture(feature-view-date-formatting)",
+      );
+    });
+
+    test("allows locale formatting for numbers and arrays and leaves dynamic keys alone", async () => {
       await check({
         [source]: `
+          const method = "toLocaleString";
           export const amount = (42).toLocaleString();
           export const values = [1, 2].toLocaleString();
+          export const computedAmount = (42)[("toLocaleString")]();
+          export const computedValues = [1, 2][method]();
+          export const dynamic = (key: "toLocaleString" | "toISOString") => new Date()[key]();
         `,
       });
     });

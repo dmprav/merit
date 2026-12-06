@@ -29,7 +29,7 @@ export const AiReviewOverview = ({
   readOnly?: boolean;
 }) => {
   const { t } = useTranslation("aiReview");
-  const { calendarDate } = useFormat();
+  const { timestamp } = useFormat();
   const latest = work.reviews[0];
 
   return (
@@ -42,7 +42,7 @@ export const AiReviewOverview = ({
             author={t("author")}
             authorIcon="assistant"
             meta={t("entryMeta", {
-              date: calendarDate(latest.recordedAt.slice(0, 10)),
+              date: timestamp(latest.recordedAt),
               model: latest.model,
             })}
             summary={<AiReviewSummary review={latest} />}

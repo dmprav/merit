@@ -40,7 +40,7 @@ export const AiReviewContent = ({
   onInspectVersion?: (version: number) => void;
 }) => {
   const { t } = useTranslation("aiReview");
-  const { calendarDate } = useFormat();
+  const { timestamp } = useFormat();
   const { reading, reviews } = work;
   const { selected, previous, root, heading, back, openEarlier } = reading;
   const [earlierOpen, setEarlierOpen] = useState(false);
@@ -62,7 +62,7 @@ export const AiReviewContent = ({
           icon="assistant"
           nameAs="h3"
           description={t("entryMeta", {
-            date: calendarDate(selected.recordedAt.slice(0, 10)),
+            date: timestamp(selected.recordedAt),
             model: selected.model,
           })}
         />
@@ -218,11 +218,11 @@ const EarlierRun = ({
   onOpen: (id: string) => void;
 }) => {
   const { t } = useTranslation("aiReview");
-  const { calendarDate } = useFormat();
+  const { timestamp } = useFormat();
   return (
     <TimelineEntry
       title={t("entryMeta", {
-        date: calendarDate(review.recordedAt.slice(0, 10)),
+        date: timestamp(review.recordedAt),
         model: review.model,
       })}
       attribution={

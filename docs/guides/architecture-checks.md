@@ -261,7 +261,8 @@ data directory's ownership by importing its barrel or a type from it.
 Production feature views use [`Timestamp` and `CalendarDate`](../../foundation/ui/src/patterns/timestamp/timestamp.tsx)
 for standalone times and dates, and [`useFormat`](../../foundation/i18n/src/format.ts)
 for values in translated sentences. The architecture lint checks direct `Date`
-locale formatting calls in `views/`.
+locale formatting calls in `views/`, including computed method names that
+TypeScript resolves to a single string literal.
 
 Feature privacy within one interface package, the meaning of an operation's
 interface, and abstraction level inside functions remain review decisions. Use the

@@ -9,19 +9,40 @@ import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 import { propertyName } from "../lint-test-calls.ts";
 import { projectFor } from "../lint-typescript-project.ts";
 
-const callsDateToLocaleString = (file: string, member: ESTree.MemberExpression) => {
+const isDateSpecificFormatter = (name: string | undefined) =>
+  name === "toLocaleDateString" || name === "toLocaleTimeString";
+
+const callsTypedDateFormatter = (
+  file: string,
+  member: ESTree.MemberExpression,
+  name: string | undefined,
+) => {
   const project = projectFor(file);
   const source = project?.program.getSourceFile(file);
   if (!project || !source) {
     return false;
   }
 
-  const access = getTokenAtPosition(source, member.property.range[0]).parent;
+  // The closing bracket belongs to the access even when the key is a nested expression.
+  const position = member.computed ? member.range[1] - 1 : member.property.range[0];
+  const access = getTokenAtPosition(source, position).parent;
   if (!isPropertyAccessExpression(access) && !isElementAccessExpression(access)) {
     return false;
   }
 
   const { checker } = project;
+  const key =
+    name === undefined && isElementAccessExpression(access)
+      ? checker.getTypeAtLocation(access.argumentExpression)
+      : undefined;
+  const method = name ?? (key?.isStringLiteralType() ? key.value : undefined);
+  if (isDateSpecificFormatter(method)) {
+    return true;
+  }
+  if (method !== "toLocaleString") {
+    return false;
+  }
+
   const receiver = checker.getTypeAtLocation(access.expression);
   const date = checker.resolveName("Date", SymbolFlags.Type);
   if (!receiver || !date) {
@@ -53,11 +74,11 @@ export const featureViewDateFormatting = defineRule({
           return;
         }
 
-        const name = propertyName(callee);
+        const name = propertyName(callee) ?? undefined;
+        const needsTypes = name === "toLocaleString" || (name === undefined && callee.computed);
         if (
-          name === "toLocaleDateString" ||
-          name === "toLocaleTimeString" ||
-          (name === "toLocaleString" && callsDateToLocaleString(context.physicalFilename, callee))
+          isDateSpecificFormatter(name) ||
+          (needsTypes && callsTypedDateFormatter(context.physicalFilename, callee, name))
         ) {
           context.report({ node: callee.property, messageId: "useSharedFormat" });
         }

@@ -137,11 +137,10 @@ describe("AI review section", () => {
     expect(screen.getByRole("button", { name: /Merit AI/ })).toBeVisible();
   });
 
-  it("shows the latest review as a Merit AI choice with its date, model, position and basis", () => {
+  it("shows the latest review as a Merit AI choice with its position and basis", () => {
     show(aiReviewDataFixture({ reviews: [aiReviewFixture()] }));
 
     const entry = screen.getByRole("button", { name: /Merit AI/ });
-    expect(entry).toHaveTextContent("18 January 2027 · gpt-5.1");
     expect(entry).toHaveTextContent("Fund");
     expect(entry).toHaveTextContent("Proposed amount: €24,000");
     expect(entry).toHaveTextContent("Reviewed v1");
@@ -562,19 +561,36 @@ describe("AI review in full", () => {
   });
 
   it("keeps earlier runs behind a disclosure and opens one in full", async () => {
-    const earlier = earlierAiReviewFixture();
-    const user = await open(aiReviewDataFixture({ reviews: [aiReviewFixture(), earlier] }));
+    const resolved = new Intl.DateTimeFormat().resolvedOptions();
+    using zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+    zone.mockReturnValue({ ...resolved, timeZone: "America/New_York" });
+    const latest = aiReviewFixture({ recordedAt: "2027-01-19T00:30:00Z" });
+    const earlier = earlierAiReviewFixture({ recordedAt: "2027-01-13T00:05:00Z" });
+    const user = await open(aiReviewDataFixture({ reviews: [latest, earlier] }));
+
+    const overview = screen.getByRole("button", { name: /Merit AI/ });
+    expect(within(overview).getByText("18 Jan 2027, 19:30 · gpt-5.1")).toBeVisible();
+    expect(section().getByText("18 Jan 2027, 19:30 · gpt-5.1")).toBeVisible();
+    expect(section().getByText("18 Jan 2027, 19:30")).toHaveAttribute(
+      "datetime",
+      latest.recordedAt,
+    );
 
     const disclosure = section().getByRole("button", { name: /^Earlier AI reviews/ });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
     await user.click(disclosure);
     const timeline = section().getByRole("list", { name: "Earlier AI reviews" });
-    expect(within(timeline).getByText("12 January 2027 · gpt-5.1")).toBeVisible();
+    expect(within(timeline).getByText("12 Jan 2027, 19:05 · gpt-5.1")).toBeVisible();
     expect(within(timeline).getByText("Fund with a condition")).toBeVisible();
     expect(within(timeline).getByText("Based on an earlier submission")).toBeVisible();
     expect(within(timeline).getByText(/Run by Dana Reed/)).toBeVisible();
 
     await user.click(within(timeline).getByRole("button", { name: "Open" }));
+    expect(section().getByText("12 Jan 2027, 19:05 · gpt-5.1")).toBeVisible();
+    expect(section().getByText("12 Jan 2027, 19:05")).toHaveAttribute(
+      "datetime",
+      earlier.recordedAt,
+    );
     expect(section().getByText("€18,000 proposed")).toBeVisible();
     expect(section().queryByRole("button", { name: /Earlier AI reviews/ })).not.toBeInTheDocument();
 
