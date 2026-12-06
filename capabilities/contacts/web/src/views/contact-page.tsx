@@ -22,7 +22,7 @@ const Provided = ({ children }: { children: ReactNode }) => {
 export type ContactPageProps = {
   workspaceSlug: string;
   contact: Contact;
-  /** Where the contact's applications are read; absent when the interface offers none. */
+  /** Where the contact's applications are read; the section is omitted when the interface offers none. */
   applicationsSource?: PageSource<ContactApplication>;
   data: ContactsData;
   renderApplicationLink: RenderApplicationLink;
@@ -62,7 +62,7 @@ export const ContactPage = ({
           />
         }
       />
-      <ContactWorkFeedback work={work.outcomes} renderApplicationLink={renderApplicationLink} />
+      <ContactWorkFeedback outcomes={work.outcomes} renderApplicationLink={renderApplicationLink} />
       <Sections>
         <DescriptionList layout="rows">
           <DescriptionListItem label={t("email")}>
@@ -77,12 +77,14 @@ export const ContactPage = ({
             </DescriptionListItem>
           )}
         </DescriptionList>
-        <Section title={t("applications")}>
-          <ContactApplications
-            source={applicationsSource}
-            renderApplicationLink={renderApplicationLink}
-          />
-        </Section>
+        {applicationsSource && (
+          <Section title={t("applications")}>
+            <ContactApplications
+              source={applicationsSource}
+              renderApplicationLink={renderApplicationLink}
+            />
+          </Section>
+        )}
       </Sections>
       <ContactEditDialog work={work} data={data} workspaceSlug={workspaceSlug} />
     </>

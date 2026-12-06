@@ -5,10 +5,9 @@ import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
-import type { PageSource } from "@merit/query/contracts";
 import { Toasts } from "@merit/ui/toast";
 
-import type { Contact, ContactApplication, ContactsData } from "../contracts";
+import type { Contact, ContactsData } from "../contracts";
 import { ContactDrafts } from "../drafts";
 import { ContactsMessagesProvider } from "../messages";
 import { useDirectoryFilters } from "../testing/directory-filters";
@@ -105,9 +104,8 @@ it("keeps names-only application counts noninteractive while preserving title se
   expect(screen.getByText("1 contact")).toHaveAttribute("role", "status");
 });
 
-it("shows an application count as plain text even when the applications can be read", async () => {
-  const read = vi.fn<PageSource<ContactApplication>["read"]>();
-  show([{ ...leah, applicationsSource: { queryKey: ["contact-applications"], read } }]);
+it("shows an application count as plain text that opens nothing", async () => {
+  show([leah]);
   const user = userEvent.setup();
 
   const count = screen.getByText("30 applications");
@@ -115,7 +113,6 @@ it("shows an application count as plain text even when the applications can be r
   await user.click(count);
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(read).not.toHaveBeenCalled();
 });
 
 it("returns to active contacts through the removable Archived chip and resets search with filters", async () => {

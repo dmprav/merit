@@ -2,7 +2,6 @@ import { mocked } from "storybook/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import type { Contact, ContactApplication } from "@merit/contacts-web/contracts";
-import type { PageSource } from "@merit/query/contracts";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 
 import {
@@ -12,22 +11,24 @@ import {
   readContactApplications,
 } from "./data/server/contacts.functions";
 
-export const contactApplicationsSource = (
-  key: string,
-  applications: ContactApplication[],
-): PageSource<ContactApplication> => ({
-  queryKey: ["story-contact-applications", key],
-  read: async (after) => {
-    const start = after
-      ? applications.findIndex((application) => application.publicId === after) + 1
-      : 0;
-    const entries = applications.slice(start, start + 20);
-    return {
-      entries,
-      nextCursor: start + 20 < applications.length ? entries.at(-1)!.publicId : null,
-    };
-  },
-});
+/** The page of up to twenty applications after `after`, as the applications read returns it. */
+const applicationsPage = (applications: ContactApplication[], after?: string | null) => {
+  const start = after
+    ? applications.findIndex((application) => application.publicId === after) + 1
+    : 0;
+  const entries = applications.slice(start, start + 20);
+  return {
+    entries,
+    nextCursor: start + 20 < applications.length ? entries.at(-1)!.publicId : null,
+  };
+};
+
+export const neighbourTable: ContactApplication = {
+  publicId: "k7m2p9x4n6rt",
+  title: "Neighbour Table",
+  roundTitle: "Community grants 2026",
+  relationships: ["applicant_contact"],
+};
 
 const applicationTitles = [
   "Neighbour Table",
@@ -89,14 +90,6 @@ export const leah = {
   archived: false,
   revision: 0,
   applicationTitles: ["Neighbour Table"],
-  applicationsSource: contactApplicationsSource("leah", [
-    {
-      publicId: "k7m2p9x4n6rt",
-      title: "Neighbour Table",
-      roundTitle: "Community grants 2026",
-      relationships: ["applicant_contact"],
-    },
-  ]),
 } satisfies Contact;
 
 export const longContact = {
@@ -119,18 +112,20 @@ export const emailOnlyContact = {
   revision: 0,
 } satisfies Contact;
 
-/** In-memory transport outcomes shared by the directory, editor, and picker examples. */
-export const configureContacts = (initial: Contact[]) => {
+/**
+ * In-memory transport outcomes shared by the directory, editor, and picker examples.
+ * `applications` maps a contact's id to the applications its page lists.
+ */
+export const configureContacts = (
+  initial: Contact[],
+  applications: Record<string, ContactApplication[]> = {},
+) => {
   let contacts = initial.map((contact) => ({ applicationTitles: [], ...contact }));
-  mocked(readContactApplications).mockImplementation(async ({ data, signal }) => {
-    const contact = contacts.find((item) => item.id === data.contactId);
-    const page = await contact?.applicationsSource?.read(
-      data.after,
-      signal ?? new AbortController().signal,
-    );
+  mocked(readContactApplications).mockImplementation(async ({ data }) => {
+    const page = applicationsPage(applications[data.contactId] ?? [], data.after);
     return {
       status: "ok",
-      applications: (page?.entries ?? []).map((entry) => ({
+      applications: page.entries.map((entry) => ({
         applicationId: entry.publicId,
         roundId: "m7m2p9x4n6rt",
         title: entry.title,
@@ -147,7 +142,7 @@ export const configureContacts = (initial: Contact[]) => {
         contactId: data.contactId,
         hasWorkingRevision: false,
       })),
-      nextCursor: page?.nextCursor ?? null,
+      nextCursor: page.nextCursor,
     };
   });
   mocked(readContacts).mockImplementation(async () => ({

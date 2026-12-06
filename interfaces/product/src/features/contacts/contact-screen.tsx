@@ -28,7 +28,7 @@ export const ContactScreen = ({
         contact.name || contact.email,
       ]}
     >
-      <ContactPage workspaceSlug={workspaceSlug} contact={contact} />
+      <ContactPage key={contact.id} workspaceSlug={workspaceSlug} contact={contact} />
     </AppPage>
   );
 };

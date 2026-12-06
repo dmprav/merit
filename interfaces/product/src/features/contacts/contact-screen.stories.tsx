@@ -7,11 +7,11 @@ import { StoryEnvironment } from "../../../tests/storybook";
 import { ContactScreen } from "./contact-screen";
 import {
   configureContacts,
-  contactApplicationsSource,
   emailOnlyContact,
   leah,
   longContact,
   manyApplications,
+  neighbourTable,
 } from "./contacts.story-fixtures";
 import { contactsLocation } from "./contracts/contacts-location";
 import { saveContact } from "./data/server/contacts.functions";
@@ -35,7 +35,7 @@ const meta = {
       </StoryEnvironment>
     ),
   ],
-  beforeEach: ({ args }) => configureContacts([args.contact]),
+  beforeEach: ({ args }) => configureContacts([args.contact], { [leah.id]: [neighbourTable] }),
 } satisfies Meta<typeof ContactScreen>;
 
 export default meta;
@@ -88,9 +88,7 @@ export const Archived: Story = {
 };
 
 export const ManyApplications: Story = {
-  args: {
-    contact: { ...leah, applicationsSource: contactApplicationsSource("many", manyApplications) },
-  },
+  beforeEach: () => configureContacts([leah], { [leah.id]: manyApplications }),
   play: async ({ canvas }) => {
     await waitFor(() => expect(canvas.getAllByRole("link", { name: /in / })).toHaveLength(20));
     await expect(canvas.getAllByRole("link", { name: /in / })[0]).toHaveAttribute(
@@ -102,19 +100,15 @@ export const ManyApplications: Story = {
 };
 
 export const MultipleRelationships: Story = {
-  args: {
-    contact: {
-      ...leah,
-      applicationsSource: contactApplicationsSource("multiple-relationships", [
+  beforeEach: () =>
+    configureContacts([leah], {
+      [leah.id]: [
         {
-          publicId: "k7m2p9x4n6rt",
-          title: "Neighbour Table",
-          roundTitle: "Community grants 2026",
+          ...neighbourTable,
           relationships: ["applicant_contact", "review_requested", "assessment_recorded"],
         },
-      ]),
-    },
-  },
+      ],
+    }),
   play: async ({ canvas }) => {
     await expect(
       await canvas.findByRole("link", {
@@ -125,7 +119,7 @@ export const MultipleRelationships: Story = {
 };
 
 export const NoApplications: Story = {
-  args: { contact: { ...leah, applicationsSource: contactApplicationsSource("none", []) } },
+  beforeEach: () => configureContacts([leah]),
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("No related applications")).toBeVisible();
   },

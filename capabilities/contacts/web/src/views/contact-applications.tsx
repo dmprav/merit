@@ -14,7 +14,7 @@ export const ContactApplications = ({
   source,
   renderApplicationLink,
 }: {
-  source: PageSource<ContactApplication> | undefined;
+  source: PageSource<ContactApplication>;
   renderApplicationLink: RenderApplicationLink;
 }) => {
   const { t } = useTranslation("contacts");

@@ -62,9 +62,10 @@ the revision the manager last read.
 
 Managers can resume an unfinished contact in the directory, on the contact's page, or while
 choosing a person for grant work. If the contact disappears before saving, the manager
-can copy or discard the retained draft. The [directory stories](../../interfaces/product/src/features/contacts/contacts.stories.tsx)
+can copy or discard the retained draft. The [directory stories](../../interfaces/product/src/features/contacts/contacts.stories.tsx),
+[contact page stories](../../interfaces/product/src/features/contacts/contact-screen.stories.tsx),
 and [picker stories](../../interfaces/product/src/features/contacts/contact-picker.stories.tsx)
-demonstrate both entry points. Contact forms use the shared
+demonstrate the three entry points. Contact forms use the shared
 [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx).
 
 ## Archive a contact
