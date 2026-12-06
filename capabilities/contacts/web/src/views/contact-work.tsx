@@ -119,14 +119,14 @@ export const ContactEditDialog = ({
 
 /** What saving or archiving a contact reported: the toast, the alerts and the blocking reviews. */
 export const ContactWorkFeedback = ({
-  work,
+  outcomes,
   renderApplicationLink,
 }: {
-  work: ContactWork["outcomes"];
+  outcomes: ContactWork["outcomes"];
   renderApplicationLink: RenderApplicationLink;
 }) => {
   const { t } = useTranslation("contacts");
-  const { error, refreshError, outstanding, saved, retryRefresh } = work;
+  const { error, refreshError, outstanding, saved, retryRefresh } = outcomes;
   useEventToast(saved, { tone: "success", message: t("saved") });
   useToastWhile(
     refreshError && {

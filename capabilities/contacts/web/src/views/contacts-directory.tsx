@@ -40,7 +40,8 @@ export const ContactsDirectory = ({
   const work = useContactWork({
     workspaceSlug,
     data,
-    // A contact that is no longer listed, such as one just archived, hands focus to Add contact.
+    // A committed archive may remove the row from the filter, so a contact that is no longer
+    // listed, and a new one, hand focus to Add contact.
     focusTarget: (contactId) => {
       const target = contactId && document.getElementById(`${directoryId}-${contactId}`);
       return target && !target.matches(":disabled") ? target : document.getElementById(addId);
@@ -68,7 +69,7 @@ export const ContactsDirectory = ({
         }
       />
       <DirectoryFilters count={shown.length} {...filters} />
-      <ContactWorkFeedback work={work.outcomes} renderApplicationLink={renderApplicationLink} />
+      <ContactWorkFeedback outcomes={work.outcomes} renderApplicationLink={renderApplicationLink} />
       <ContactsTable
         rows={shown.map((contact) => ({
           contact,

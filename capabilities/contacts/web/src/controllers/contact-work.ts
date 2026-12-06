@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { useWorkflowRefresh } from "@merit/query/refresh";
+
 import type { Contact, ContactsData } from "../contracts";
-import { useContactsDirectory } from "./directory";
 import { useContactDrafts } from "./drafts";
 
-/** The element focus returns to; null names the contact that was not specified (a new contact). */
+/** The element focus returns to; null names no specific contact: a new contact, or one no longer listed. */
 type FocusTarget = (contactId: string | null) => HTMLElement | null;
 
 const useFocusRestore = ({ blocked, target }: { blocked: boolean; target: FocusTarget }) => {
@@ -18,13 +19,82 @@ const useFocusRestore = ({ blocked, target }: { blocked: boolean; target: FocusT
 
     const frame = requestAnimationFrame(() => {
       setRequest(null);
-      resolve(request.contactId)?.focus();
+      // Focus a person moved elsewhere while a slow save ran stays where they put it.
+      const active = document.activeElement;
+      if (!active || active === document.body) {
+        resolve(request.contactId)?.focus();
+      }
     });
 
     return () => cancelAnimationFrame(frame);
   }, [blocked, request]);
 
   return (contactId?: string) => setRequest({ contactId: contactId ?? null });
+};
+
+/** What saving or archiving a contact reported, and the refresh that follows it. */
+const useContactOutcomes = (workspaceSlug: string, data: ContactsData) => {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<
+    Exclude<Awaited<ReturnType<ContactsData["save"]>>, { status: "ok" }>["status"] | null
+  >(null);
+  const { refresh, refreshError, refreshing } = useWorkflowRefresh(() => data.refresh());
+  const [outstanding, setOutstanding] = useState<{ publicId: string; title: string }[]>([]);
+  const [saved, setSaved] = useState(0);
+
+  const committed = () => {
+    setError(null);
+    setOutstanding([]);
+    setSaved((value) => value + 1);
+  };
+
+  const contactSaved = async () => {
+    committed();
+    await refresh("saved");
+  };
+
+  const changeArchived = async (contact: Contact) => {
+    setError(null);
+    setOutstanding([]);
+    setPending(true);
+    let changed = false;
+
+    try {
+      const result = await data.save({
+        workspaceSlug,
+        contactId: contact.id,
+        expectedContactRevision: contact.revision,
+        action: contact.archived ? "restore" : "archive",
+      });
+      if (result.status === "ok") {
+        changed = true;
+        await contactSaved();
+      } else if (result.status === "invalid" && "outstanding" in result) {
+        setOutstanding(result.outstanding);
+      } else {
+        setError(result.status);
+        if (result.status === "conflict") {
+          await refresh("read");
+        }
+      }
+    } catch {
+      setError("unavailable");
+    }
+
+    setPending(false);
+    return changed;
+  };
+
+  return {
+    pending: pending || refreshing,
+    error,
+    refreshError,
+    outstanding,
+    saved,
+    retryRefresh: () => refresh(refreshError ?? "read"),
+    changeArchived,
+    contactSaved,
+  };
 };
 
 /**
@@ -42,7 +112,7 @@ export const useContactWork = ({
   focusTarget: FocusTarget;
 }) => {
   const draftStore = useContactDrafts();
-  const outcomes = useContactsDirectory(workspaceSlug, data);
+  const outcomes = useContactOutcomes(workspaceSlug, data);
   const { pending: saving, changeArchived, contactSaved } = outcomes;
   const [editing, setEditing] = useState<Contact | "new" | null>(null);
   const [editorPending, setEditorPending] = useState(false);
@@ -69,7 +139,6 @@ export const useContactWork = ({
       setEditing(null);
       void contactSaved().then(() => restoreFocus(editedId));
     },
-    /** A committed change may remove the row from the directory's filter, so focus leaves it. */
     archive: (contact: Contact) =>
       void changeArchived(contact).then((changed) =>
         restoreFocus(changed ? undefined : contact.id),
