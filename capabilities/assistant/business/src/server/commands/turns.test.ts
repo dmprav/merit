@@ -1083,6 +1083,43 @@ it("records a stale stopped retry without making a replacement proposal", async 
   expect(ctx.model).toHaveBeenCalledTimes(1);
 });
 
+it("preserves the current turn when retrying delivery from an earlier stopped write", async () => {
+  const { ctx, target } = await stoppedWithFailedWrite();
+  const retried = await ctx.turns.retry(...address, target);
+  const fresh = retried?.groups[1];
+  const action = fresh?.actions[0];
+  assert(fresh && action);
+  await approve(ctx, fresh.id);
+  ctx.catalog.execute.mockResolvedValueOnce({
+    ...ok,
+    kind: "delivering",
+    delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
+  });
+  ctx.catalog.deliver.mockResolvedValueOnce("failed");
+  await ctx.run();
+  expect(await ctx.open()).toMatchObject({
+    status: "stopped",
+    groups: [
+      { actions: [{ status: "failed" }] },
+      { actions: [{ status: "failed", canRetry: true }] },
+    ],
+  });
+
+  ctx.model.mockResolvedValueOnce(answer("Anything else is ready."));
+  await ctx.turns.start(...address, { message: "Anything else?" });
+  await ctx.run();
+  expect((await ctx.open())?.status).toBe("completed");
+
+  ctx.model.mockResolvedValueOnce(answer("Delivery sent."));
+  ctx.catalog.deliver.mockResolvedValueOnce("sent");
+  await ctx.turns.retry(...address, { previewId: fresh.id, actionId: action.id });
+  await ctx.run();
+  expect(await ctx.open()).toMatchObject({
+    status: "completed",
+    groups: [{ actions: [{ status: "failed" }] }, { actions: [{ status: "succeeded" }] }],
+  });
+});
+
 it("retries a failed delivery in a stopped chat without calling the model again", async () => {
   const { ctx, group, action } = await stoppedWithFailedInvitation("sent");
   const modelCalls = ctx.model.mock.calls.length;

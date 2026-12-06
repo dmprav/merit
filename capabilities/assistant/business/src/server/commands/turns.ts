@@ -152,6 +152,8 @@ const commands = (deps: TurnDependencies, args: Address) => {
           leaveUnconfirmed(action, { id: crypto.randomUUID() });
           return change(state, status);
         }
+        // A separate delivery retry uses the current turn's disposition.
+        delete action.returnToStopped;
         action.status = "delivering";
         return change(state, "running");
       }
