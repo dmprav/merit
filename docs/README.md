@@ -25,6 +25,8 @@ and examples maintained beside the code.
   the [maintenance scout](../.agents/tasks/scout.md) claims and audits its own
   runs on any scheduled agent provider, and the [check](../.agents/tasks/check.md)
   starts one [work session](../.agents/tasks/work-session.md) per ready issue.
+  The [Tier 1 review policy](decisions/0017-autonomous-maintenance-loop.md#review-the-result-not-the-proposal)
+  explains when documentation and test changes qualify for `agent:skim`.
 
 | Area                                 | What it covers                                                                      |
 | ------------------------------------ | ----------------------------------------------------------------------------------- |
