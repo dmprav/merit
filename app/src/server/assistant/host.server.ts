@@ -90,7 +90,7 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
         if (!transaction) {
           throw new Error("A delivery retry needs its transaction.");
         }
-        await retryReviewerDelivery(transaction, pending);
+        return retryReviewerDelivery(transaction, pending);
       },
       deliver: (pending) => deliverCommittedReviewerMessage(delivery, actor.userId, pending),
     };

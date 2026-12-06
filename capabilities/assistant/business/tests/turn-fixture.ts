@@ -189,7 +189,9 @@ export const fixture = async (prepareAttempt?: PrepareAttempt) => {
       async () => undefined,
     ),
     deliver: vi.fn<ReturnType<TurnDependencies["catalog"]>["deliver"]>(async () => "sent"),
-    retryDelivery: vi.fn<ReturnType<TurnDependencies["catalog"]>["retryDelivery"]>(async () => {}),
+    retryDelivery: vi.fn<ReturnType<TurnDependencies["catalog"]>["retryDelivery"]>(
+      async () => true,
+    ),
   };
   const model = vi.fn<TurnDependencies["model"]>(async () => answer("Done."));
   const create = vi.fn<TurnDependencies["catalog"]>(() => catalog);
