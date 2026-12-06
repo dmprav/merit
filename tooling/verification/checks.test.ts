@@ -1400,3 +1400,50 @@ it("allows a real-timer wait before switching to fake timers", async () => {
     },
   );
 });
+
+it.each([
+  ["beforeEach(clock.useFakeTimers);", "beforeEach", 1],
+  ["beforeAll(clock.useFakeTimers);", "beforeAll", 1],
+  [
+    "beforeAll(() => clock.useFakeTimers()); beforeEach(clock.useRealTimers);",
+    "beforeAll, beforeEach",
+    0,
+  ],
+  ["beforeAll(() => clock.useFakeTimers()); beforeAll(clock.useRealTimers);", "beforeAll", 0],
+])("checks Testing Library polling after %s", (hooks, hookImports, expected) => {
+  withSource(
+    "timer-hook.test.tsx",
+    `import { ${hookImports}, expect, it, vi as clock } from "vite-plus/test";
+import { screen, waitFor } from "@testing-library/react";
+
+${hooks}
+
+it("waits for the saved item", async () => {
+  await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
+});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+      expect(codes).toEqual(Array(expected).fill("merit(prefer-shared-fake-timer-wait)"));
+    },
+  );
+});
+
+it("keeps Vitest polling diagnostics unchanged for a direct timer hook", () => {
+  withSource(
+    "vitest-timer-hook.test.ts",
+    `import { beforeEach, expect, it, vi } from "vite-plus/test";
+
+beforeEach(vi.useFakeTimers);
+
+it("waits with Vitest", async () => {
+  await vi.waitFor(() => expect(vi.isFakeTimers()).toBe(true));
+});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      expect(lintResult.parse(JSON.parse(result.stdout)).diagnostics).toEqual([]);
+    },
+  );
+});

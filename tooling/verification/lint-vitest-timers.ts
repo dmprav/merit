@@ -30,7 +30,7 @@ const importedName = (
   return undefined;
 };
 
-const viMethod = (source: SourceCode, { callee }: ESTree.CallExpression) =>
+const viMethod = (source: SourceCode, callee: ESTree.Node) =>
   callee.type === "MemberExpression" &&
   callee.object.type === "Identifier" &&
   importedName(source, callee.object, vitestModules) === "vi"
@@ -73,22 +73,27 @@ const usesManualClock = (options?: ESTree.CallExpression["arguments"][number]) =
   return true;
 };
 
-const timerSwitch = (source: SourceCode, node: ESTree.Node) => {
-  const call = asCall(node);
-  if (!call) {
-    return undefined;
-  }
-  const method = viMethod(source, call);
+const timerModeForSwitch = (
+  method: string | null | undefined,
+  options?: ESTree.CallExpression["arguments"][number],
+) => {
   if (method === "useFakeTimers") {
-    return usesManualClock(call.arguments[0]) ? "manual-fake" : "other-fake";
+    return usesManualClock(options) ? "manual-fake" : "other-fake";
   }
   return method === "useRealTimers" ? "real" : undefined;
+};
+
+const timerSwitch = (source: SourceCode, node: ESTree.Node) => {
+  const call = asCall(node);
+  return call ? timerModeForSwitch(viMethod(source, call.callee), call.arguments[0]) : undefined;
 };
 
 const lastTimerSwitch = (source: SourceCode, nodes: readonly ESTree.Node[]) =>
   nodes.findLast((node) => timerSwitch(source, node) !== undefined);
 
-const setupTimerState = (source: SourceCode, node: ESTree.Node, hook: string) => {
+type PollingApi = "testing-library" | "vitest";
+
+const setupTimerState = (source: SourceCode, node: ESTree.Node, hook: string, api: PollingApi) => {
   const call = asCall(node);
   if (
     call?.callee.type !== "Identifier" ||
@@ -97,6 +102,9 @@ const setupTimerState = (source: SourceCode, node: ESTree.Node, hook: string) =>
     return undefined;
   }
   const callback = call.arguments[0];
+  if (api === "testing-library" && callback?.type === "MemberExpression") {
+    return timerModeForSwitch(viMethod(source, callback));
+  }
   if (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") {
     return undefined;
   }
@@ -105,7 +113,7 @@ const setupTimerState = (source: SourceCode, node: ESTree.Node, hook: string) =>
   return last ? timerSwitch(source, last) : undefined;
 };
 
-const timerModeAtCall = (source: SourceCode, call: ESTree.CallExpression) => {
+const timerModeAtCall = (source: SourceCode, call: ESTree.CallExpression, api: PollingApi) => {
   for (let node: ESTree.Node | null = call.parent; node; node = node.parent) {
     if (node.type !== "BlockStatement" && node.type !== "Program") {
       continue;
@@ -117,7 +125,7 @@ const timerModeAtCall = (source: SourceCode, call: ESTree.CallExpression) => {
     }
     for (const hook of ["beforeEach", "beforeAll"]) {
       for (const statement of node.body.toReversed()) {
-        const state = setupTimerState(source, statement, hook);
+        const state = setupTimerState(source, statement, hook, api);
         if (state !== undefined) {
           return state;
         }
@@ -125,6 +133,21 @@ const timerModeAtCall = (source: SourceCode, call: ESTree.CallExpression) => {
     }
   }
   return "real";
+};
+
+const needsSharedWait = (
+  source: SourceCode,
+  call: ESTree.CallExpression,
+  method: ReturnType<typeof viMethod>,
+) => {
+  if (method === "waitFor") {
+    const mode = timerModeAtCall(source, call, "vitest");
+    return mode === "manual-fake" || mode === "other-fake";
+  }
+  return (
+    isTestingLibraryWait(source, call) &&
+    timerModeAtCall(source, call, "testing-library") === "manual-fake"
+  );
 };
 
 const advancesTimers = /^(?:advanceTimers|runAllTimers|runOnlyPendingTimers)/;
@@ -146,16 +169,13 @@ export const preferSharedFakeTimerWait = defineRule({
       },
       CallExpression(call) {
         const source = context.sourceCode;
-        const method = viMethod(source, call);
-        if (method === "waitFor" || isTestingLibraryWait(source, call)) {
-          const mode = timerModeAtCall(source, call);
-          if (mode === "manual-fake" || (mode === "other-fake" && method === "waitFor")) {
-            waits.add(call);
-          }
+        const method = viMethod(source, call.callee);
+        if (needsSharedWait(source, call, method)) {
+          waits.add(call);
         }
         if (method && advancesTimers.test(method)) {
           for (let parent: ESTree.Node | null = call.parent; parent; parent = parent.parent) {
-            if (parent.type === "CallExpression" && viMethod(source, parent) === "waitFor") {
+            if (parent.type === "CallExpression" && viMethod(source, parent.callee) === "waitFor") {
               waits.add(parent);
               break;
             }
