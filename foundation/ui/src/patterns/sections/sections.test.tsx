@@ -473,18 +473,13 @@ const VersionHistory = () => (
 );
 
 describe("disclosure and timeline headings in the section outline", () => {
-  it.each([
-    { name: "a page", content: <VersionHistory /> },
-    { name: "a work pane", content: workspace(<VersionHistory />) },
-  ])("defaults both headings to h3 outside a section in $name", ({ content }) => {
-    render(content);
+  it("keeps the page defaults at h3 and steps down inside a section", () => {
+    const { rerender } = render(<VersionHistory />);
 
     expect(screen.getByRole("heading", { name: "Version history", level: 3 })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Version 2", level: 3 })).toBeVisible();
-  });
 
-  it("steps down from a page section into its disclosure and versions", () => {
-    render(
+    rerender(
       <Section title="Current decision">
         <VersionHistory />
       </Section>,
@@ -494,8 +489,13 @@ describe("disclosure and timeline headings in the section outline", () => {
     expect(screen.getByRole("heading", { name: "Version 2", level: 4 })).toBeVisible();
   });
 
-  it("follows a section when a timeline has no disclosure", () => {
-    render(
+  it("keeps the pane defaults at h3 and follows a section without a disclosure", () => {
+    const { rerender } = render(workspace(<VersionHistory />));
+
+    expect(screen.getByRole("heading", { name: "Version history", level: 3 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Version 2", level: 3 })).toBeVisible();
+
+    rerender(
       workspace(
         <Section title="Current decision">
           <Timeline>
