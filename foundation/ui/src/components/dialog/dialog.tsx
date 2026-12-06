@@ -32,7 +32,7 @@ export { FrameFooter } from "./frame";
  * dismissal together while an operation must stay visible. Modal surfaces use the dialog shadow and
  * the panel radius. Focus is contained and returns to the trigger.
  */
-export const ModalDialog = (props: FramedDialogProps) => <FramedDialog {...props} frame="center" />;
+export const ModalDialog = (props: FramedDialogProps) => <FramedDialog {...props} />;
 
 const pixelAlignedTriggerRect = (target: Element) => {
   const rect = target.getBoundingClientRect();

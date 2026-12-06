@@ -47,7 +47,7 @@ type LinkProps = Pick<
  * new tab (target="_blank", rel="noopener noreferrer"), announce it, for example with
  * aria-label="Applicant website (opens in a new tab)". Use aria-current to mark the current page in
  * a set of links. A standalone link may have a leading or trailing Icon; a row link's list
- * separates its rows.
+ * separates its rows, and the row is outdented by its padding so its text meets the content edge.
  */
 export const Link = ({
   variant = "inline",

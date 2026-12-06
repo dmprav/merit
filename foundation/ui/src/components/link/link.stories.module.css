@@ -28,3 +28,10 @@
   max-width: 18rem;
   font-size: var(--text-body);
 }
+
+/* Rows extend past the content edge by their padding. */
+.rows {
+  max-width: 18rem;
+  padding-inline: var(--space-3);
+  font-size: var(--text-body);
+}

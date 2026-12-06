@@ -22,7 +22,6 @@ export type FramedDialogProps = Pick<
  * context, then `DialogContent` with its gutters and footer. The frame anatomy lives in `frame`.
  */
 export const FramedDialog = ({
-  frame,
   width = "default",
   title,
   context,
@@ -31,14 +30,13 @@ export const FramedDialog = ({
   children,
   ...props
 }: FramedDialogProps & {
-  frame: "center";
   /** Confirmations use a narrower centered frame suited to a short decision. */
   width?: "default" | "narrow";
 }) => (
   <ModalFrame
     {...props}
     isDismissDisabled={isDismissDisabled}
-    frame={frame}
+    frame="center"
     scrollsWhole
     classNames={{
       overlay: styles.centeredOverlay,
