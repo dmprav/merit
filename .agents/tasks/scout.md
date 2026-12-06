@@ -181,6 +181,29 @@ ran is a hypothesis, and the builder pays for testing it.
 `agent:proposed` otherwise (a design, an ambiguous brief, or a follow-up more than
 two steps from its finding). It records the tier, which does not decide the label.
 
+### Write the issue for a maintainer scanning the queue
+
+- Write a `title` that names the outcome. Use `why` as the opening paragraph.
+  Name the affected person or workflow and the visible consequence at the point
+  it occurs. Fill `impact` for the filing gate and proposal context.
+- Write `change` as the observable behavior or guardrail the maintainer can
+  expect. Put file names, implementation steps, edge cases, and checks in the
+  self-contained `brief`. Use `decision` and `whyNot` to record the material
+  trade-off and the reason for the choice.
+- For a design, write `openQuestions` as the specific choices the maintainer
+  needs to make and lead with the blocking question. State which option you
+  recommend and why in `recommendation`. For an ambiguous `pr`, put the exact
+  question and its options in `decision`, and use `change` for your proposed answer.
+- Put the strongest source citation first in the first evidence entry. The issue
+  links to that file and line, and the evidence section contains every transcript
+  and pickup command. Use `--dry-run` to read the opening as a maintainer would.
+
+For example, use the title “Fix the heading order in decision history”. Write
+“Screen reader users navigating the decision overview hear Current decision and
+each version at the same heading level, so the relationship is lost” in `why`.
+In `change`, ask to nest Version history under Current decision and the versions
+under Version history. Put component names and the story check in `brief`.
+
 ## Concern checklists
 
 ### `bugs-security`

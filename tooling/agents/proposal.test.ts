@@ -295,11 +295,21 @@ describe("rendered proposal", () => {
       kind: proposal.kind,
     });
 
-  test("renders the Evidence section with the command, output, and citations, and a marker recording the run", () => {
+  test("leads with the problem and proposed change before the evidence and queue context", () => {
     const proposal = sampleProposal();
-    const markdown = renderProposalMarkdown(proposal, classify(proposal), 0);
+    const markdown = renderProposalMarkdown(proposal, classify(proposal), 0, {
+      owner: "example",
+      name: "merit",
+    });
+    const opening = markdown.split("<details>", 1)[0];
 
-    expect(markdown).toContain("**Evidence:** command");
+    expect(opening).toBe(
+      `${proposal.why}\n\n## Proposed change\n\n${proposal.change.map((item) => `- ${item}`).join("\n")}\n\n` +
+        "[Evidence source](<https://github.com/example/merit/blob/HEAD/capabilities/reviews/business/src/server/service.ts#L12>)\n\n",
+    );
+    expect(markdown).toContain(
+      "<summary>Evidence and reproduction</summary>\n\n**Evidence:** command",
+    );
     expect(markdown).toContain(
       "```text\n$ vp run architecture\nserverImports: capabilities/reviews imports capabilities/rounds\n```",
     );
@@ -342,25 +352,33 @@ describe("rendered proposal", () => {
     );
   });
 
-  test("shows the impact near the top and each bundled evidence entry with its own pick-up command", () => {
+  test("keeps every bundled evidence entry and its pick-up command in the evidence block", () => {
     const proposal = sampleProposal({
       evidence: [failingTestEvidence, { ...failingTestEvidence, commit: "def5678" }],
     });
     const markdown = renderProposalMarkdown(proposal, classify(proposal), 0);
 
+    const evidence = markdown.split("<details>")[1];
+
+    expect(evidence).toContain("<summary>Evidence and reproduction</summary>");
+    expect(evidence).toContain("git cherry-pick abc1234");
+    expect(evidence).toContain("git cherry-pick def5678");
     expect(markdown).toContain("**Impact:** code-reduction");
-    expect(markdown.indexOf("**Impact:** code-reduction")).toBeLessThan(
-      markdown.indexOf("**Evidence:**"),
-    );
     expect(markdown).toContain("- Who: Maintainers reading the reviews integration specs");
-    expect(markdown).toContain("git cherry-pick abc1234");
-    expect(markdown).toContain("git cherry-pick def5678");
   });
 
   test("tells a builder how to pick up a failing test from its evidence branch", () => {
-    const proposal = sampleProposal({ evidence: failingTestEvidence });
-    const markdown = renderProposalMarkdown(proposal, classify(proposal), 0);
+    const proposal = sampleProposal({
+      evidence: { ...failingTestEvidence, citations: ["docs/editor(example).md:42-44"] },
+    });
+    const markdown = renderProposalMarkdown(proposal, classify(proposal), 0, {
+      owner: "example",
+      name: "merit",
+    });
 
+    expect(markdown).toContain(
+      "[Evidence source](<https://github.com/example/merit/blob/abc1234/docs/editor(example).md#L42-L44>)",
+    );
     expect(markdown).toContain("**Evidence:** failing-test");
     expect(markdown).toContain("Branch `claude/scout-reviews`, commit `abc1234`.");
     expect(markdown).toContain(
@@ -384,7 +402,7 @@ describe("rendered proposal", () => {
     expect(markdown).toContain("````text\n$ vp run architecture\n```ts\nconst a = 1;\n```\n````");
   });
 
-  test("renders structured sequencing details for a design instead of an implementer brief", () => {
+  test("puts design questions and the recommendation before the supporting rollout details", () => {
     const designProposal = proposalInputSchema.parse({
       kind: "design",
       ...impactFields,
@@ -418,13 +436,29 @@ describe("rendered proposal", () => {
       },
     });
     const markdown = renderProposalMarkdown(designProposal, classify(designProposal), 0);
+    const opening = markdown.split("<details>", 1)[0];
 
+    expect(opening).toBe(
+      `${designProposal.why}\n\n## Decision needed\n\n` +
+        "- Should admin routes split in the same sequence or separately?\n\n" +
+        "## Recommended approach\n\nOption A aligns with TanStack Router code-splitting conventions.\n\n",
+    );
     expect(markdown).toContain("tier:2 · design · run:area:app");
+    expect(markdown).toContain("<summary>Design options and rollout</summary>");
     expect(markdown).toContain(
-      "<summary>Architecture design & sequencing (not auto-executed)</summary>",
+      "1. PR 1: Split review and intake editor routes and add entry-weight check",
     );
     expect(markdown).not.toContain("Implementer brief");
     expect(markdown).toContain('"kind":"design"');
+  });
+
+  test("surfaces the decision on an ambiguous pull request proposal", () => {
+    const decision = "Should withdrawal stay available after the review window closes?";
+    const proposal = sampleProposal({ ambiguous: true, decision });
+    const markdown = renderProposalMarkdown(proposal, classify(proposal), 0);
+
+    expect(markdown).toContain(`## Decision needed\n\n${decision}\n\n## Proposed change`);
+    expect(markdown).toContain("<summary>Implementer brief (for builder & reviewer)</summary>");
   });
 
   test("parses the marker back when free-text fields quote the marker opener or angle brackets", () => {
