@@ -118,6 +118,7 @@ const ReviewEditor = ({
       draft={draft}
       followUp={state.assessments.some((item) => item.contactId === draft.values.contactId)}
       workspaceSlug={data.workspaceSlug}
+      disabledContactIds={work.reviewerAuthoredContactIds}
       versions={[...versions]
         .sort((a, b) => b - a)
         .map((version) => ({

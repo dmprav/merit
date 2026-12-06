@@ -184,35 +184,183 @@ it.each([
   { authoredBy: "manager", authorUserId: undefined, canRecord: true },
   { authoredBy: "reviewer", authorUserId: "sam", canRecord: false },
 ])(
-  "offers the appropriate follow-up actions on a $authoredBy assessment",
+  "offers the appropriate follow-up actions on a $authoredBy assessment and its request",
   async ({ authorUserId, canRecord }) => {
-    const { user, data } = renderReview({
+    const { user, data, props, rerender } = renderReview({
       application: {
         ...application,
         reviews: { ...application.reviews, assessments: [{ ...assessment, authorUserId }] },
       },
     });
+    vi.mocked(data.refresh).mockImplementation(async () => {
+      rerender(
+        <ReviewWork
+          {...props}
+          application={{
+            ...props.application,
+            reviews: {
+              ...props.application.reviews,
+              revision: reviewRevisionSchema.parse(application.reviews.revision + 1),
+              requests: [
+                { ...request, contactId: assessment.contactId, reviewer: assessment.reviewer },
+              ],
+            },
+          }}
+        />,
+      );
+    });
     await user.click(
       await screen.findByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
     );
     const menu = within(await screen.findByRole("menu"));
-    if (canRecord) {
-      expect(menu.getByRole("menuitem", { name: "Record follow-up assessment" })).toBeVisible();
-    } else {
-      expect(
-        menu.queryByRole("menuitem", { name: "Record follow-up assessment" }),
-      ).not.toBeInTheDocument();
-      expect(
-        menu.queryByRole("menuitem", { name: "Edit recorded assessment" }),
-      ).not.toBeInTheDocument();
-    }
+    expect(Boolean(menu.queryByRole("menuitem", { name: "Record follow-up assessment" }))).toBe(
+      canRecord,
+    );
+    expect(Boolean(menu.queryByRole("menuitem", { name: "Edit recorded assessment" }))).toBe(
+      canRecord,
+    );
     await user.click(menu.getByRole("menuitem", { name: "Request follow-up" }));
     expect(data.save).toHaveBeenCalledWith(
       expect.objectContaining({ action: "request", contactId: assessment.contactId }),
       expect.anything(),
     );
+
+    await user.click(
+      await screen.findByRole("button", { name: `Request actions for ${assessment.reviewer}` }),
+    );
+    const requestMenu = within(await screen.findByRole("menu"));
+    expect(requestMenu.getByRole("menuitem", { name: "Replace reviewer" })).toBeVisible();
+    expect(requestMenu.getByRole("menuitem", { name: "Cancel request" })).toBeVisible();
+    expect(Boolean(requestMenu.queryByRole("menuitem", { name: "Record assessment" }))).toBe(
+      canRecord,
+    );
   },
 );
+
+const followUpContacts: ContactsSource = {
+  scope: (workspace) => [workspace],
+  readContact: vi.fn(),
+  read: vi.fn().mockResolvedValue({
+    status: "ok",
+    workspaceName: "Alder",
+    contacts: [assessment, request].map(({ contactId, reviewer }) => ({
+      id: contactId,
+      name: reviewer,
+      email: `${contactId}@example.test`,
+      affiliation: "",
+      archived: false,
+      revision: 0,
+      applicationTitles: [],
+    })),
+  }),
+  save: vi.fn(),
+};
+
+const addAssessment = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole("button", { name: "Add" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Record assessment" }));
+  return within(await screen.findByRole("form", { name: "Record assessment" }));
+};
+
+it.each([
+  { authoredBy: "manager", earlierAuthor: "sam", latestAuthor: undefined },
+  { authoredBy: "reviewer", earlierAuthor: undefined, latestAuthor: "sam" },
+])(
+  "uses the latest $authoredBy assessment to decide reviewer eligibility when recording",
+  async ({ earlierAuthor, latestAuthor }) => {
+    const latest = makeAssessment({
+      ...assessment,
+      id: "c0919f1f-09a3-4ee2-b61b-cd5882adb5e5",
+      previousId: assessment.id,
+      authorUserId: latestAuthor,
+    });
+    const { user } = renderReview(
+      {
+        application: {
+          ...application,
+          reviews: {
+            ...application.reviews,
+            assessments: [{ ...assessment, authorUserId: earlierAuthor }, latest],
+          },
+        },
+      },
+      "dana",
+      followUpContacts,
+    );
+
+    const form = await addAssessment(user);
+    await user.click(form.getByRole("button", { name: /Select a reviewer/i }));
+    const previousReviewer = await screen.findByRole("option", { name: /^Sam/ });
+    if (latestAuthor) {
+      expect(previousReviewer).toHaveAttribute("aria-disabled", "true");
+      await user.click(previousReviewer);
+      expect(previousReviewer).toHaveAttribute("aria-selected", "false");
+    } else {
+      await user.click(previousReviewer);
+      expect(form.getByRole("button", { name: /Sam/ })).toBeVisible();
+      await user.click(form.getByRole("button", { name: /Sam/ }));
+    }
+    await user.click(await screen.findByRole("option", { name: /Pat Reviewer/ }));
+    expect(form.getByRole("button", { name: /Pat Reviewer/ })).toBeVisible();
+  },
+);
+
+it("preserves a record draft when its reviewer becomes ineligible", async () => {
+  const first = renderReview({}, "dana", followUpContacts);
+  const form = await addAssessment(first.user);
+  await first.user.click(form.getByRole("button", { name: /Select a reviewer/i }));
+  await first.user.click(await screen.findByRole("option", { name: /^Sam/ }));
+  const reasoning = "An unfinished judgment.";
+  await first.user.type(form.getByRole("textbox", { name: "Assessment text" }), reasoning);
+  await first.user.click(form.getByRole("button", { name: "Close" }));
+  await waitFor(async () =>
+    expect(await readDraftStorage("dana", "reviews")).toMatchObject({
+      [draftKey]: { values: { contactId: assessment.contactId, reasoning } },
+    }),
+  );
+  first.unmount();
+
+  const { user, data } = renderReview(
+    {
+      application: {
+        ...application,
+        reviews: {
+          ...application.reviews,
+          revision: reviewRevisionSchema.parse(application.reviews.revision + 1),
+          assessments: [
+            assessment,
+            makeAssessment({
+              ...assessment,
+              id: "c0919f1f-09a3-4ee2-b61b-cd5882adb5e5",
+              previousId: assessment.id,
+              authorUserId: "sam",
+            }),
+          ],
+        },
+      },
+    },
+    "dana",
+    followUpContacts,
+  );
+  await user.click(await screen.findByRole("button", { name: "Resume editing" }));
+  const resumed = within(await screen.findByRole("form", { name: "Record assessment" }));
+  expect(resumed.getByRole("textbox", { name: "Assessment text" })).toHaveValue(reasoning);
+  expect(resumed.getByRole("alert")).toHaveTextContent("This assessment belongs to the reviewer.");
+  expect(resumed.getByRole("button", { name: "Save my assessment" })).toBeDisabled();
+  await user.click(await resumed.findByRole("button", { name: /Sam/ }));
+  await user.click(await screen.findByRole("option", { name: /Pat Reviewer/ }));
+  expect(resumed.getByRole("textbox", { name: "Assessment text" })).toHaveValue(reasoning);
+  await user.click(resumed.getByRole("button", { name: "Save assessment" }));
+  const expectedContent: unknown = expect.objectContaining({ reasoning });
+  expect(data.save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "record",
+      contactId: request.contactId,
+      content: expectedContent,
+    }),
+    expect.anything(),
+  );
+});
 
 it("keeps focus in the reviews when requesting a follow-up removes the assessment menu", async () => {
   const { user, data, props, rerender } = renderReview({

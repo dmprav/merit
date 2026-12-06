@@ -4,6 +4,13 @@ import type { ReviewBaseline } from "../../contracts/reviews";
 import type { ReviewDraft, ReviewFormValues } from "./drafts";
 import { contentFromValues } from "./values";
 
+export const reviewerAuthoredContacts = (state: ReviewState) => {
+  const latestAssessments = new Map(state.assessments.map((item) => [item.contactId, item]));
+  return [...latestAssessments.values()]
+    .filter((item) => item.authorUserId)
+    .map((item) => item.contactId);
+};
+
 export const reviewCommand = (
   draft: ReviewDraft,
   values: ReviewFormValues,

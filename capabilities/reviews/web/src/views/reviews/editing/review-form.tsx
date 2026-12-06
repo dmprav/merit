@@ -37,6 +37,7 @@ type ReviewFormProps = {
   followUp: boolean;
   draft: Pick<ReviewDraft, "mode" | "values">;
   workspaceSlug: string;
+  disabledContactIds: readonly string[];
   versions: { id: string; label: string }[];
   criteriaHistory: {
     version: number;
@@ -54,26 +55,25 @@ type ReviewFormProps = {
 export const ReviewForm = ({
   draft,
   workspaceSlug,
+  disabledContactIds,
   versions,
   criteriaHistory,
-  isSaveDisabled,
-  onRetryRead,
-  isConflict = false,
-  onChange,
-  onSave,
   onDiscard,
   onClose,
   followUp,
+  ...formSettings
 }: ReviewFormProps) => {
   const { t } = useTranslation(["reviews", "common"]);
   const [showNotes, setShowNotes] = useState(false);
+  const reviewerError =
+    draft.mode === "record" && disabledContactIds.includes(draft.values.contactId)
+      ? t("reviewerAuthored")
+      : undefined;
   const { form, submission, submitLabel, disabled } = useReviewForm({
+    ...formSettings,
     draft,
-    onChange,
-    onSave,
-    onRetryRead,
-    isConflict,
-    isSaveDisabled,
+    isSaveDisabled: formSettings.isSaveDisabled || Boolean(reviewerError),
+    disabledContactIds,
   });
 
   return (
@@ -104,6 +104,7 @@ export const ReviewForm = ({
             {(field) => (
               <ContactPicker
                 isEligible={isEligibleReviewer}
+                disabledContactIds={disabledContactIds}
                 workspaceSlug={workspaceSlug}
                 autoFocus={!draft.values.contactId}
                 value={field.state.value || null}
@@ -111,9 +112,10 @@ export const ReviewForm = ({
                 onBlur={field.handleBlur}
                 isDisabled={submission.isSubmitting}
                 error={
-                  field.state.meta.isTouched && !field.state.meta.isValid
+                  reviewerError ??
+                  (field.state.meta.isTouched && !field.state.meta.isValid
                     ? t("contactUnavailable")
-                    : undefined
+                    : undefined)
                 }
                 isRequired
                 label={t("reviewer")}
@@ -142,9 +144,16 @@ const useReviewForm = ({
   onRetryRead,
   isConflict,
   isSaveDisabled,
+  disabledContactIds,
 }: Pick<
   ReviewFormProps,
-  "draft" | "onChange" | "onSave" | "onRetryRead" | "isConflict" | "isSaveDisabled"
+  | "draft"
+  | "onChange"
+  | "onSave"
+  | "onRetryRead"
+  | "isConflict"
+  | "isSaveDisabled"
+  | "disabledContactIds"
 >) => {
   const { t } = useTranslation(["reviews", "common"]);
   const { form, submission } = useForm({
@@ -153,6 +162,8 @@ const useReviewForm = ({
       z.custom<ReviewFormValues>().superRefine((value, ctx) => {
         if (!value.contactId) {
           ctx.addIssue({ code: "custom", path: ["contactId"], message: t("contactUnavailable") });
+        } else if (draft.mode === "record" && disabledContactIds.includes(value.contactId)) {
+          ctx.addIssue({ code: "custom", path: ["contactId"], message: t("reviewerAuthored") });
         }
         const parsed = assessmentFormSchema.safeParse(contentFromValues(value));
         if (!parsed.success) {

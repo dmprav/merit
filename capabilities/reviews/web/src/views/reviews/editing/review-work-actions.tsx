@@ -49,9 +49,10 @@ export const reviewItemActions = ({
   const requestActions = (request: ReviewState["requests"][number]) => (
     <RequestActions
       request={request}
-      assigned={Boolean(
-        participation?.assignments.some((assignment) => assignment.requestId === request.id),
-      )}
+      canRecord={
+        !work.reviewerAuthoredContactIds.includes(request.contactId) &&
+        !participation?.assignments.some((assignment) => assignment.requestId === request.id)
+      }
       work={work}
       onStart={start}
       disabled={actionsDisabled || Boolean(participation && !participation.loaded)}
@@ -240,14 +241,14 @@ const ReviewActions = ({
 
 const RequestActions = ({
   request,
-  assigned,
+  canRecord,
   disabled,
   onStart,
   work,
   workspaceSlug,
 }: {
   request: ReviewState["requests"][number];
-  assigned: boolean;
+  canRecord: boolean;
   onStart: ReturnType<typeof useReview>["start"];
   disabled: boolean;
   work: ReturnType<typeof useReview>;
@@ -289,7 +290,7 @@ const RequestActions = ({
               </Button>
             }
             items={[
-              ...(assigned ? [] : [{ id: "record", label: t("record"), icon: "edit" as const }]),
+              ...(canRecord ? [{ id: "record", label: t("record"), icon: "edit" as const }] : []),
               { id: "replace", label: t("replace"), icon: "people" },
               { id: "cancel", label: t("cancelRequest"), icon: "close" },
             ]}
