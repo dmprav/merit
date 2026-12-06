@@ -20,3 +20,6 @@ export const providerAdmissionLimits = {
 } as const;
 
 export type ProviderAdmissionRefusal = "in_flight" | "hourly" | "daily";
+
+/** A refused admission and, for the hourly and daily caps, when the oldest counted call ages out. */
+export type ProviderAdmissionBlock = { reason: ProviderAdmissionRefusal; retryAt?: string };

@@ -201,6 +201,15 @@ it.each(["rate_limited", "too_large"] as const)(
   },
 );
 
+it("keeps when the shared limit frees from a refused run", async () => {
+  const retryAt = "2027-01-19T02:30:00Z";
+  const { result } = setupPage({ status: "not_available", availability: "rate_limited", retryAt });
+
+  await act(() => result.current!.run());
+
+  expect(result.current?.refusedRetryAt).toBe(retryAt);
+});
+
 it("does not offer a run that the page already refuses", async () => {
   const { result, data } = setup({ availability: "withdrawn" });
 

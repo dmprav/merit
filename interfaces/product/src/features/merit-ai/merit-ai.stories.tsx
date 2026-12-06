@@ -169,7 +169,7 @@ export const BudgetReached: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(await page(canvasElement).findByRole("alert")).toHaveTextContent(
-      /Live requests can resume/,
+      /Merit AI has reached its shared limit\. Live requests can resume at .*The prepared AI reviews on each application are still available\./,
     );
   },
 };

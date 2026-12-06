@@ -96,8 +96,8 @@ const beginTurn =
       throw new AssistantRateLimited("conversation");
     }
     const refusal = await admission.refusal();
-    if (refusal === "hourly" || refusal === "daily") {
-      throw new AssistantRateLimited("budget");
+    if (refusal?.reason === "hourly" || refusal?.reason === "daily") {
+      throw new AssistantRateLimited("budget", refusal.retryAt);
     }
     state.lastInteractionAt = new Date().toISOString();
     state.steps = 0;

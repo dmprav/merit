@@ -12,7 +12,11 @@ import type {
 type AiReviewFailure =
   | { kind: "failed" | "unconfirmed" | "interrupted" | "accessLost" }
   | { kind: "spendLimit"; retryAt: string }
-  | { kind: "not_available"; availability: Exclude<AiReviewAvailability, "available"> };
+  | {
+      kind: "not_available";
+      availability: Exclude<AiReviewAvailability, "available">;
+      retryAt?: string;
+    };
 
 const reloadsPage = (availability: Exclude<AiReviewAvailability, "available">) =>
   availability !== "rate_limited" && availability !== "too_large";
@@ -21,8 +25,9 @@ const noteRefusal = async (
   availability: Exclude<AiReviewAvailability, "available">,
   setFailure: (failure: AiReviewFailure) => void,
   refresh: (reason: "read") => Promise<unknown>,
+  retryAt?: string,
 ) => {
-  setFailure({ kind: "not_available", availability });
+  setFailure({ kind: "not_available", availability, retryAt });
   if (reloadsPage(availability)) {
     await refresh("read");
   }
@@ -112,7 +117,7 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
     if (response.status !== "ok") {
       finish(runId);
       if (response.status === "not_available") {
-        await noteRefusal(response.availability, setFailure, refresh);
+        await noteRefusal(response.availability, setFailure, refresh, response.retryAt);
       } else if (response.status === "conflict") {
         setFailure({ kind: "failed" });
         setAwaitingCurrent(true);
@@ -243,10 +248,12 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
   }
   const refused = failure?.kind === "not_available" ? failure.availability : null;
   const availability = data.availability === "available" && refused ? refused : data.availability;
+  const refusedRetryAt = failure?.kind === "not_available" ? failure.retryAt : undefined;
 
   return {
     reviews: data.reviews,
     availability,
+    refusedRetryAt,
     canEnable: availability === "consent_required" && !!data.requestConsent,
     provider: data.provider,
     pending: busy || refreshing,

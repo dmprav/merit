@@ -30,6 +30,7 @@ const runErrorSchema = z.union([
   z.object({
     status: z.literal("not_available"),
     availability: aiReviewAvailabilitySchema.exclude(["available"]),
+    retryAt: z.iso.datetime().optional(),
   }),
   z.object({ status: z.literal("conflict") }),
 ]);

@@ -685,10 +685,23 @@ describe("live conversation", () => {
       await show({ client, open: true, locale: { language: "en", formatLocale: "en-CA" } });
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Live requests can resume at Dec 2, 2026, 06:30 p.m.",
+        "Merit AI has reached its shared limit. Live requests can resume at Dec 2, 2026, 06:30 p.m.. The prepared AI reviews on each application are still available.",
       );
     },
   );
+
+  it("keeps the demo's prepared-review sentence out of a standard workspace's limit notice", async () => {
+    const client = assistantFixture(answeredConversation());
+    vi.spyOn(client, "open").mockRejectedValueOnce(
+      new AssistantRequestError("rate_limited", "budget"),
+    );
+
+    await show({ client, open: true, workspace: standard });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Merit AI has reached its shared limit. Try again later.");
+    expect(alert).not.toHaveTextContent("prepared AI reviews");
+  });
 
   it("returns to the selected saved chat when reopening after an evidence error", async () => {
     const newest = answeredConversation();

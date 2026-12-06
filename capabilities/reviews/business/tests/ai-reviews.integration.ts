@@ -1018,10 +1018,15 @@ it.for(["hourly", "daily"] as const)(
       [work.organizationId, actor.userId, age, caps.inFlight, caps[reason]],
     );
 
-    expect(await service.startAiReviewRun(actor, { ...request, runId: randomUUID() })).toEqual({
-      status: "not_available",
-      availability: "rate_limited",
-    });
+    const refused = await service.startAiReviewRun(actor, { ...request, runId: randomUUID() });
+    expect(refused).toMatchObject({ status: "not_available", availability: "rate_limited" });
+    // The window frees an hour (or, for the day, a day) after its oldest call started.
+    const freesIn = reason === "daily" ? 22 * 60 : 60;
+    const retryAt =
+      refused.status === "not_available" && refused.retryAt
+        ? new Date(refused.retryAt).getTime()
+        : Number.NaN;
+    expect(Math.abs(retryAt - Date.now() - freesIn * 60_000)).toBeLessThan(60_000);
     using observed = vi.spyOn(telemetry, "setSpanAttributes");
     await executeAiReviewRun(runtime, work, { reviewer });
     const claims = observed.mock.calls
@@ -1029,9 +1034,9 @@ it.for(["hourly", "daily"] as const)(
       .filter((attributes) => "merit.review.admission" in attributes);
     expect(claims.map((attributes) => attributes["merit.review.admission"])).toEqual([reason]);
     expect(claims[0]?.["merit.review.queue_age_ms"]).toBeGreaterThanOrEqual(30_000);
-    expect(await service.getAiReviewRun(actor, request)).toMatchObject({
-      run: { state: "failed" },
-    });
+    const failed = await service.getAiReviewRun(actor, request);
+    expect(failed).toMatchObject({ run: { state: "failed" } });
+    expect(failed.status === "ok" && "retryAt" in failed.run && failed.run.retryAt).toBeTruthy();
     expect(calls).toHaveLength(0);
   },
 );

@@ -1,4 +1,4 @@
-import type { ProviderAdmissionRefusal } from "@merit/organizations/domain";
+import type { ProviderAdmissionBlock } from "@merit/organizations/domain";
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 
 import type {
@@ -27,10 +27,8 @@ export type LockedTurn = {
   prepareAttempt: (attemptId: string) => Promise<ProviderAttempt | undefined>;
   admission: {
     busy: () => Promise<boolean>;
-    refusal: () => Promise<ProviderAdmissionRefusal | null>;
-    admit: () => Promise<
-      { ok: true; id: string } | { ok: false; reason: ProviderAdmissionRefusal }
-    >;
+    refusal: () => Promise<ProviderAdmissionBlock | null>;
+    admit: () => Promise<{ ok: true; id: string } | ({ ok: false } & ProviderAdmissionBlock)>;
   };
 };
 

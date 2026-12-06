@@ -119,13 +119,16 @@ const hasReviewingAction = (state: ConversationState) =>
 /** A turn was refused before a provider call: the workspace budget, or a conversation already running. */
 export class AssistantRateLimited extends Error {
   readonly reason: "budget" | "conversation";
-  constructor(reason: "budget" | "conversation") {
+  /** When a full hourly or daily window frees, for a budget refusal. */
+  readonly retryAt?: string;
+  constructor(reason: "budget" | "conversation", retryAt?: string) {
     super(
       reason === "budget"
         ? "This workspace has reached its Merit AI limit."
         : "A conversation is already running.",
     );
     this.reason = reason;
+    this.retryAt = retryAt;
   }
 }
 

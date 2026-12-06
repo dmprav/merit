@@ -7,9 +7,14 @@ current demo lifecycle, access requests, and entry into invited workspaces.
 ## Enter and explore the demo
 
 The public website leads with **Try the demo**, with **Request an invitation**
-for deeper access. Before creating a workspace, a short introduction explains the
-visitor’s program-manager role, the fictional foundation, and the seven-day
-lifetime. **Explore the example** opens the Workshop Saturdays guided journey;
+for deeper access. It tells the same story as the guide: grant decisions traced
+back to the evidence, and covering for a program manager on leave to take a
+fictional round to committee. Beside the invitation it says reviewers join by
+invitation and AI assistants can work in Merit through MCP, linking the reviewer
+and MCP guides. Before creating a workspace, a short introduction, _Before the
+committee meets_, explains the visitor’s program-manager role, the fictional
+foundation, what Dana Reed left to be taken to committee, and the seven-day
+lifetime. **Start with what changed** opens the Workshop Saturdays guided journey;
 **Browse the workspace** starts with funding rounds. Both choices explicitly
 create the visitor’s workspace using the product's navigation, layouts, and
 interactions. Active copies resume directly without repeating the introduction.
@@ -50,7 +55,7 @@ each a link and one sentence:
 The amounts in the sentences come from the same example data as the seed, and a
 test fails if the seed stops supporting a sentence. Chapters open directly, including
 from another application, without restarting the demo or reopening the guide.
-**Explore the example** opens Workshop Saturdays' reviews, the **What changed**
+**Start with what changed** opens Workshop Saturdays' reviews, the **What changed**
 chapter, with the guide open. The guide tracks no progress. If the visitor has
 removed an example record, its chapter keeps its label as text and its sentence, but
 no link, and the guide offers a route to explore their workspace. **See the trail**
@@ -75,8 +80,12 @@ preview in a demo shows the recipient and explains that delivery is simulated.
 Navigating to another application keeps the chat open and updates the removable
 application chip. Reopening the panel resumes unfinished work first, then a chat
 with a message or approval in the last hour. **Recent chats** opens an older
-conversation. When a spending limit is reached, the conversation is readable
-and Merit gives the next time a live request can run.
+conversation. When the shared Merit AI allowance is used up, whether by the
+hourly or daily call limits or by the spending limit, the conversation stays
+readable and Merit says when live requests can resume. A demo also says the
+prepared AI reviews on each application are still available. The same time
+appears on an application's AI review beside its prepared review, which is
+unchanged. Workspaces with no provider keep the not-configured message.
 
 ## Keep the visitor's progress
 
@@ -118,7 +127,7 @@ visitor changes record the current user and interface.
 A demo expires seven days after creation. Explain that lifetime when starting and
 show its expiry in the guide. Expired copies are inaccessible even before cleanup.
 Returning to a known expired copy offers **Start fresh**. When no copy remains,
-choosing **Explore the example** or **Browse the workspace** explicitly creates a
+choosing **Start with what changed** or **Browse the workspace** explicitly creates a
 new one; visiting or prefetching an entry link never creates data.
 
 **Reset demo** requires confirmation and replaces the entire demo with the latest

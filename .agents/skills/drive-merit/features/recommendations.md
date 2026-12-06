@@ -16,7 +16,7 @@ Reference workflow: [Recommend funding](../../../../docs/workflows/recommend-fun
 - **Workspace or demo:** open any application detail page
   (`/app/$workspaceSlug/applications/$applicationRef`, e.g. `Workshop Saturdays` or
   `Neighbour Table` in `Local Connections <year>`).
-- **Guided demo shortcut:** visit `/demo/workshop-saturdays` and click **Explore the example**
+- **Guided demo shortcut:** visit `/demo/workshop-saturdays` and click **Start with what changed**
   to land directly on `Workshop Saturdays` with the recommendation panel beside the material.
 - **Isolated Storybook story:** `features-applications-recommendation--resume-editing`.
 

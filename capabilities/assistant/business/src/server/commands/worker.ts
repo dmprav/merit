@@ -128,6 +128,7 @@ const holdModelSlot = async (
       return null;
     }
     state.error = budgetMessage;
+    state.retryAt = admitted.retryAt;
     return change(state, "failed");
   }
   held.admissionId = admitted.id;

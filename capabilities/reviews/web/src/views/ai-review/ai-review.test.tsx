@@ -125,7 +125,7 @@ describe("AI review section", () => {
     ["withdrawn", "Withdrawn applications can't be reviewed."],
     [
       "rate_limited",
-      "This workspace has reached its Merit AI limit. Nothing was sent. A later request can run again.",
+      "Merit AI has reached its shared limit. Try again later. The prepared review below is unchanged.",
     ],
     ["too_large", "This application is too long to review in one pass. Nothing was sent."],
   ] as const)("explains %s in visible text instead of offering a run", (availability, message) => {
@@ -261,7 +261,39 @@ describe("AI review section", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Run AI review" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Merit AI has reached its spending limit. Try again at 18 Jan 2027, 21:30.",
+      "Merit AI has reached its shared limit. Live reviews can resume at 18 Jan 2027, 21:30.",
+    );
+  });
+
+  it.each([
+    [[aiReviewFixture()], " The prepared review below is unchanged."],
+    [[], ""],
+  ])(
+    "shows when a refused review can run, and the prepared review only if one exists",
+    async (reviews, prepared) => {
+      const resolved = new Intl.DateTimeFormat().resolvedOptions();
+      using zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+      zone.mockReturnValue({ ...resolved, timeZone: "America/New_York" });
+      const run = vi.fn<AiReviewData["run"]>().mockResolvedValue({
+        status: "not_available",
+        availability: "rate_limited",
+        retryAt: "2027-01-19T02:30:00Z",
+      });
+      show(aiReviewDataFixture({ run, reviews }));
+
+      await userEvent.setup().click(screen.getByRole("button", { name: /^Run/ }));
+
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        `Merit AI has reached its shared limit. Live reviews can resume at 18 Jan 2027, 21:30.${prepared}`,
+      );
+    },
+  );
+
+  it("ends the shared-limit message when no review was prepared", () => {
+    show(aiReviewDataFixture({ availability: "rate_limited", reviews: [] }));
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^Merit AI has reached its shared limit\. Try again later\.$/,
     );
   });
 

@@ -227,7 +227,14 @@ export const createAssistantHost = (dependencies: Dependencies, config: AiProvid
           return assistantJson({ status: "conflict" }, 409);
         }
         if (error instanceof AssistantRateLimited) {
-          return assistantJson({ status: "rate_limited", reason: error.reason }, 429);
+          return assistantJson(
+            {
+              status: "rate_limited",
+              reason: error.reason,
+              ...(error.retryAt && { retryAt: error.retryAt }),
+            },
+            429,
+          );
         }
         if (error instanceof AssistantConversationBusy) {
           return assistantJson({ status: "rate_limited", reason: "conversation" }, 429);

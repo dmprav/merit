@@ -73,6 +73,8 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
   ) : (
     <RunUnavailable
       availability={work.availability}
+      limit={work.refusedRetryAt}
+      prepared={work.reviews.length > 0}
       takesFocus={() => {
         const takes = buttonHadFocus.current;
         buttonHadFocus.current = false;
@@ -85,9 +87,15 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
 /** Why a run is not offered, in visible text. Focus follows the run button it replaced, if it held focus. */
 const RunUnavailable = ({
   availability,
+  limit,
+  prepared,
   takesFocus,
 }: {
   availability: Exclude<AiReviewWork["availability"], "available">;
+  /** When the shared limit frees, if the refusal said. Only a rate limit reads it. */
+  limit: string | undefined;
+  /** Whether a saved review stays on the page. */
+  prepared: boolean;
   /** Whether the run button held focus when it left; asking resets it. */
   takesFocus: () => boolean;
 }) => {
@@ -101,15 +109,30 @@ const RunUnavailable = ({
   return (
     <div role="status" tabIndex={-1} ref={explanation}>
       <Text as="p" variant="supporting">
-        {t(`availability.${availability}`)}
+        {availability === "rate_limited" ? (
+          <SharedLimit retryAt={limit} prepared={prepared} />
+        ) : (
+          t(`availability.${availability}`)
+        )}
       </Text>
     </div>
   );
 };
 
-const RunFailure = ({ work }: { work: AiReviewWork }) => {
+/** The shared Merit AI allowance is used up: when live reviews can resume, and what is still here. */
+const SharedLimit = ({ retryAt, prepared }: { retryAt: string | undefined; prepared: boolean }) => {
   const { t } = useTranslation("aiReview");
   const { timestamp } = useFormat();
+  return (
+    <>
+      {retryAt ? t("limit.resumeAt", { time: timestamp(retryAt) }) : t("limit.later")}
+      {prepared && ` ${t("limit.prepared")}`}
+    </>
+  );
+};
+
+const RunFailure = ({ work }: { work: AiReviewWork }) => {
+  const { t } = useTranslation("aiReview");
   const { failure } = work;
   if (!failure || failure.kind === "not_available") {
     return null;
@@ -134,9 +157,11 @@ const RunFailure = ({ work }: { work: AiReviewWork }) => {
         ) : undefined
       }
     >
-      {failure.kind === "spendLimit"
-        ? t("spendLimit", { time: timestamp(failure.retryAt) })
-        : t(failure.kind)}
+      {failure.kind === "spendLimit" ? (
+        <SharedLimit retryAt={failure.retryAt} prepared={work.reviews.length > 0} />
+      ) : (
+        t(failure.kind)
+      )}
     </Notice>
   );
 };
