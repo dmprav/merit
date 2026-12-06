@@ -55,6 +55,7 @@ export const lint = defineConfig({
         "error",
         { considerDefaultExhaustiveForUnions: true },
       ],
+      "typescript/no-explicit-any": "error",
       "typescript/no-unsafe-assignment": "error",
       "typescript/no-unsafe-argument": "error",
       "typescript/no-unsafe-call": "error",
@@ -84,6 +85,18 @@ export const lint = defineConfig({
       "vite-plus/prefer-vite-plus-imports": "error",
     },
     overrides: [
+      {
+        files: ["tooling/**/*.ts"],
+        excludeFiles: [
+          "tooling/git.ts",
+          "tooling/agents/github.ts",
+          "tooling/verification/verification-record.ts",
+          "tooling/verification/scratch-repo.ts",
+          "**/*.test.ts",
+          "**/{tests,fixtures}/**",
+        ],
+        rules: { "merit/prefer-shared-tooling-clients": "error" },
+      },
       {
         files: [
           "**/app/src/server/**/*.ts",
