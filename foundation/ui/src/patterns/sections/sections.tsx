@@ -2,8 +2,8 @@ import { useId, type ReactNode, type Ref } from "react";
 
 import {
   FrameOutlineContext,
+  nextHeadingLevel,
   useFrameOutline,
-  type FrameOutline,
 } from "../../components/dialog/frame";
 import { frameTreatment } from "../section-header/frame-treatment";
 import { SectionHeader } from "../section-header/section-header";
@@ -52,9 +52,6 @@ export const Sections = ({ children, footer }: SectionsProps) => {
   );
 };
 
-/** The heading level of a section's own sections: one lower, to h5 at most. */
-const nextLevel: Record<FrameOutline["level"], FrameOutline["level"]> = { 2: 3, 3: 4, 4: 5, 5: 5 };
-
 /**
  * One titled section. The frame decides its heading level (h2 on a page, h3 in a pane, dialog or
  * popover, one lower inside another Section, h5 at most), its emphasis (quiet in compact frames),
@@ -81,7 +78,9 @@ export const Section = ({ title, count, meta, actions, headingRef, children }: S
         headingRef={headingRef}
         aside={actions == null ? undefined : <div className={styles.actions}>{actions}</div>}
       />
-      <FrameOutlineContext value={{ ...outline, level: nextLevel[level] }}>
+      <FrameOutlineContext
+        value={{ ...outline, level: nextHeadingLevel[level], insideSection: true }}
+      >
         {children}
       </FrameOutlineContext>
     </section>
