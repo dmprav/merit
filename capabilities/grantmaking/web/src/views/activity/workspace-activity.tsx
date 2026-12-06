@@ -7,7 +7,7 @@ import { Attribution } from "@merit/ui/attribution";
 import { Button } from "@merit/ui/button";
 import { CollectionFilter, CollectionToolbar } from "@merit/ui/collection-toolbar";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
-import { DialogContent, SidePanel } from "@merit/ui/dialog";
+import { Disclosure } from "@merit/ui/disclosure";
 import { Reading, Stack } from "@merit/ui/layout";
 import { CollectionRecovery, useCollectionRecovery } from "@merit/ui/paged-content";
 import { Text } from "@merit/ui/text";
@@ -321,21 +321,7 @@ const ActivityEvent = ({
       headingLevel={2}
       title={
         <span className={styles.action}>
-          <SidePanel
-            title={action}
-            trigger={
-              <Button
-                variant="inline"
-                aria-label={t("activity.openDetails", { action, record: recordTitle })}
-              >
-                {action}
-              </Button>
-            }
-          >
-            <DialogContent>
-              <ActivityDetails entry={entry} renderRecordLink={renderRecordLink} />
-            </DialogContent>
-          </SidePanel>
+          {action}
           <span className={styles.record}>
             {entry.record ? (
               renderRecordLink(entry.record, recordTitle)
@@ -352,7 +338,14 @@ const ActivityEvent = ({
           recordedAt={entry.recordedAt}
         />
       }
-    />
+    >
+      <Disclosure
+        title={t("activity.details")}
+        aria-label={t("activity.detailsLabel", { action, record: recordTitle })}
+      >
+        <ActivityDetails entry={entry} renderRecordLink={renderRecordLink} />
+      </Disclosure>
+    </TimelineEntry>
   );
 };
 

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -64,7 +64,7 @@ const show = (props: Partial<ComponentProps<typeof WorkspaceActivity>> = {}) => 
   };
 };
 
-it("opens event details from the action and keeps the record as a separate native link", async () => {
+it("shows event details in place and keeps the record as a native link", async () => {
   show({
     entries: [
       entry(1, {
@@ -77,23 +77,26 @@ it("opens event details from the action and keeps the record as a separate nativ
   });
 
   const row = within(screen.getAllByRole("listitem")[0]!);
-  const time = row.getByText(formatTimestamp("2027-01-20T12:00:00.000Z", "en-GB"));
+  const time = row.getAllByText(formatTimestamp("2027-01-20T12:00:00.000Z", "en-GB"))[0]!;
   expect(time).toHaveAttribute("datetime", "2027-01-20T12:00:00.000Z");
   expect(row.getByText("Recorded by Dana Reed")).toBeVisible();
   // Like every history, the list names an MCP client beside the actor.
-  expect(row.getByText("via MCP client grant-assistant")).toBeVisible();
-  const link = row.getByRole("link", { name: "Local Connections 2027" });
+  expect(row.getAllByText("via MCP client grant-assistant")[0]).toBeVisible();
+  const link = row.getAllByRole("link", { name: "Local Connections 2027" })[0]!;
   expect(link).toHaveAttribute("href", "/round/k7m2p9x4n6rt");
   expect(link.closest("button")).toBeNull();
   const trigger = row.getByRole("button", {
-    name: "Round budget changed: Local Connections 2027 — view event details",
+    name: "Details: Round budget changed, Local Connections 2027",
   });
+  expect(trigger).toHaveTextContent("Details");
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(row.queryByText("Source")).not.toBeVisible();
   const user = userEvent.setup();
   trigger.focus();
   await user.keyboard("{Enter}");
-  const drawer = screen.getByRole("dialog", { name: "Round budget changed" });
-  expect(drawer).toHaveAttribute("data-modal-dialog", "end");
-  const details = within(drawer);
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  const details = within(row.getByRole("group"));
   expect(details.getByRole("link", { name: "Local Connections 2027" })).toHaveAttribute(
     "href",
     "/round/k7m2p9x4n6rt",
@@ -106,9 +109,6 @@ it("opens event details from the action and keeps the record as a separate nativ
     "2027-01-20T12:00:00.000Z",
   );
   expect(details.queryByText("Reason")).not.toBeInTheDocument();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(trigger).toHaveFocus());
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("names an unrecorded person, labels unknown actions generically and marks missing records", async () => {
@@ -128,17 +128,20 @@ it("names an unrecorded person, labels unknown actions generically and marks mis
   expect(screen.getByText("Recorded by Name not recorded")).toBeVisible();
   expect(screen.getByText("Changed")).toBeVisible();
   expect(screen.getByText("Application deleted")).toBeVisible();
-  expect(screen.getAllByText("No longer available")).toHaveLength(2);
+  const rows = screen.getAllByRole("listitem");
+  expect(within(rows[0]!).getByText("No longer available", { selector: "h2 *" })).toBeVisible();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /Changed: No longer available/ }));
-  const details = within(screen.getByRole("dialog", { name: "Changed" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: /^Details: Changed, No longer available/ }),
+  );
+  const details = within(within(rows[0]!).getByRole("group"));
   expect(details.getByText("Unknown person")).toBeVisible();
   expect(details.getByText("Interface not recorded")).toBeVisible();
   expect(details.getByText("No longer available")).toBeVisible();
   expect(details.queryByRole("link")).not.toBeInTheDocument();
 });
 
-it("discloses the full recorded reason and restores focus on close", async () => {
+it("discloses the full recorded reason in place and independently per entry", async () => {
   const actor = "Alexandria Catherine Montgomery-Featherstonehaugh of the Regional Community Fund";
   const reason =
     "The applicant found other funding.\nThe revised partnership will continue independently.";
@@ -150,18 +153,19 @@ it("discloses the full recorded reason and restores focus on close", async () =>
   });
 
   const user = userEvent.setup();
-  const trigger = screen.getByRole("button", { name: /Application withdrawn:/ });
-  expect(screen.queryByText(/The applicant found other funding/)).not.toBeInTheDocument();
+  const [first, second] = screen.getAllByRole("listitem").map((row) => within(row));
+  const trigger = first!.getByRole("button", { name: /^Details: Application withdrawn/ });
+  expect(first!.getByText(/The applicant found other funding/)).not.toBeVisible();
   await user.click(trigger);
-  let details = within(screen.getByRole("dialog", { name: "Application withdrawn" }));
+  let details = within(first!.getByRole("group"));
   expect(details.getByText(/The applicant found other funding/).textContent).toBe(reason);
   expect(details.getByText(actor)).toBeVisible();
   expect(details.getByText("via Merit web")).toBeVisible();
-  await user.click(details.getByRole("button", { name: "Close dialog" }));
-  await waitFor(() => expect(trigger).toHaveFocus());
-  await user.click(screen.getByRole("button", { name: /Application reinstated:/ }));
-  details = within(screen.getByRole("dialog", { name: "Application reinstated" }));
+  expect(second!.getByText("The applicant returned.")).not.toBeVisible();
+  await user.click(second!.getByRole("button", { name: /^Details: Application reinstated/ }));
+  details = within(second!.getByRole("group"));
   expect(details.getByText("The applicant returned.")).toBeVisible();
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
 });
 
 it("retains the recorded name for a deleted target and distinct events at the same instant", async () => {
@@ -179,21 +183,24 @@ it("retains the recorded name for a deleted target and distinct events at the sa
   expect(rows).toHaveLength(2);
   expect(within(rows[1]!).getByText("Former project title", { selector: "span" })).toBeVisible();
   expect(within(rows[1]!).queryByRole("link")).not.toBeInTheDocument();
-  await userEvent.click(within(rows[1]!).getByRole("button"));
-  const details = within(screen.getByRole("dialog", { name: "Application deleted" }));
+  await userEvent.click(within(rows[1]!).getByRole("button", { name: /^Details:/ }));
+  const details = within(within(rows[1]!).getByRole("group"));
   expect(details.getByText("Former project title")).toBeVisible();
   expect(details.getByText("No longer available")).toBeVisible();
   expect(details.queryByRole("link")).not.toBeInTheDocument();
 });
 
-it("keeps an open drawer and its trigger stable while older entries arrive", async () => {
+it("keeps an expanded entry open and its trigger stable while older entries arrive", async () => {
   const { rerender } = show();
-  const trigger = screen.getByRole("button", { name: /view event details/ });
+  const trigger = screen.getByRole("button", { name: /^Details:/ });
   await userEvent.click(trigger);
   rerender({ entries: [entry(1), entry(2)] });
-  expect(screen.getByRole("dialog", { name: "Application recorded" })).toBeVisible();
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(screen.getByRole("button", { name: /^Details:/, expanded: true })).toBe(trigger);
+  expect(within(screen.getAllByRole("listitem")[0]!).getByText("Source")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: /^Details:/ })[1]).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
 });
 
 it("labels every action the workspace records", () => {

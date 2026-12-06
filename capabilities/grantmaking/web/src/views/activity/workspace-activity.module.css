@@ -3,7 +3,7 @@
   min-width: 0;
 }
 
-/* The event's action opens its details; the record it changed follows on the same line. */
+/* The event's action and the record it changed share a line. */
 .action {
   display: flex;
   align-items: baseline;

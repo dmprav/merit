@@ -14,7 +14,9 @@ import styles from "./disclosure.module.css";
  * Supporting material people inspect occasionally, such as earlier versions, under a quiet heading
  * with a turning chevron before it and an optional count. Use it only for material that would
  * otherwise crowd the task; keep what a decision needs visible instead. Supply `title` and
- * `children`. `count` is part of the accessible name, such as "Earlier versions 2". `headingLevel`
+ * `children`. `count` is part of the accessible name, such as "Earlier versions 2". Set `aria-label` when
+ * several disclosures repeat the same title and each needs a distinguishable name, such as
+ * "Details: Round budget changed"; it replaces the trigger's accessible name. `headingLevel`
  * fits the heading into the page outline. It starts collapsed; set defaultExpanded to start open
  * and onExpandedChange to observe changes. The whole row is the trigger. The panel opens with a
  * height animation, none under reduced motion, and its content lines up with the title; set indent
@@ -24,6 +26,7 @@ import styles from "./disclosure.module.css";
 export const Disclosure = ({
   title,
   count,
+  "aria-label": ariaLabel,
   headingLevel = 3,
   indent = true,
   defaultExpanded = false,
@@ -34,6 +37,8 @@ export const Disclosure = ({
   title: string;
   /** How many entries the panel holds, shown beside the title. */
   count?: number;
+  /** Replaces the trigger's accessible name, for repeated titles that must stay distinguishable. */
+  "aria-label"?: string;
   headingLevel?: 2 | 3 | 4;
   /**
    * Lines the panel up with the title. Turn off for content that must line up with rows outside
@@ -75,7 +80,7 @@ export const Disclosure = ({
       onExpandedChange={onExpandedChange}
     >
       <Heading level={headingLevel} className={styles.heading}>
-        <Button slot="trigger" className={styles.trigger}>
+        <Button slot="trigger" className={styles.trigger} aria-label={ariaLabel}>
           <span>{title}</span>
           {/* The space keeps the title and count separate words in the accessible name. */}
           {count !== undefined && (

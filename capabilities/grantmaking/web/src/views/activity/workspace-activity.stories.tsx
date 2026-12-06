@@ -182,7 +182,7 @@ export const Populated: StoryObj<typeof meta> = {
     const canvas = within(canvasElement);
     await expect(canvas.getAllByText("Recorded by Dana Reed")).not.toHaveLength(0);
     await expect(
-      canvas.getByText(formatTimestamp("2027-01-20T11:00:00.000Z", "en-GB")),
+      canvas.getAllByText(formatTimestamp("2027-01-20T11:00:00.000Z", "en-GB"))[0],
     ).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Neighbour Table" })).toBeVisible();
     await expect(canvas.getByText("Recommendation saved")).toBeVisible();
@@ -219,11 +219,11 @@ export const McpProvenance: StoryObj<typeof meta> = {
     ],
   },
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getAllByRole("button", { name: /view event details/ })[0]!,
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getAllByRole("button", { name: /^Details:/ })[0]!);
+    await expect(canvas.getByText("Source").closest("div")).toHaveTextContent(
+      "via MCP client grant-assistant",
     );
-    const page = within(canvasElement.ownerDocument.body);
-    await expect(page.getByRole("dialog")).toHaveTextContent("via MCP client grant-assistant");
   },
 };
 
@@ -280,12 +280,8 @@ export const InitialLoading: StoryObj<typeof meta> = {
 
 export const EventDetails: StoryObj<typeof meta> = {
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /Application withdrawn:/ }),
-    );
-    const page = within(canvasElement.ownerDocument.body);
-    await expect(page.getByRole("dialog", { name: "Application withdrawn" })).toHaveTextContent(
-      "The residents secured funding through the parks partnership",
-    );
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /^Details: Application withdrawn/ }));
+    await expect(canvas.getByText(/The residents secured funding/)).toBeVisible();
   },
 };
