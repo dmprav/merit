@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode, Ref } from "react";
+import { createContext, use, type ComponentProps, type ReactNode, type Ref } from "react";
 import { Heading } from "react-aria-components/Dialog";
 import { useTranslation } from "react-i18next";
 
@@ -14,10 +14,59 @@ import styles from "./frame.module.css";
  */
 export type FramePlacement = "center" | "end" | "popover" | "companion" | "pane";
 
-/** Props that make an element the root of a frame; pass extra classes for placement-specific layout. */
-export const frameRoot = (placement: FramePlacement, className?: string) => ({
-  className: className ? `${styles.frame} ${className}` : styles.frame,
-  "data-frame": placement,
+/**
+ * What the surrounding frame decides for the sections inside it. `kind` sets their emphasis and
+ * boundary: a page and a reference pane keep the scale of their material, a compact frame body
+ * caps and quiets its headings, and a reading body keeps them no smaller than its text. `level` is
+ * the heading level of a top-level section here, and `regions` whether sections are named regions
+ * (pages, panes and companions) or unnamed groups (dialogs and popovers).
+ */
+export type FrameOutline = {
+  kind: "page" | "compact" | "reference" | "reading";
+  level: 2 | 3 | 4 | 5;
+  regions: boolean;
+};
+
+/**
+ * The outline of the frame around its descendants: a page's outside any frame. A frame root
+ * starts it afresh, a frame body sets its kind, and a section provides the next heading level to
+ * its content through it.
+ */
+export const FrameOutlineContext = createContext<FrameOutline>({
+  kind: "page",
+  level: 2,
+  regions: true,
+});
+
+/** The outline of the frame around the caller. */
+export const useFrameOutline = () => use(FrameOutlineContext);
+
+/**
+ * The root of a frame: the props that mark its element, and the outline its content starts from.
+ * Render the outline in FrameOutlineContext around the root's content, so content in the frame,
+ * often portalled from a trigger deep in a page or pane, never inherits that trigger's outline.
+ * The frame's title is the h2, so its sections start at h3, named regions only in panes and
+ * companions. Overlays without the frame anatomy, such as pickers and untitled modals, take the
+ * outline and leave the props. Pass extra classes for placement-specific layout. Naming follows
+ * the placement with one exception: a companion shown as a sheet is an `end` frame whose content
+ * keeps the companion outline, because it is the same companion at a narrower width.
+ */
+export const frameRoot = (
+  placement: FramePlacement,
+  className?: string,
+): {
+  rootProps: { className: string | undefined; "data-frame": FramePlacement };
+  outline: FrameOutline;
+} => ({
+  rootProps: {
+    className: className ? `${styles.frame} ${className}` : styles.frame,
+    "data-frame": placement,
+  },
+  outline: {
+    kind: "compact",
+    level: 3,
+    regions: placement === "pane" || placement === "companion",
+  },
 });
 
 /**
@@ -138,27 +187,41 @@ export const FrameHeader = ({
 
 /**
  * The only part of a frame that scrolls. Keyboard-scrollable and named by `label`. `framed`
- * gives it the frame's gutters; nested content leaves them to its surroundings.
+ * gives it the frame's gutters; nested content leaves them to its surroundings. `reading` sets
+ * reading typography and `reference` marks a reference pane's material; together they decide the
+ * outline the body gives its sections, which start at h3, or below a section the body sits in.
  */
 export const FrameBody = ({
   framed = true,
   reading = false,
+  reference = false,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className"> & {
   framed?: boolean;
   reading?: boolean;
-}) => (
-  <div
-    {...props}
-    className={styles.body}
-    data-framed={framed || undefined}
-    data-reading={reading || undefined}
-    data-frame-body
-  >
-    {children}
-  </div>
-);
+  reference?: boolean;
+}) => {
+  const outer = useFrameOutline();
+  const outline: FrameOutline = {
+    kind: reference ? "reference" : reading ? "reading" : "compact",
+    level: outer.level === 2 ? 3 : outer.level,
+    regions: outer.regions,
+  };
+
+  return (
+    <div
+      {...props}
+      className={styles.body}
+      data-framed={framed || undefined}
+      data-reading={reading || undefined}
+      data-reference-body={reference || undefined}
+      data-frame-body
+    >
+      <FrameOutlineContext value={outline}>{children}</FrameOutlineContext>
+    </div>
+  );
+};
 
 /** Wraps a body with its footer where a frame's children supply both, as `DialogContent` does. */
 export const FrameContent = ({

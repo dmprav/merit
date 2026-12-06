@@ -7,11 +7,12 @@ import { parseMoney } from "@merit/money";
 import { Attribution } from "@merit/ui/attribution";
 import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
-import { DialogContent, DialogSection, ModalDialog } from "@merit/ui/dialog";
+import { DialogContent, ModalDialog } from "@merit/ui/dialog";
 import { Divider } from "@merit/ui/divider";
 import { Inline, Reading, Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { SectionHeader } from "@merit/ui/section-header";
+import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
 import type { ApplicationIntakeController } from "../../controllers/intake/use-application-intake";
@@ -241,34 +242,36 @@ const RevisionPreview = ({
       >
         <DialogContent reading>
           <Reading prose={false}>
-            <DialogSection title={preview.title}>
-              <p>{preview.applicant}</p>
-              <p>
-                {previewAmount?.ok
-                  ? t("applications.requestAmount", { amount: money(previewAmount.value) })
-                  : t("intake.unknownAmount")}
-              </p>
-              {preview.projectPeriod && (
+            <Sections>
+              <Section title={preview.title}>
+                <p>{preview.applicant}</p>
                 <p>
-                  {t("evidence.projectPeriod")}: {preview.projectPeriod}
+                  {previewAmount?.ok
+                    ? t("applications.requestAmount", { amount: money(previewAmount.value) })
+                    : t("intake.unknownAmount")}
                 </p>
+                {preview.projectPeriod && (
+                  <p>
+                    {t("evidence.projectPeriod")}: {preview.projectPeriod}
+                  </p>
+                )}
+              </Section>
+              {preview.answers.map((answer, index) => (
+                <Section key={index} title={answer.question}>
+                  <p>{answer.response}</p>
+                </Section>
+              ))}
+              {Boolean(preview.pdfs?.length) && (
+                <Section title={t("pdfs.title")}>
+                  <SnapshotPdfList pdfs={preview.pdfs ?? []} />
+                </Section>
               )}
-            </DialogSection>
-            {preview.answers.map((answer, index) => (
-              <DialogSection key={index} title={answer.question}>
-                <p>{answer.response}</p>
-              </DialogSection>
-            ))}
-            {Boolean(preview.pdfs?.length) && (
-              <DialogSection title={t("pdfs.title")}>
-                <SnapshotPdfList pdfs={preview.pdfs ?? []} />
-              </DialogSection>
-            )}
-            {!editingContent && (
-              <DialogSection title={t("intake.reason")}>
-                <p>{working.reason || t("intake.reasonHint")}</p>
-              </DialogSection>
-            )}
+              {!editingContent && (
+                <Section title={t("intake.reason")}>
+                  <p>{working.reason || t("intake.reasonHint")}</p>
+                </Section>
+              )}
+            </Sections>
           </Reading>
         </DialogContent>
       </ModalDialog>

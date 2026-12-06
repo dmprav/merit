@@ -6,7 +6,7 @@ import { Button } from "@merit/ui/button";
 import { JudgmentChoice } from "@merit/ui/judgment";
 import { Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
-import { PanelSection } from "@merit/ui/panel-section";
+import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
 import { AiReviewBasis } from "./ai-review-basis";
@@ -33,7 +33,7 @@ export const AiReviewOverview = ({
   const latest = work.reviews[0];
 
   return (
-    <PanelSection title={t("title")}>
+    <Section title={t("title")}>
       <Stack gap={3}>
         {latest ? (
           <JudgmentChoice
@@ -55,7 +55,7 @@ export const AiReviewOverview = ({
         )}
         {!readOnly && <AiReviewRun work={work} />}
       </Stack>
-    </PanelSection>
+    </Section>
   );
 };
 

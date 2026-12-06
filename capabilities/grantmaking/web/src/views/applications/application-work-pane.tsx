@@ -10,8 +10,8 @@ import type {
 import { ApplicationRecommendationSummary } from "@merit/recommendations-web/work";
 import { AiReviewOverview, type AiReviewWork } from "@merit/reviews-web/ai-review";
 import { ReviewOverview, type ReviewWorkspace } from "@merit/reviews-web/work";
-import { PanelSections } from "@merit/ui/panel-section";
 import { WorkPane } from "@merit/ui/reference-workspace";
+import { Sections } from "@merit/ui/sections";
 
 import type { ApplicationLayoutProps } from "./application-view-props";
 import styles from "./application-view.module.css";
@@ -182,7 +182,7 @@ const ApplicationWorkOverview = ({
   const preparing =
     application.intakeStatus === "in_preparation" && !application.managerRecommendation;
   return (
-    <PanelSections>
+    <Sections footer={preparing && recommendationAction}>
       {overview}
       <ApplicationJudgments
         {...judgments}
@@ -200,7 +200,6 @@ const ApplicationWorkOverview = ({
       {aiReview && (
         <AiReviewOverview work={aiReview} onSelect={onSelectAiReview} readOnly={readOnly} />
       )}
-      {preparing && recommendationAction}
-    </PanelSections>
+    </Sections>
   );
 };

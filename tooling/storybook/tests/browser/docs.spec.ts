@@ -11,7 +11,7 @@ for (const [id, title] of [
   ["patterns-conversation", "Show a conversation"],
   ["patterns-feedback", "Explain outcomes and recovery"],
   ["patterns-message-box", "Write a message"],
-  ["patterns-panel-section", "Arrange a side panel's sections"],
+  ["patterns-sections", "Mark sibling sections"],
   ["patterns-person-identity", "Identify people consistently"],
   ["patterns-reference-workspace", "Work beside reference material"],
   ["patterns-status-indicator", "Explain a status qualification"],
