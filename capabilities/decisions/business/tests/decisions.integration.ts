@@ -8,14 +8,15 @@ import { applicationTest, noApplicationWork } from "@merit/applications/testing"
 import { withAuditFailure, recordedEvents } from "@merit/audit/testing";
 import { withDatabase, type Database } from "@merit/db";
 import { recordCommitteeDecision } from "@merit/decisions/server";
+import { amendPreparedDecision } from "@merit/decisions/server/demo";
 import { roundCommitments } from "@merit/decisions/server/integrations";
-import { encodeMoney } from "@merit/money";
+import { encodeMoney, fromMinorUnits } from "@merit/money";
 import { actor } from "@merit/organizations/testing/workspace";
 import { readWorkspace } from "@merit/organizations/transactions";
 import { createFundingRound, editFundingRound } from "@merit/rounds/server";
 
 import { readDecisionStatesMap } from "../src/server/persistence/projections";
-import { createDecisionCases, decisionOf } from "./decision-test";
+import { createDecisionCases, decisionOf, today } from "./decision-test";
 
 const it = applicationTest.extend("scenario", async ({ db, applications }) => {
   const cases = await createDecisionCases(db, applications.createApplication);
@@ -242,6 +243,40 @@ describe("committee decisions", () => {
     const read = await s.state(s.first);
     expect(read.versions.map((version) => version.revision)).toEqual([2, 1]);
     expect(encodeMoney(unchanged.totals.committed).minorUnits).toBe("4000");
+  });
+
+  it("replays a prepared amendment through the rules a saved change meets", async ({
+    db,
+    scenario: s,
+  }) => {
+    expect(await s.record(s.first, {})).toMatchObject({ status: "ok" });
+
+    const amend = (amount: bigint, changeExplanation?: string) =>
+      db.transaction((tx) =>
+        amendPreparedDecision(tx, {
+          organizationId: "alder",
+          caseId: s.first.publicId,
+          actorUserId: actor.userId,
+          recorderName: "Dana Reed",
+          recordedAt: new Date(),
+          amendment: {
+            ...decisionOf(),
+            amount: fromMinorUnits(amount),
+            decisionDate: today(),
+            ...(changeExplanation === undefined ? {} : { changeExplanation }),
+          },
+        }),
+      );
+
+    await expect(amend(2_000_000n, "More than the round has.")).rejects.toThrow(
+      "commitment_rejected",
+    );
+    await expect(amend(4000n)).rejects.toThrow("invalid");
+    expect((await s.state(s.first)).revision).toBe(1);
+
+    await amend(4000n, "Budget reduced.");
+
+    expect((await s.state(s.first)).versions.map((version) => version.revision)).toEqual([2, 1]);
   });
 
   it("allows every outcome to change, including a final one, with an explanation", async ({

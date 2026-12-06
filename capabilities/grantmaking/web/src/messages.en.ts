@@ -49,7 +49,7 @@ export const en = {
       seeTheTrail: {
         link: "See the trail",
         sentence:
-          "Every prepared change keeps its author, date and reason: the budget cut, the revised criteria and the amended Neighbour Table decision.",
+          "Every prepared change keeps its author and date: the budget cut, the revised criteria and the amended Neighbour Table decision with its reason.",
       },
     },
   },

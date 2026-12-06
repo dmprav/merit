@@ -10,7 +10,7 @@ export const exampleWorkshopOriginalRequest = fromMinorUnits(1800000n);
 /** When Tomás Byrne recorded each material version, before any seeded shift of the example's dates. */
 export const exampleWorkshopMaterialRecordedAt = {
   original: "2027-01-08T12:00:00Z",
-  revised: "2027-01-17T12:00:00Z",
+  revised: "2027-01-17T10:00:00Z",
 } as const;
 
 /**

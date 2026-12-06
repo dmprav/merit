@@ -7,7 +7,6 @@ import type { Transaction } from "@merit/db";
 import type { Provenance } from "@merit/identity";
 import { decodeMoney } from "@merit/money";
 
-import { recommendationAuditActions } from "../../../domain/audit-actions";
 import {
   decodeBudgetContext,
   decodeRecommendation,
@@ -17,7 +16,7 @@ import {
 import type { Recommendation } from "../../../domain/recommendation";
 import { readCurrentRecommendationsMap, readRoundAllocations } from "../projections";
 import { recommendationVersions } from "../schema";
-import { recordRecommendationAuditEvent } from "./audit-events";
+import { recordRecommendationVersionEvent } from "./audit-events";
 
 export const readRecommendationState = async (
   db: Transaction,
@@ -108,15 +107,13 @@ export const insertDemoRecommendation = async (
   value: {
     organizationId: string;
     caseId: string;
-    applicationVersion: number | null | undefined;
     content: unknown;
     actorUserId: string;
     recordedAt: Date;
   },
 ) => {
   const parsed = recommendationDataSchema.parse(value.content);
-  const applicationVersion =
-    value.applicationVersion ?? parsed.recorded?.applicationVersion ?? null;
+  const applicationVersion = parsed.recorded?.applicationVersion ?? null;
   await db.insert(recommendationVersions).values({
     caseId: value.caseId,
     revision: 1,
@@ -128,13 +125,14 @@ export const insertDemoRecommendation = async (
   if (!funding) {
     throw new Error("Prepared recommendation case not found.");
   }
-  await recordRecommendationAuditEvent(db, {
+  await recordRecommendationVersionEvent(db, {
     organizationId: value.organizationId,
     actor: { userId: value.actorUserId, provenance: null },
-    action: recommendationAuditActions.recorded,
+    applicationId: value.caseId,
+    title: funding.title,
+    roundId: funding.roundId,
+    revision: 1,
+    applicationVersion,
     recordedAt: value.recordedAt,
-    target: { type: "recommendation", id: value.caseId, revision: 1, name: funding.title },
-    context: { roundId: funding.roundId, applicationId: value.caseId },
-    details: { applicationVersion: parsed.recorded?.applicationVersion ?? null },
   });
 };

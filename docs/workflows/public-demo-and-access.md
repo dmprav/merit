@@ -44,7 +44,7 @@ each a link and one sentence:
 - **Commit within budget** opens the round's applications, where an earlier decision
   already commits part of the budget.
 - **See the trail** opens the workspace's Activity page, where every prepared change
-  keeps its author, date and reason.
+  keeps its author and date, and the amended decision keeps its reason.
 
 The amounts in the sentences come from the same example data as the seed, and a
 test fails if the seed stops supporting a sentence. Chapters open directly, including

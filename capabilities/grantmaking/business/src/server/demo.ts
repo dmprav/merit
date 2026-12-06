@@ -145,6 +145,12 @@ const seededContent = (
 const decisionRecordedAt = (decision: { decisionDate: string }, days: number) =>
   shiftInstant(new Date(`${decision.decisionDate}T16:00:00Z`), days);
 
+/** The afternoon the manager recorded the prepared recommendation, on the date it names. */
+const recommendationRecordedAt = (content: ReturnType<typeof seededContent>) => {
+  const recorded = decodeApplication(content).managerRecommendation?.recorded;
+  return recorded && new Date(`${recorded.date}T12:00:00Z`);
+};
+
 /** A prepared decision dated with the rest of the example and recorded that afternoon. */
 const datedDecision = (applicationId: string, days: number) => {
   const decision = exampleDecisions[applicationId];
@@ -161,21 +167,15 @@ const datedDecision = (applicationId: string, days: number) => {
 /** The amendment to a prepared decision, dated and recorded the same way. */
 const datedDecisionAmendment = (applicationId: string, days: number) => {
   const amendment = exampleDecisionAmendments[applicationId];
-  return (
-    amendment && {
-      content: {
-        outcome: amendment.outcome,
-        amount: amendment.amount,
-        conditions: amendment.conditions,
-        reason: amendment.reason,
-        decidedBy: amendment.decidedBy,
-        decisionDate: shiftCalendarDate(amendment.decisionDate, days),
-        changeExplanation: amendment.changeExplanation,
-      },
-      recorderName: amendment.recorder.name,
-      recordedAt: decisionRecordedAt(amendment, days),
-    }
-  );
+  if (!amendment) {
+    return undefined;
+  }
+  const { recorder, applicationVersion: _version, ...content } = amendment;
+  return {
+    content: { ...content, decisionDate: shiftCalendarDate(content.decisionDate, days) },
+    recorderName: recorder.name,
+    recordedAt: decisionRecordedAt(amendment, days),
+  };
 };
 
 const seedExampleApplication = async (
@@ -218,6 +218,7 @@ const seedExampleApplication = async (
     roundId,
     position,
     snapshot: content,
+    recommendationRecordedAt: recommendationRecordedAt(content),
     decision: datedDecision(application.id, days),
     decisionAmendment: datedDecisionAmendment(application.id, days),
     pdfs: pdfs?.files.map((file) => ({ ...file, uploaderId: authors.intakeByUserId })),

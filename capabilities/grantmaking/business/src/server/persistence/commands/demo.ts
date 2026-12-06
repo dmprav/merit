@@ -6,6 +6,7 @@ import {
   deleteDemoApplications,
 } from "@merit/applications/server/demo";
 import type { Transaction } from "@merit/db";
+import type { DecisionInput } from "@merit/decisions/domain";
 import { amendPreparedDecision, insertDemoDecision } from "@merit/decisions/server/demo";
 import { insertDemoRecommendation } from "@merit/recommendations/server/demo";
 import { insertDemoReviews } from "@merit/reviews/server/demo";
@@ -13,23 +14,13 @@ import { deleteDemoRounds } from "@merit/rounds/server/demo";
 
 import { type encodeApplication, decodeApplication } from "../../../domain/encoding";
 
-/** The afternoon the manager recorded the recommendation, before any decision that day. */
-const recommendationRecordedAt = (
-  recommendation: NonNullable<ReturnType<typeof decodeApplication>["managerRecommendation"]>,
-) => {
-  if (!recommendation.recorded) {
-    throw new Error("A prepared recommendation needs the date it was recorded.");
-  }
-  return new Date(`${recommendation.recorded.date}T12:00:00Z`);
-};
-
 /** The decision, then its amendment replayed through the decision rules. */
 const insertPreparedDecisions = async (
   db: Transaction,
   target: { organizationId: string; caseId: string; actorUserId: string },
   versions: {
     decision: unknown;
-    amendment?: { content: unknown; recorderName: string; recordedAt: Date };
+    amendment?: { content: DecisionInput; recorderName: string; recordedAt: Date };
   },
 ) => {
   await insertDemoDecision(db, { ...target, content: versions.decision });
@@ -43,14 +34,28 @@ const insertPreparedDecisions = async (
   }
 };
 
+const insertPreparedRecommendation = async (
+  db: Transaction,
+  value: Omit<Parameters<typeof insertDemoRecommendation>[1], "recordedAt"> & {
+    recordedAt: Date | undefined;
+  },
+) => {
+  if (!value.recordedAt) {
+    throw new Error("A prepared recommendation needs the date it was recorded.");
+  }
+  await insertDemoRecommendation(db, { ...value, recordedAt: value.recordedAt });
+};
+
 export const insertExampleApplication = async (
   db: Transaction,
   value: Parameters<typeof insertIntakeApplication>[1] & {
     snapshot: ReturnType<typeof encodeApplication>;
     decision?: unknown;
+    /** When the manager recorded the prepared recommendation. */
+    recommendationRecordedAt?: Date;
     /** A later version of `decision`, replayed through the decision rules. */
     decisionAmendment?: {
-      content: unknown;
+      content: DecisionInput;
       recorderName: string;
       recordedAt: Date;
     };
@@ -102,13 +107,12 @@ export const insertExampleApplication = async (
     application.reviews,
   );
   if (application.managerRecommendation) {
-    await insertDemoRecommendation(db, {
+    await insertPreparedRecommendation(db, {
       organizationId: value.organizationId,
       caseId: saved.id,
-      applicationVersion: application.managerRecommendation.recorded?.applicationVersion,
       content: value.snapshot.managerRecommendation,
       actorUserId: value.preparedByUserId,
-      recordedAt: recommendationRecordedAt(application.managerRecommendation),
+      recordedAt: value.recommendationRecordedAt,
     });
   }
   if (value.decision !== undefined) {

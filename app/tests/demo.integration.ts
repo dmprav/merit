@@ -540,28 +540,6 @@ test("attaches Workshop Saturdays' PDFs: the proposal carries over and the budge
   }
 });
 
-test("removes the demo's PDF rows with its workspace and queues no object deletion", async ({
-  db,
-}) => {
-  await users(db);
-  const seeded = await start(db, "alice");
-  assert(seeded.status === "ready");
-
-  const count = async (table: "application_pdfs" | "pending_file_deletions") =>
-    (await db.execute<{ count: number }>(sql`select count(*)::int as count from ${sql.raw(table)}`))
-      .rows[0]?.count;
-
-  expect(await count("application_pdfs")).toBe(3);
-  await db
-    .update(organizations)
-    .set({ demoExpiresAt: new Date(Date.now() - 1000) })
-    .where(eq(organizations.id, seeded.workspace.id));
-  await removeExpiredDemoData(db, emptyStorage);
-
-  expect(await count("application_pdfs")).toBe(0);
-  expect(await count("pending_file_deletions")).toBe(0);
-});
-
 test("prepares the Neighbour Table amendment and the audit trail beside it", async ({ db }) => {
   await users(db);
   const started = await start(db, "alice");
@@ -816,6 +794,12 @@ test("cleanup removes expired guest data while preserving account and sample aut
     ).rows,
   ).toHaveLength(4);
 
+  const countRows = async (table: "application_pdfs" | "pending_file_deletions") =>
+    (await db.execute<{ count: number }>(sql`select count(*)::int as count from ${sql.raw(table)}`))
+      .rows[0]?.count;
+
+  expect(await countRows("application_pdfs")).toBe(3);
+
   await db
     .update(organizations)
     .set({ demoExpiresAt: new Date(0) })
@@ -826,6 +810,9 @@ test("cleanup removes expired guest data while preserving account and sample aut
     .where(eq(guestSessions.userId, guest.userId));
   await removeExpiredDemoData(db, emptyStorage);
 
+  // The demo's PDF rows go with its workspace, and the bundled samples queue no object deletion.
+  expect(await countRows("application_pdfs")).toBe(0);
+  expect(await countRows("pending_file_deletions")).toBe(0);
   expect(
     (
       await database.client.query(

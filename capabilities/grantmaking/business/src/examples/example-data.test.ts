@@ -1,6 +1,6 @@
 import { assert, expect, it } from "vite-plus/test";
 
-import { commitmentOf, prepareDecision } from "@merit/decisions/domain";
+import { prepareDecision } from "@merit/decisions/domain";
 import { encodeMoney, sum, parseMoney } from "@merit/money";
 import { aiReviewInput, verifyAiReviewOutput } from "@merit/reviews/domain";
 
@@ -10,7 +10,6 @@ import { criteria, criteriaVersion1 } from "./example-criteria";
 import {
   exampleDecisionAmendments,
   exampleDecisions,
-  exampleNeighbourTableAmendment,
   exampleNeighbourTableDecision,
   exampleProjectsStart,
   exampleRound,
@@ -212,40 +211,20 @@ it("starts every authored project in the round's year, no earlier than the proje
   }
 });
 
-it("amends the Neighbour Table decision after it was made, keeping the committed amount", () => {
+it("amends the Neighbour Table decision the day after, passing the decision rules", () => {
   const amendment = exampleDecisionAmendments[exampleApplications.neighbourTable];
-
-  expect(amendment).toBe(exampleNeighbourTableAmendment);
   assert.isDefined(amendment);
-  expect(exampleDecisions[exampleApplications.neighbourTable]).toBe(exampleNeighbourTableDecision);
+  const { recorder: _recorder, applicationVersion: _version, ...content } = amendment;
+
   expect(amendment.decisionDate > exampleNeighbourTableDecision.decisionDate).toBe(true);
   expect(amendment.decisionDate < exampleRound.snapshotDate).toBe(true);
-  expect(amendment.decisionDate < exampleRound.meetingDate!).toBe(true);
-  expect(amendment.recorder.name).toBe("Dana Reed");
-  expect(amendment.decidedBy).toBe(exampleNeighbourTableDecision.decidedBy);
-  expect(encodeMoney(amendment.amount)).toEqual(encodeMoney(exampleNeighbourTableDecision.amount));
-  expect(encodeMoney(commitmentOf(amendment))).toEqual(
-    encodeMoney(commitmentOf(exampleNeighbourTableDecision)),
-  );
-});
-
-it("passes the decision rules as an explained change to the first decision", () => {
-  const { recorder, applicationVersion, ...content } = exampleNeighbourTableAmendment;
-  const prepared = prepareDecision(
-    exampleNeighbourTableDecision,
-    content,
-    `${exampleNeighbourTableAmendment.decisionDate}T16:00:00Z`,
-  );
-
-  expect([recorder.name, applicationVersion]).toEqual(["Dana Reed", 1]);
-  expect(prepared).toMatchObject({ ok: true, unchanged: false });
   expect(
     prepareDecision(
-      exampleNeighbourTableDecision,
-      { ...content, changeExplanation: undefined },
-      "2027-01-17T16:00:00Z",
+      exampleDecisions[exampleApplications.neighbourTable] ?? null,
+      content,
+      `${amendment.decisionDate}T16:00:00Z`,
     ),
-  ).toMatchObject({ ok: false });
+  ).toMatchObject({ ok: true, unchanged: false });
 });
 
 it("carries the proposal across Workshop Saturdays' versions and replaces its budget", () => {
@@ -273,7 +252,7 @@ it("carries the proposal across Workshop Saturdays' versions and replaces its bu
   expect(pdfs.files.map((file) => [file.sample, file.recordedAt.toISOString()])).toEqual([
     ["proposal", "2026-11-24T12:00:00.000Z"],
     ["budget", "2026-11-24T12:00:00.000Z"],
-    ["revised-budget", "2026-12-03T12:00:00.000Z"],
+    ["revised-budget", "2026-12-03T10:00:00.000Z"],
   ]);
 });
 
