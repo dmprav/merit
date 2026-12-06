@@ -9,14 +9,7 @@ import { Section, Sections } from "../../patterns/sections/sections";
 import { Button } from "../button/button";
 import { Inline } from "../layout/layout";
 import { Text } from "../text/text";
-import {
-  DialogContent,
-  FrameFooter,
-  ModalDialog,
-  PickerPopover,
-  PopoverDialog,
-  SidePanel as SidePanelFrame,
-} from "./dialog";
+import { DialogContent, FrameFooter, ModalDialog, PickerPopover, PopoverDialog } from "./dialog";
 import storyStyles from "./dialog.stories.module.css";
 
 const PopoverExample = (args: ComponentProps<typeof ModalDialog>) => {
@@ -47,7 +40,6 @@ const meta = {
   title: "Components/Dialog",
   component: ModalDialog,
   subcomponents: {
-    SidePanel: SidePanelFrame,
     PopoverDialog,
     PickerPopover,
     DialogContent,
@@ -156,12 +148,6 @@ export const CenteredReading: Story = {
     ),
   },
   play: opensDialog,
-};
-
-/** Records related to a row, in a full-height panel at the end edge. */
-export const SidePanel: Story = {
-  ...CenteredReading,
-  render: (args) => <SidePanelFrame {...args} />,
 };
 
 /** Reference material beside a value, dismissed with Escape or the close control. */

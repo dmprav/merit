@@ -22,7 +22,7 @@ import styles from "./section-header.module.css";
  * still a heading and distinct from muted labels. `id` lets content refer to the heading. With
  * headingRef, the heading is programmatically focusable, not a control. It sets the space below
  * itself, and the title wraps rather than truncating. The frame around it sets its scale: in a
- * work pane, side panel or dialog body, levels 3 to 5 never outrank the frame's title, and in a
+ * work pane or dialog body, levels 3 to 5 never outrank the frame's title, and in a
  * reading body they stay as large as the text they introduce. Use PageHeader for the page's own
  * title and one labelled action, and Section for the sections of a page, pane or dialog.
  */

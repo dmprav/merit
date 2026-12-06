@@ -19,7 +19,6 @@ export type ContactApplication = {
 
 export type Contact = Omit<DirectoryContact, "applicationTitles"> & {
   applicationTitles?: string[];
-  applicationsSource?: PageSource<ContactApplication>;
 };
 
 export type ContactsData = {

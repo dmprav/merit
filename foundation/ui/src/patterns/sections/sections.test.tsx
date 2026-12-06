@@ -10,7 +10,6 @@ import {
   ModalDialog,
   PickerPopover,
   PopoverDialog,
-  SidePanel,
 } from "../../components/dialog/dialog";
 import { CompanionPanel } from "../application-shell/companion-panel";
 import {
@@ -223,17 +222,6 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
             <Pair />
           </DialogContent>,
         ),
-      frame: dialog,
-    },
-    {
-      name: "a side panel",
-      ui: () => (
-        <SidePanel title="Related records" trigger={null} isOpen>
-          <DialogContent>
-            <Pair />
-          </DialogContent>
-        </SidePanel>
-      ),
       frame: dialog,
     },
     { name: "a popover dialog", ui: () => popover(<Pair />), frame: dialog },

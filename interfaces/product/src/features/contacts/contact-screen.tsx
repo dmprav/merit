@@ -1,16 +1,18 @@
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { ContactPage } from "@merit/contacts-web/contacts";
 import type { Contact } from "@merit/contacts-web/contracts";
 
 import { AppPage } from "../../app/app-shell";
+import { ContactPage } from "./contacts";
 
 /** A contact's page in the workspace, returning to the directory as the person left it. */
 export const ContactScreen = ({
+  workspaceSlug,
   contact,
   contactsLocation,
 }: {
+  workspaceSlug: string;
   contact: Contact;
   contactsLocation: LinkOptions;
 }) => {
@@ -26,7 +28,7 @@ export const ContactScreen = ({
         contact.name || contact.email,
       ]}
     >
-      <ContactPage contact={contact} />
+      <ContactPage key={contact.id} workspaceSlug={workspaceSlug} contact={contact} />
     </AppPage>
   );
 };

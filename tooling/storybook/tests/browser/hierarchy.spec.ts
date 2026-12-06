@@ -271,7 +271,6 @@ test("consecutive sections are separated by the section spacing", async ({ page 
       page.getByRole("dialog").locator("[data-sections]").first(),
     "patterns-sections--work-pane": (page) =>
       page.getByRole("complementary", { name: "Application work" }).locator("[data-sections]"),
-    "patterns-sections--side-panel": (page) => page.getByRole("dialog").locator("[data-sections]"),
     "patterns-sections--dialog": (page) => page.getByRole("dialog").locator("[data-sections]"),
   };
   // One story per boundary kind carries a footer, so its spacing is always checked.
@@ -279,11 +278,7 @@ test("consecutive sections are separated by the section spacing", async ({ page 
 
   // Compact frames, whose quiet headings share the size of the entries inside a section, centre a
   // rule in the boundary, and the whole separation exceeds the section spacing.
-  for (const story of [
-    "patterns-sections--work-pane",
-    "patterns-sections--side-panel",
-    "patterns-sections--dialog",
-  ]) {
+  for (const story of ["patterns-sections--work-pane", "patterns-sections--dialog"]) {
     await open(page, story);
     const space = await tokenLength(page, "--space-section");
     const { boundary, separations, footer } = await boundaries(containers[story]!(page));

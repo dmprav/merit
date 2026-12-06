@@ -1,19 +1,31 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within, mocked } from "storybook/test";
 
 import { ApplicationStage } from "@merit/ui/application-shell";
 
 import { StoryEnvironment } from "../../../tests/storybook";
 import { ContactScreen } from "./contact-screen";
-import { emailOnlyContact, leah, longContact } from "./contacts.story-fixtures";
+import {
+  configureContacts,
+  emailOnlyContact,
+  leah,
+  longContact,
+  manyApplications,
+  neighbourTable,
+} from "./contacts.story-fixtures";
 import { contactsLocation } from "./contracts/contacts-location";
+import { saveContact } from "./data/server/contacts.functions";
 
 const meta = {
   title: "Features/Contacts/Contact page",
   tags: ["!autodocs"],
   component: ContactScreen,
   parameters: { layout: "fullscreen", controls: { disable: true } },
-  args: { contact: leah, contactsLocation: contactsLocation("alder") },
+  args: {
+    workspaceSlug: "alder",
+    contact: leah,
+    contactsLocation: contactsLocation("alder"),
+  },
   decorators: [
     (Story, { args }) => (
       <StoryEnvironment path={`/app/alder/contacts/${args.contact.publicId}`}>
@@ -23,6 +35,7 @@ const meta = {
       </StoryEnvironment>
     ),
   ],
+  beforeEach: ({ args }) => configureContacts([args.contact], { [leah.id]: [neighbourTable] }),
 } satisfies Meta<typeof ContactScreen>;
 
 export default meta;
@@ -37,6 +50,12 @@ export const Overview: Story = {
         name: "Contacts",
       }),
     ).toHaveAttribute("href", "/app/alder/contacts");
+    await expect(canvas.getByRole("heading", { level: 2, name: "Applications" })).toBeVisible();
+    await expect(
+      await canvas.findByRole("link", {
+        name: "Neighbour Table Contact for the applicant in Community grants 2026",
+      }),
+    ).toHaveAttribute("href", "/app/alder/applications/k7m2p9x4n6rt");
   },
 };
 
@@ -57,6 +76,7 @@ export const MissingDetails: Story = {
       canvas.getByRole("heading", { level: 1, name: "office@example.test" }),
     ).toBeVisible();
     await expect(canvas.getAllByText("Not provided")).toHaveLength(1);
+    await expect(await canvas.findByText("No related applications")).toBeVisible();
   },
 };
 
@@ -64,5 +84,69 @@ export const Archived: Story = {
   args: { contact: { ...leah, archived: true } },
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Archived")).toBeVisible();
+  },
+};
+
+export const ManyApplications: Story = {
+  beforeEach: () => configureContacts([leah], { [leah.id]: manyApplications }),
+  play: async ({ canvas }) => {
+    await waitFor(() => expect(canvas.getAllByRole("link", { name: /in / })).toHaveLength(20));
+    await expect(canvas.getAllByRole("link", { name: /in / })[0]).toHaveAttribute(
+      "href",
+      "/app/alder/applications/k7m2p9x4n600",
+    );
+    await expect(canvas.getByRole("button", { name: "Load more applications" })).toBeVisible();
+  },
+};
+
+export const MultipleRelationships: Story = {
+  beforeEach: () =>
+    configureContacts([leah], {
+      [leah.id]: [
+        {
+          ...neighbourTable,
+          relationships: ["applicant_contact", "review_requested", "assessment_recorded"],
+        },
+      ],
+    }),
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole("link", {
+        name: "Neighbour Table Contact for the applicant, Asked to review, Provided an assessment in Community grants 2026",
+      }),
+    ).toBeVisible();
+  },
+};
+
+export const NoApplications: Story = {
+  beforeEach: () => configureContacts([leah]),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("No related applications")).toBeVisible();
+  },
+};
+
+export const ArchiveBlockedByReviews: Story = {
+  beforeEach: () => {
+    mocked(saveContact).mockResolvedValueOnce({
+      status: "invalid",
+      error: "outstanding_requests",
+      outstanding: [{ publicId: "k7m2p9x4n6rt", title: "Neighbour Table" }],
+    });
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Actions for Leah Martin" }));
+    await userEvent.click(
+      within(canvasElement.ownerDocument.body).getByRole("menuitem", { name: "Archive" }),
+    );
+    await expect(
+      await canvas.findByText(
+        "Resolve these outstanding review requests before archiving this contact:",
+      ),
+    ).toBeVisible();
+    await expect(canvas.getByRole("link", { name: "Neighbour Table" })).toHaveAttribute(
+      "href",
+      "/app/alder/applications/k7m2p9x4n6rt?tab=reviews",
+    );
+    await expect(canvas.queryByText("Archived")).toBeNull();
   },
 };

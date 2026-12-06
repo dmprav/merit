@@ -11,15 +11,16 @@ Managers can also select or add a contact while preparing an application or
 [requesting or recording a review](review-applications.md).
 The same contact can be used across applications and rounds in that workspace.
 Associated applications include applicant contacts, review requests, and recorded
-assessments. Each related application shows its funding round and the contact's
+assessments. The directory shows how many applications a contact relates to. The
+contact's own page lists them, each with its funding round and the contact's
 relationships to it; one application can have several relationships. Managers can
-open those applications from the directory, within their existing grant-work access.
+open those applications from the page, within their existing grant-work access.
 
 Each contact's name in the directory opens the contact's own page, which shows its
-current name, email, affiliation, and whether it is archived. The page address
-identifies the contact without its name. **Contacts** in the page's breadcrumb, or
-going back, returns to the directory with the same search, status filter, and
-scroll position.
+current name, email, affiliation, whether it is archived, and its related
+applications. The page address identifies the contact without its name. **Contacts**
+in the page's breadcrumb, or going back, returns to the directory with the same search,
+status filter, and scroll position.
 
 A contact needs a name or an email and may record an affiliation; a reviewer's
 name is required when attributing an assessment. Names and email addresses do not
@@ -41,7 +42,8 @@ contact email does not transfer an existing assignment to another account.
 
 ## Edit details or change the person
 
-In **Contacts**, **Edit contact details** changes the shared current profile. Make that shared effect
+In **Contacts**, or from the contact's own page, **Edit contact details** changes the shared
+current profile. Make that shared effect
 clear wherever the edit starts. Updated details appear wherever the contact is used;
 historical application records and assessment attribution preserve what was recorded
 at the time. Applications resolve the current profile through their contact link.
@@ -58,11 +60,12 @@ a colleague’s concurrent email correction. For simultaneous edits to the same 
 last save wins. Archiving or restoring preserves current details and requires
 the revision the manager last read.
 
-Managers can resume an unfinished contact in the directory or while choosing
-a person for grant work. If the contact disappears before saving, the manager
-can copy or discard the retained draft. The [directory stories](../../interfaces/product/src/features/contacts/contacts.stories.tsx)
+Managers can resume an unfinished contact in the directory, on the contact's page, or while
+choosing a person for grant work. If the contact disappears before saving, the manager
+can copy or discard the retained draft. The [directory stories](../../interfaces/product/src/features/contacts/contacts.stories.tsx),
+[contact page stories](../../interfaces/product/src/features/contacts/contact-screen.stories.tsx),
 and [picker stories](../../interfaces/product/src/features/contacts/contact-picker.stories.tsx)
-demonstrate both entry points. Contact forms use the shared
+demonstrate the three entry points. Contact forms use the shared
 [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx).
 
 ## Archive a contact
@@ -70,7 +73,8 @@ demonstrate both entry points. Contact forms use the shared
 Archiving removes a contact from ordinary selection lists while preserving existing
 application links and assessment history. Show outstanding review requests before
 archiving and require managers to resolve them first. Archiving does not silently
-cancel requested work. Managers can restore an archived contact.
+cancel requested work. Managers can restore an archived contact. Archiving or restoring from
+the contact's page keeps the page open, showing or hiding its archived status.
 
 ## Preserve identity and history
 

@@ -79,7 +79,7 @@ export const CollectionRecovery = ({
       );
     }
     return dismissed && onRetry ? (
-      <Button variant="quiet" onPress={() => void onRetry()}>
+      <Button variant="quiet" alignment="start" onPress={() => void onRetry()}>
         {retryLabel}
       </Button>
     ) : null;
@@ -184,7 +184,12 @@ export const PagedContent = <T,>({
         />
       )}
       {hasMore && !recovering && (
-        <Button variant="quiet" isPending={fetching} onPress={() => void more?.()}>
+        <Button
+          variant="quiet"
+          alignment="start"
+          isPending={fetching}
+          onPress={() => void more?.()}
+        >
           {moreLabel}
         </Button>
       )}

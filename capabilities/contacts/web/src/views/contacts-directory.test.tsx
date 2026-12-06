@@ -1,14 +1,13 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
-import type { PageSource } from "@merit/query/contracts";
 import { Toasts } from "@merit/ui/toast";
 
-import type { Contact, ContactApplication, ContactsData } from "../contracts";
+import type { Contact, ContactsData } from "../contracts";
 import { ContactDrafts } from "../drafts";
 import { ContactsMessagesProvider } from "../messages";
 import { useDirectoryFilters } from "../testing/directory-filters";
@@ -105,120 +104,15 @@ it("keeps names-only application counts noninteractive while preserving title se
   expect(screen.getByText("1 contact")).toHaveAttribute("role", "status");
 });
 
-it("loads real application links only after opening and retries more without losing earlier links", async () => {
-  const read = vi
-    .fn<PageSource<ContactApplication>["read"]>()
-    .mockResolvedValueOnce({
-      entries: [
-        {
-          publicId: "k7m2p9x4n6rt",
-          title: "Community programme",
-          roundTitle: "Community grants 2025",
-          relationships: ["applicant_contact", "review_requested", "assessment_recorded"],
-        },
-      ],
-      nextCursor: "k7m2p9x4n6rt",
-    })
-    .mockRejectedValueOnce(new Error("Offline"))
-    .mockResolvedValueOnce({
-      entries: [
-        {
-          publicId: "m7m2p9x4n6rt",
-          title: "Community programme",
-          roundTitle: "Community grants 2026",
-          relationships: ["assessment_recorded"],
-        },
-      ],
-      nextCursor: null,
-    });
-  show([{ ...leah, applicationsSource: { queryKey: ["contact-applications"], read } }]);
-  expect(read).not.toHaveBeenCalled();
+it("shows an application count as plain text that opens nothing", async () => {
+  show([leah]);
   const user = userEvent.setup();
-  const trigger = screen.getByRole("button", { name: "30 applications" });
-  await user.click(trigger);
-  const dialog = within(screen.getByRole("dialog", { name: "Related applications: Leah" }));
-  expect(await dialog.findByRole("link", { name: /Community programme/ })).toHaveAttribute(
-    "href",
-    "/applications/k7m2p9x4n6rt",
-  );
-  expect(dialog.getByRole("link")).toHaveAccessibleName(
-    "Community programme Contact for the applicant, Asked to review, Provided an assessment in Community grants 2025",
-  );
-  await user.click(dialog.getByRole("button", { name: "Load more applications" }));
-  const failure = await screen.findByRole("alertdialog", {
-    name: "Applications could not be loaded.",
-  });
-  expect(dialog.getByRole("link")).toBeVisible();
-  await user.click(within(failure).getByRole("button", { name: "Try again" }));
-  await waitFor(() =>
-    expect(dialog.getAllByRole("link", { name: /Community programme/ })).toHaveLength(2),
-  );
-  expect(dialog.getAllByRole("link")[1]).toHaveAttribute("href", "/applications/m7m2p9x4n6rt");
-  expect(dialog.queryByRole("button", { name: "Load more applications" })).not.toBeInTheDocument();
-  expect(read.mock.calls.map((call) => call[0])).toEqual([
-    undefined,
-    "k7m2p9x4n6rt",
-    "k7m2p9x4n6rt",
-  ]);
-  dialog.getAllByRole("link")[0]!.focus();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(trigger).toHaveFocus());
-});
 
-it("keeps the initial failed read's retry mounted and focused until the real page source settles", async () => {
-  let reject!: (reason: Error) => void;
-  let resolve!: (page: { entries: ContactApplication[]; nextCursor: null }) => void;
-  const read = vi
-    .fn<PageSource<ContactApplication>["read"]>()
-    .mockImplementationOnce(
-      () =>
-        new Promise((_resolve, fail) => {
-          reject = fail;
-        }),
-    )
-    .mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-    );
-  show([{ ...leah, applicationsSource: { queryKey: ["empty-applications"], read } }]);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "30 applications" }));
-  expect(await screen.findByText("Loading applications…")).toHaveAttribute("role", "status");
-  reject(new Error("Offline"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Applications could not be loaded.");
-  const retry = screen.getByRole("button", { name: "Try again" });
-  await user.click(retry);
-  expect(screen.getByRole("button", { name: "Try again" })).toBe(retry);
-  expect(retry).toHaveAttribute("aria-disabled", "true");
-  expect(retry).toHaveFocus();
-  act(() => resolve({ entries: [], nextCursor: null }));
-  expect(await screen.findByText("No related applications")).toBeVisible();
-});
+  const count = screen.getByText("30 applications");
+  expect(screen.queryByRole("button", { name: "30 applications" })).not.toBeInTheDocument();
+  await user.click(count);
 
-it("removes previously loaded application links when the next page denies access", async () => {
-  const read = vi
-    .fn<PageSource<ContactApplication>["read"]>()
-    .mockResolvedValueOnce({
-      entries: [
-        {
-          publicId: "k7m2p9x4n6rt",
-          title: "Private application",
-          roundTitle: "Private round",
-          relationships: ["review_requested"],
-        },
-      ],
-      nextCursor: "next",
-    })
-    .mockResolvedValueOnce(null);
-  show([{ ...leah, applicationsSource: { queryKey: ["denied-applications"], read } }]);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "30 applications" }));
-  expect(await screen.findByRole("link", { name: /Private application/ })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Load more applications" }));
-  expect(await screen.findByText("These applications are no longer available.")).toBeVisible();
-  expect(screen.queryByRole("link", { name: /Private application/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("returns to active contacts through the removable Archived chip and resets search with filters", async () => {

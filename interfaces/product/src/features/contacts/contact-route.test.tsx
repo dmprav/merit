@@ -10,8 +10,10 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
+import { materialVersionSchema } from "@merit/applications/domain";
 import { defaultLocale } from "@merit/i18n";
 import { createQueryClient } from "@merit/query";
+import { reviewRevisionSchema } from "@merit/reviews/domain";
 
 import { productRoute } from "../../../tests/product-route";
 import { WebMessagesProvider } from "../../app/messages";
@@ -21,7 +23,11 @@ import { Route as workspaceRoute } from "../../routes/app/$workspaceSlug/route";
 import { readWorkspaces } from "../workspace/data/server/organization.functions";
 import { readWorkspace } from "../workspace/data/server/workspace.functions";
 import { WorkspaceContacts } from "./contacts-provider";
-import { readContact, readContacts } from "./data/server/contacts.functions";
+import {
+  readContact,
+  readContactApplications,
+  readContacts,
+} from "./data/server/contacts.functions";
 
 vi.mock("./data/server/contacts.functions", () => ({
   readContact: vi.fn(),
@@ -86,6 +92,9 @@ beforeEach(() => {
       workspaceName: "Alder Foundation",
       contacts: contacts.map((contact) => ({ ...contact, applicationTitles: [] })),
     });
+  vi.mocked(readContactApplications)
+    .mockReset()
+    .mockResolvedValue({ status: "ok", applications: [], nextCursor: null });
   vi.mocked(readContact)
     .mockReset()
     .mockImplementation(async ({ data }) => {
@@ -163,6 +172,54 @@ it("shows a contact's details under its name, titled by name", async () => {
     data: { workspaceSlug: "alder", publicId: "k7m2p9x4n6rt" },
     signal: expect.any(AbortSignal) as unknown,
   });
+});
+
+it("lists the contact's applications as links and offers edit and archive actions", async () => {
+  vi.mocked(readContactApplications).mockResolvedValue({
+    status: "ok",
+    applications: [
+      {
+        applicationId: "n7m2p9x4n6rt",
+        roundId: "p7m2p9x4n6rt",
+        title: "Neighbour Table",
+        roundTitle: "Community grants 2026",
+        relationships: ["applicant_contact", "review_requested"],
+        applicationVersion: materialVersionSchema.parse(1),
+        intakeRevision: 0,
+        reviewRevision: reviewRevisionSchema.parse(0),
+        recommendationRevision: 0,
+        decisionRevision: 0,
+        intakeStatus: "in_preparation",
+        withdrawn: false,
+        requested: null,
+        contactId: sam.id,
+        hasWorkingRevision: false,
+      },
+    ],
+    nextCursor: null,
+  });
+  const { user } = await renderContacts("/app/alder/contacts/k7m2p9x4n6rt");
+
+  expect(await screen.findByRole("heading", { level: 2, name: "Applications" })).toBeVisible();
+  expect(
+    await screen.findByRole("link", {
+      name: "Neighbour Table Contact for the applicant, Asked to review in Community grants 2026",
+    }),
+  ).toHaveAttribute("href", "/app/alder/applications/n7m2p9x4n6rt");
+  expect(readContactApplications).toHaveBeenCalledWith({
+    data: { workspaceSlug: "alder", contactId: sam.id, after: undefined },
+    signal: expect.any(AbortSignal) as unknown,
+  });
+
+  await user.click(screen.getByRole("button", { name: "Actions for Sam Morgan" }));
+  expect(screen.getByRole("menuitem", { name: "Edit contact details" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Archive" })).toBeVisible();
+});
+
+it("says when a contact has no applications", async () => {
+  await renderContacts("/app/alder/contacts/k7m2p9x4n6rt");
+
+  expect(await screen.findByText("No related applications")).toBeVisible();
 });
 
 it("names an email-only contact by email and marks missing details and archived status", async () => {

@@ -233,13 +233,13 @@ test("data table rules stay on the content edges while row fills reach into the 
   expect(fill.right).toBeGreaterThan(heading.right + 8);
 });
 
-test("a quiet control leading a table cell starts on the column's edge", async ({ page }) => {
+test("the directory's application count starts on the column's edge", async ({ page }) => {
   test.skip(page.viewportSize()!.width < 760, "The mobile layout labels each value instead.");
   await open(page, "features-contacts-directory--overview");
   const column = await textEdges(page.getByRole("columnheader", { name: "Applications" }));
-  const control = await textEdges(page.getByRole("button", { name: /1 application/ }));
+  const count = await textEdges(page.getByText("1 application", { exact: true }));
 
-  expect(control.start).toBeCloseTo(column.start, 0);
+  expect(count.start).toBeCloseTo(column.start, 0);
 });
 
 test("data table messages start where the cell text starts", async ({ page }) => {

@@ -18,11 +18,10 @@ export type FramedDialogProps = Pick<
 };
 
 /**
- * The titled frame shared by centered dialogs and side panels: a header with optional
+ * The titled frame of centered dialogs: a header with optional
  * context, then `DialogContent` with its gutters and footer. The frame anatomy lives in `frame`.
  */
 export const FramedDialog = ({
-  frame,
   width = "default",
   title,
   context,
@@ -31,22 +30,18 @@ export const FramedDialog = ({
   children,
   ...props
 }: FramedDialogProps & {
-  frame: "center" | "end";
   /** Confirmations use a narrower centered frame suited to a short decision. */
   width?: "default" | "narrow";
 }) => (
   <ModalFrame
     {...props}
     isDismissDisabled={isDismissDisabled}
-    frame={frame}
+    frame="center"
     scrollsWhole
     classNames={{
-      overlay: frame === "end" ? styles.sidePanelOverlay : styles.centeredOverlay,
-      modal:
-        frame === "end"
-          ? styles.sidePanel
-          : `${styles.centered} ${width === "narrow" ? (styles.narrow ?? "") : ""}`,
-      dialog: frame === "end" ? styles.sidePanelDialog : styles.centeredDialog,
+      overlay: styles.centeredOverlay,
+      modal: `${styles.centered} ${width === "narrow" ? (styles.narrow ?? "") : ""}`,
+      dialog: styles.centeredDialog,
     }}
   >
     {(close) => (

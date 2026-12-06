@@ -6,7 +6,7 @@ import * as Sections from "./sections.stories";
 # Mark sibling sections
 
 Use `Sections` and `Section` from `@merit/ui/sections` for the titled parts of a page,
-pane, side panel, or dialog, such as an application's details, staff summary, and
+pane or dialog, such as an application's details, staff summary, and
 reviews, or the answers in a submitted application. Features mark what is a section
 and what it is called; the frame around the sections decides how they look, so a
 boundary between sections reads the same wherever a feature renders them.
@@ -20,7 +20,7 @@ boundary between sections reads the same wherever a feature renders them.
 | A page, outside any frame                         | `h2`    | default  | a region named by its heading    | the section spacing                            |
 | A reference pane                                  | `h3`    | default  | a region named by its heading    | the section spacing                            |
 | A work pane or companion panel                    | `h3`    | quiet    | a region named by its heading    | a subtle rule with equal space above and below |
-| A dialog, side panel, or popover                  | `h3`    | quiet    | an unnamed group, not a landmark | a subtle rule with equal space above and below |
+| A dialog or popover                               | `h3`    | quiet    | an unnamed group, not a landmark | a subtle rule with equal space above and below |
 | A `reading` body, such as `DialogContent reading` | `h3`    | default  | as its pane or dialog decides    | the section spacing                            |
 
 Compact frames use quiet headings that share the size of the entries inside a

@@ -169,12 +169,12 @@ export const Rows: Story = {
     docs: {
       description: {
         story:
-          "The row variant makes a whole list row one destination, with its title and supporting lines stacked. The list separates its rows.",
+          "The row variant makes a whole list row one destination, with its title and supporting lines stacked. The list separates its rows, and each row extends past the content edge by its padding so its text stays on the edge.",
       },
     },
   },
   render: () => (
-    <div className={localStyles.narrow}>
+    <div className={localStyles.rows}>
       <Stack as="ul" gap={1}>
         <li>
           <Link variant="row" href="#neighbour-table">

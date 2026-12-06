@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 
 import {
+  ContactPage as Page,
   ContactPicker as Picker,
   ContactsDirectory as Directory,
 } from "@merit/contacts-web/contacts";
@@ -10,6 +11,19 @@ import { RoutedLink } from "../../shared/routed-link";
 import { contactLocation, contactsSearch } from "./contracts/contacts-location";
 
 export const ContactPicker = (props: ComponentProps<typeof Picker>) => <Picker {...props} />;
+
+const applicationLink =
+  (workspaceSlug: string): ComponentProps<typeof Directory>["renderApplicationLink"] =>
+  (item, children, { variant, tab }) => (
+    <RoutedLink
+      variant={variant}
+      to="/app/$workspaceSlug/applications/$applicationRef"
+      params={{ workspaceSlug, applicationRef: item.publicId }}
+      search={{ tab }}
+    >
+      {children}
+    </RoutedLink>
+  );
 
 export const ContactsDirectory = (
   props: Omit<ComponentProps<typeof Directory>, "renderApplicationLink" | "renderContactLink">,
@@ -25,15 +39,10 @@ export const ContactsDirectory = (
         {children}
       </Link>
     )}
-    renderApplicationLink={(item, children, { variant, tab }) => (
-      <RoutedLink
-        variant={variant}
-        to="/app/$workspaceSlug/applications/$applicationRef"
-        params={{ workspaceSlug: props.workspaceSlug, applicationRef: item.publicId }}
-        search={{ tab }}
-      >
-        {children}
-      </RoutedLink>
-    )}
+    renderApplicationLink={applicationLink(props.workspaceSlug)}
   />
+);
+
+export const ContactPage = (props: Omit<ComponentProps<typeof Page>, "renderApplicationLink">) => (
+  <Page {...props} renderApplicationLink={applicationLink(props.workspaceSlug)} />
 );

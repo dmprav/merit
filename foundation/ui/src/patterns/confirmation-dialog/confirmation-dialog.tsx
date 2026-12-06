@@ -62,7 +62,6 @@ export const ConfirmationDialog = ({
 
   return (
     <FramedDialog
-      frame="center"
       width="narrow"
       title={title}
       trigger={trigger}

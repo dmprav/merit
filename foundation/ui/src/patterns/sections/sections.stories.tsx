@@ -9,11 +9,7 @@ import {
   DescriptionList,
   DescriptionListItem,
 } from "../../components/description-list/description-list";
-import {
-  DialogContent,
-  ModalDialog,
-  SidePanel as SidePanelFrame,
-} from "../../components/dialog/dialog";
+import { DialogContent, ModalDialog } from "../../components/dialog/dialog";
 import { Icon } from "../../components/icon/icon";
 import { Reading, Stack } from "../../components/layout/layout";
 import { Text } from "../../components/text/text";
@@ -54,7 +50,7 @@ const onChooseJudgment = fn();
 const longTitle =
   "Manager recommendation for the Local Connections 2027 community partnerships round";
 
-/** The summaries beside an application, as the work pane and side panels show them. */
+/** The summaries beside an application, as the work pane shows them. */
 const ApplicationSummaries = ({ footer }: { footer?: ReactNode }) => (
   <Sections footer={footer}>
     <Section
@@ -296,28 +292,7 @@ export const ReferencePane: Story = {
   },
 };
 
-/** Related records in a side panel: compact, ruled sections that are groups, not landmarks. */
-export const SidePanel: Story = {
-  render: () => (
-    <SidePanelFrame title="Application summary" trigger={null} isOpen>
-      <DialogContent>
-        <ApplicationSummaries />
-      </DialogContent>
-    </SidePanelFrame>
-  ),
-  play: async ({ canvasElement }) => {
-    const panel = within(canvasElement.ownerDocument.body).getByRole("dialog", {
-      name: "Application summary",
-    });
-    // The panel fades in; wait for it before checking what the reader sees.
-    await waitFor(() =>
-      expect(within(panel).getByRole("heading", { level: 3, name: "Staff summary" })).toBeVisible(),
-    );
-    await expect(within(panel).queryByRole("region", { name: "Staff summary" })).toBeNull();
-  },
-};
-
-/** A dialog's sections are compact and ruled, like a side panel's. */
+/** A dialog's sections are compact and ruled, like a work pane's. */
 export const Dialog: Story = {
   render: () => (
     <ModalDialog title="Application summary" trigger={null} isOpen>

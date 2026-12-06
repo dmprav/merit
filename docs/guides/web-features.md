@@ -121,7 +121,7 @@ Other useful entry points are:
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Round preparation and Undo       | [Preparation controller](../../capabilities/rounds/web/src/controllers/preparation/use-round-preparation.ts)                                                                                         |
 | Team access and invitations      | [Team controller](../../capabilities/organizations/web/src/controllers/team.ts)                                                                                                                      |
-| Contact drafts and save recovery | [Contact editor controller](../../capabilities/contacts/web/src/controllers/contact-editor.ts) and [directory controller](../../capabilities/contacts/web/src/controllers/directory.ts)              |
+| Contact drafts and save recovery | [Contact editor controller](../../capabilities/contacts/web/src/controllers/contact-editor.ts) and [contact work controller](../../capabilities/contacts/web/src/controllers/contact-work.ts)        |
 | Operator organization management | [Admin editing controller](../../interfaces/admin/src/features/organizations/controllers/organization.ts) and [data adapter](../../interfaces/admin/src/features/organizations/data/organization.ts) |
 
 ## Complete the change
