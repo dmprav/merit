@@ -301,6 +301,27 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     });
   });
 
+  test("applies the auth library ban to the session adapter", async () => {
+    const libraries = ["drizzle-orm", "pg", "react", "@tanstack/react-router", "i18next"];
+    const message = "This library belongs outside this source area.";
+    const report = await check(
+      {
+        "foundation/auth/src/session.ts": libraries
+          .map((library) => `import "${library}";`)
+          .join("\n"),
+      },
+      message,
+    );
+    const rejected = report.diagnostics
+      .filter(
+        ({ code, help }) => code === "eslint(no-restricted-imports)" && help?.includes(message),
+      )
+      .map((diagnostic) => diagnostic.message);
+    for (const library of libraries) {
+      expect(rejected).toContainEqual(expect.stringContaining(`'${library}'`));
+    }
+  });
+
   describe("shared crypto boundary", () => {
     test.each([
       ['export { createHash as makeHash } from "node:crypto";', "eslint(no-restricted-imports)"],

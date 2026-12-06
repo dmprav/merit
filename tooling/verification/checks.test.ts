@@ -358,10 +358,17 @@ it.each(["contracts.test.ts", "contracts.stories.tsx", "contracts.fixtures.ts"])
   30_000,
 );
 
-it("rejects module let and allows local let and module const in server files", () => {
-  withSource(
-    "state.ts",
-    `let internal = 0;
+it.each([
+  "app/src/server",
+  "app/src/worker",
+  "capabilities/assistant/ai/src",
+  "capabilities/access/src",
+])(
+  "rejects module let and allows local let and module const in %s",
+  (area) => {
+    withSource(
+      "state.ts",
+      `let internal = 0;
 export let published = 0;
 
 export const advance = () => {
@@ -369,17 +376,17 @@ export const advance = () => {
   published += internal;
 };
 `,
-    (path) => {
-      const task = ["run", "--no-cache", "check:code", path];
-      const rejected = run(task);
-      const output = rejected.stdout + rejected.stderr;
+      (path) => {
+        const task = ["run", "--no-cache", "check:code", path];
+        const rejected = run(task);
+        const output = rejected.stdout + rejected.stderr;
 
-      expect(rejected.status, output).toBe(1);
-      expect(output.match(/merit\(no-server-module-let\)/g), output).toHaveLength(2);
+        expect(rejected.status, output).toBe(1);
+        expect(output.match(/merit\(no-server-module-let\)/g), output).toHaveLength(2);
 
-      writeFileSync(
-        path,
-        `const start = 0;
+        writeFileSync(
+          path,
+          `const start = 0;
 
 export const advance = () => {
   let value = start;
@@ -387,13 +394,31 @@ export const advance = () => {
   return value;
 };
 `,
-      );
-      const accepted = run(task);
-      expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
-    },
-    "app/src/server",
-  );
-}, 65_000);
+        );
+        const accepted = run(task);
+        expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
+      },
+      area,
+    );
+  },
+  65_000,
+);
+
+it.each(["state.test.ts", "state.fixture.ts", "state.mock.ts"])(
+  "excludes %s from the server module state rule",
+  (name) => {
+    withSource(
+      name,
+      'let cache: string | undefined;\n\nexport const read = () => (cache ??= "x");\n',
+      (path) => {
+        const result = run(["lint", "--format", "json", path]);
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+      },
+      "app/src/worker",
+    );
+  },
+  30_000,
+);
 
 it("rejects literal string lists in schema CHECK SQL", () => {
   withSource(

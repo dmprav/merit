@@ -324,6 +324,15 @@ and added `pure`, `excludeFiles`, or `ignorePatterns` entries from
 [the architecture config](../../tooling/verification/architecture/config.ts) under
 Verification Integrity. `vp run test:ci` covers this signal.
 
+The `foundation/auth/src` import rule applies to the Clerk session adapter. It
+allows Clerk and rejects `drizzle-orm`, `pg`, React, TanStack packages, i18next,
+and MCP packages.
+
+`merit/no-server-module-let` rejects top-level `let` in production TypeScript
+in app server and worker code, capability business server and AI code, access
+source, the AI, auth, database, storage, and workflows foundations, and
+`.server.ts` modules. The rule excludes tests, fixtures, and mocks.
+
 `merit/no-boolean-flag-params` runs on production TypeScript in app server,
 capability business and AI, access, and non-UI foundation source. It rejects
 unions with a `false` member, optional and defaulted positional booleans, and
