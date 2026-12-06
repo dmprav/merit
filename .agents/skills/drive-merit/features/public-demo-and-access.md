@@ -44,7 +44,13 @@ Reference workflow: [Public demo and access](../../../../docs/workflows/public-d
   - Guided entry (`/demo/workshop-saturdays`): `button[name="Explore the example"]` -> opens
     `Workshop Saturdays · Merit`
   - Active demo indicator & controls: `button[name="Demo guide"]` (enabled once demo workspace
-    is hydrated; includes **Reset demo**)
+    is hydrated; includes **Reset demo**). Its four chapter links are **What changed**,
+    **A cited AI reading**, **Commit within budget** and **See the trail**, which opens
+    `/app/demo-<id>/activity`.
+  - Prepared trail: Workshop Saturdays' version comparison (Application history) lists the
+    two attached PDFs and shows the budget PDF changing; Neighbour Table's decision history
+    lists two versions, newest first, with **Why it changed**; Activity lists the prepared
+    entries credited to Dana Reed and Tomás Byrne.
 - **Sign-in (`/app/sign-in`):**
   - Development tools panel (`button[name="Open TanStack Devtools"]` ->
     `region[name="Merit development tools"]`) shows `Authentication: Clerk` in `demo` mode and

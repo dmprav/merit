@@ -1,11 +1,20 @@
 import { assert, expect, it } from "vite-plus/test";
 
+import { prepareDecision } from "@merit/decisions/domain";
 import { encodeMoney, sum, parseMoney } from "@merit/money";
 import { aiReviewInput, verifyAiReviewOutput } from "@merit/reviews/domain";
 
+import { encodeRoundOverview } from "../domain/encoding";
 import { exampleAiReviewProvider, exampleAiReviews } from "./example-ai-reviews";
 import { criteria, criteriaVersion1 } from "./example-criteria";
-import { exampleProjectsStart } from "./example-data";
+import {
+  currentExampleDecision,
+  exampleDecisionHistory,
+  exampleProjectsStart,
+  exampleRound,
+} from "./example-data";
+import { exampleApplications } from "./example-labels";
+import { exampleWorkshopOriginalMaterial, exampleWorkshopPdfs } from "./example-workshop-versions";
 import { getExampleRound } from "./get-example-round";
 
 it("keeps each fictional itemized budget equal to the requested amount", () => {
@@ -198,4 +207,77 @@ it("starts every authored project in the round's year, no earlier than the proje
     expect(period.endsWith(exampleProjectsStart.slice(0, 4))).toBe(true);
     expect(months.indexOf(period.split("–")[0]!) + 1).toBeGreaterThanOrEqual(startMonth);
   }
+});
+
+it("amends the Neighbour Table decision the day after, passing the decision rules", () => {
+  const [original, amendment] = exampleDecisionHistory[exampleApplications.neighbourTable] ?? [];
+  assert.isDefined(original);
+  assert.isDefined(amendment);
+  const { recorder: _recorder, ...content } = amendment;
+
+  expect(amendment.decisionDate > original.decisionDate).toBe(true);
+  expect(amendment.decisionDate < exampleRound.snapshotDate).toBe(true);
+  expect(prepareDecision(original, content, `${amendment.decisionDate}T16:00:00Z`)).toMatchObject({
+    ok: true,
+    unchanged: false,
+  });
+});
+
+it("takes the decision in force from the end of an application's history", () => {
+  expect(currentExampleDecision(exampleApplications.neighbourTable)).toMatchObject({
+    outcome: "Fund with conditions",
+  });
+  expect(() => currentExampleDecision(exampleApplications.rideTogether)).toThrow(
+    "The example has no decision",
+  );
+});
+
+it("carries the proposal across Workshop Saturdays' versions and replaces its budget", () => {
+  let next = 0;
+  const pdfs = exampleWorkshopPdfs(-45, () => `10000000-0000-4000-8000-00000000000${++next}`);
+
+  const names = (files: typeof pdfs.original) => files.map((file) => file.filename);
+
+  expect(names(pdfs.original)).toEqual([
+    "Workshop Saturdays proposal.pdf",
+    "Workshop Saturdays budget.pdf",
+  ]);
+  expect(names(pdfs.revised)).toEqual([
+    "Workshop Saturdays proposal.pdf",
+    "Workshop Saturdays revised budget.pdf",
+  ]);
+  // The same file carries across; the budget is another one.
+  expect(pdfs.revised[0]).toEqual(pdfs.original[0]);
+  expect(pdfs.revised[1]?.id).not.toBe(pdfs.original[1]?.id);
+  expect(pdfs.files.map((file) => [file.sample, file.recordedAt.toISOString()])).toEqual([
+    ["proposal", "2026-11-24T12:00:00.000Z"],
+    ["budget", "2026-11-24T12:00:00.000Z"],
+    ["revised-budget", "2026-12-03T10:00:00.000Z"],
+  ]);
+});
+
+it("rebuilds Workshop Saturdays as first recorded, with the original request and PDFs", () => {
+  const example = getExampleRound();
+  const content = encodeRoundOverview(example).applications.find(
+    (application) => application.id === exampleApplications.workshopSaturdays,
+  )!;
+  let next = 0;
+  const pdfs = exampleWorkshopPdfs(
+    0,
+    () => `10000000-0000-4000-8000-00000000000${++next}`,
+  ).original;
+  const original = exampleWorkshopOriginalMaterial(example, content, pdfs, 0);
+
+  expect(original).toMatchObject({
+    id: content.id,
+    version: 1,
+    managerRecommendation: null,
+    submission: { version: 1, pdfs },
+  });
+  expect(encodeMoney(original.requested!)).toEqual({ minorUnits: "1800000", currency: "EUR" });
+  expect(original.reviews.requests.map((request) => request.applicationVersion)).toEqual([1]);
+  expect(JSON.stringify(original.submission?.answers)).not.toContain("Replacement venue");
+  expect(() =>
+    exampleWorkshopOriginalMaterial({ ...example, applications: [] }, content, pdfs, 0),
+  ).toThrow("Missing Workshop Saturdays example submission.");
 });

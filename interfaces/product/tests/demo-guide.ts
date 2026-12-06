@@ -22,6 +22,7 @@ const example: DemoGuideCandidates = {
       candidate: { kind: "round", roundRef: "local-connections-example", section: "applications" },
       facts: { committed: euros("2400000") },
     },
+    seeTheTrail: { candidate: { kind: "activity" }, facts: {} },
   },
 };
 

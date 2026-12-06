@@ -3,13 +3,14 @@ import { encodeMoney } from "@merit/money";
 
 import {
   mapDemoGuideChapters,
+  type ActivityDestination,
   type ApplicationDestination,
   type DemoGuideCandidate,
   type DemoGuideCandidates,
   type DemoGuideChapterId,
   type RoundDestination,
 } from "../api/demo-guide";
-import { exampleNeighbourTableDecision } from "./example-data";
+import { currentExampleDecision } from "./example-data";
 import { exampleApplications, type ExampleApplicationLabel } from "./example-labels";
 import {
   exampleWorkshopOriginalRequest,
@@ -40,6 +41,8 @@ const roundApplications = (ids: ExampleRecordIds): RoundDestination => ({
   section: "applications",
 });
 
+const workspaceActivity = (): ActivityDestination => ({ kind: "activity" });
+
 /** Where each chapter of the guided demo leads, and the example amounts its sentence names. */
 const demoGuideCatalogue: { [K in DemoGuideChapterId]: CatalogueEntry<K> } = {
   whatChanged: {
@@ -55,8 +58,13 @@ const demoGuideCatalogue: { [K in DemoGuideChapterId]: CatalogueEntry<K> } = {
   },
   commitWithinBudget: {
     candidate: roundApplications,
-    facts: { committed: encodeMoney(commitmentOf(exampleNeighbourTableDecision)) },
+    facts: {
+      committed: encodeMoney(
+        commitmentOf(currentExampleDecision(exampleApplications.neighbourTable)),
+      ),
+    },
   },
+  seeTheTrail: { candidate: workspaceActivity, facts: {} },
 };
 
 /** The chapters' candidate records in one workspace, named by the IDs its seed used. */

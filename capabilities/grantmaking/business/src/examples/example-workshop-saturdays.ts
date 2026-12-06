@@ -1,3 +1,4 @@
+import type { PdfSample } from "@merit/applications/domain";
 import { fromMinorUnits, encodeMoney } from "@merit/money";
 
 import { criteria } from "./example-criteria";
@@ -5,6 +6,22 @@ import { exampleApplications } from "./example-labels";
 
 /** The request before the free venue fell through. */
 export const exampleWorkshopOriginalRequest = fromMinorUnits(1800000n);
+
+/** When Tomás Byrne recorded each material version, before any seeded shift of the example's dates. */
+export const exampleWorkshopMaterialRecordedAt = {
+  original: "2027-01-08T12:00:00Z",
+  revised: "2027-01-17T10:00:00Z",
+} as const;
+
+/**
+ * The bundled samples attached to each material version. The proposal carries across the
+ * revision as the same file; the budget is replaced. A seeded copy gives each file an ID of its
+ * own, so no ID lives in this static data.
+ */
+export const exampleWorkshopPdfSamples = {
+  original: ["proposal", "budget"],
+  revised: ["proposal", "revised-budget"],
+} as const satisfies Record<string, readonly PdfSample[]>;
 
 export const exampleWorkshopSaturdays = {
   id: exampleApplications.workshopSaturdays,

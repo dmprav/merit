@@ -1152,6 +1152,7 @@ test(
       "What changed",
       "A cited AI reading",
       "Commit within budget",
+      "See the trail",
     ]);
     await expect(guide.getByRole("link", { name: "What changed" })).toHaveAttribute(
       "href",
@@ -1258,6 +1259,16 @@ test("demo guidance returns to its named scenario from another application", asy
   );
   await expect(guide).toHaveCount(0);
   expect(new URL(page.url()).pathname.split("/rounds/")[0]).toBe(workspacePath);
+  expect(documentRequests).toEqual([]);
+  await checkPage(page);
+
+  await page.getByRole("button", { name: "Demo guide", exact: true }).click();
+  await guide.getByRole("link", { name: "See the trail" }).click();
+
+  await expect(page).toHaveURL(`${workspacePath}/activity`);
+  await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
+  await expect(page.getByText("Decision amended").first()).toBeVisible();
+  await expect(guide).toHaveCount(0);
   expect(documentRequests).toEqual([]);
   await checkPage(page);
 });

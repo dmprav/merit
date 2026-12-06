@@ -34,7 +34,7 @@ steps or inferred completion. Dismissing it keeps it closed while navigating wit
 that scenario, and visitors can reopen it when needed.
 
 The guide, **Before the committee meets**, explains that Dana Reed prepared the round
-and the visitor takes it to the committee on its meeting date. Three chapters follow,
+and the visitor takes it to the committee on its meeting date. Four chapters follow,
 each a link and one sentence:
 
 - **What changed** opens Workshop Saturdays' reviews, where the request rose after
@@ -43,6 +43,8 @@ each a link and one sentence:
   quotes the application and two reviewers disagree.
 - **Commit within budget** opens the round's applications, where an earlier decision
   already commits part of the budget.
+- **See the trail** opens the workspace's Activity page, where every prepared change
+  keeps its author and date, and the amended decision keeps its reason.
 
 The amounts in the sentences come from the same example data as the seed, and a
 test fails if the seed stops supporting a sentence. Chapters open directly, including
@@ -50,7 +52,9 @@ from another application, without restarting the demo or reopening the guide.
 **Explore the example** opens Workshop Saturdays' reviews, the **What changed**
 chapter, with the guide open. The guide tracks no progress. If the visitor has
 removed an example record, its chapter keeps its label as text and its sentence, but
-no link, and the guide offers a route to explore their workspace.
+no link, and the guide offers a route to explore their workspace. **See the trail**
+needs no example record: it loses its link only when the visitor can no longer read the
+workspace.
 **Browse the workspace** provides an unguided starting point. The
 [guide stories](../../interfaces/product/src/features/demo/demo-tools.stories.tsx)
 show its chapters, workspace actions, and recovery states.
@@ -91,13 +95,18 @@ and record or amend a committee decision. Neighbour Table starts with €24,000 
 by the committee chair under delegated authority. The round arrives with a history to read
 before any change: Dana Reed cut its budget from €70,000 to €60,000 with a reason, then
 revised the Community connection criterion, so Sam Morgan's Neighbour Table assessment is
-the one review that rests on the earlier criteria. Dana Reed and a second fictional
+the one review that rests on the earlier criteria. Neighbour Table's decision was amended
+the next day: the chair kept the €24,000 and added a condition, with the reason recorded, so
+its decision history shows both versions and the committed total is unchanged. Workshop
+Saturdays' two versions each attach two sample PDFs, and the version comparison shows the
+budget PDF changing from the original to the revised budget. Dana Reed and a second fictional
 program manager, Tomás Byrne, share the prepared work. Tomás entered the applications and
 Workshop Saturdays' revision; Dana made the recommendations, decision and round changes. Prepared dates move with each copy:
 the prepared work happened in the days before it was created, and the committee meets
 on the day the copy expires. The round title and project periods name the year the funded
 work starts, after that meeting.
-Search finds records and Activity shows the prepared history and changes made in this copy. Applications include
+Search finds records and Activity shows the prepared history, credited to its authors and dated, and changes made in this copy:
+the round's budget and criteria changes, Tomás's Workshop Saturdays revision, each recommendation, and the Neighbour Table decision and its amendment. Applications include
 [prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);
 live runs and [chat](../guides/merit-ai.md) require a configured provider and workspace consent. Guidance describes the authored
 starting situation and does not restrict or repair the visitor's changes. Prepared
