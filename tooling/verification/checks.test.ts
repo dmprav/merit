@@ -395,6 +395,12 @@ export type BrandedService = string & SharedFields;
 
 export type AtLimitService = string & Omit<SharedFields, "member12">;
 
+export type GenericLabelService<T extends string | number> = T;
+
+export type GenericAtLimitService<T extends string> = T & Omit<SharedFields, "member12">;
+
+export type GenericBrandedService<T extends string> = T & SharedFields;
+
 export interface InheritedService extends ClassBase {}
 
 export type AliasClassService = ClassBase;
@@ -429,6 +435,7 @@ ${contractMembers(6).join("").replaceAll("  member", "  private hidden")}${contr
       .diagnostics.map(({ message }) => message);
     expect(messages, output).toEqual([
       expect.stringContaining("BrandedService has 13 top-level members (maximum 12)"),
+      expect.stringContaining("GenericBrandedService has 13 top-level members (maximum 12)"),
       expect.stringContaining("PublicClassService has 14 top-level members (maximum 12)"),
       expect.stringContaining("MergedService has 13 top-level members (maximum 12)"),
     ]);

@@ -70,8 +70,13 @@ const isNonPublic = (declaration: NodeHandle) => {
   );
 };
 
-const typeParts = (type: Type): readonly Type[] =>
-  type.isIntersectionType() || type.isUnionType() ? type.getTypes().flatMap(typeParts) : [type];
+const typeParts = (checker: Checker, type: Type): readonly Type[] => {
+  if (type.isIntersectionType() || type.isUnionType()) {
+    return type.getTypes().flatMap((part) => typeParts(checker, part));
+  }
+  const constraint = type.isTypeParameter() ? checker.getBaseConstraintOfType(type) : undefined;
+  return constraint && constraint.id !== type.id ? typeParts(checker, constraint) : [type];
+};
 
 const propertyNames = (checker: Checker, type: Type) =>
   checker
@@ -86,7 +91,7 @@ const countResolvedMembers = (checker: Checker, type: Type) => {
   if (type.isErrorType()) {
     return;
   }
-  const parts = typeParts(type);
+  const parts = typeParts(checker, type);
   const objectParts = parts.filter((part) => !(part.flags & TypeFlags.Primitive));
   if (objectParts.length === 0) {
     return 0;
