@@ -580,6 +580,33 @@ it("archives and restores a contact from its page with the last-read revision, s
   );
 });
 
+it("returns focus to the actions once saving ends, even when the disabled button lost it", async () => {
+  const change = showContactPage();
+  let finish!: () => void;
+  save.mockImplementation(
+    () =>
+      new Promise((done) => {
+        finish = () => {
+          change({ archived: true, revision: 1 });
+          done({ status: "ok", contact: { ...sam(true), organizationId: "alder", revision: 1 } });
+        };
+      }),
+  );
+  const user = userEvent.setup();
+  await openActions(user, "Sam Morgan");
+  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
+  const actions = await screen.findByRole("button", { name: "Actions for Sam Morgan" });
+  await waitFor(() => expect(actions).toBeDisabled());
+
+  // A disabled button loses focus in a browser; jsdom leaves it, so drop it explicitly.
+  (document.activeElement as HTMLElement).blur();
+  expect(document.body).toHaveFocus();
+  finish();
+
+  expect(await screen.findByText("Archived")).toBeVisible();
+  await waitFor(() => expect(actions).toHaveFocus());
+});
+
 it("links the review work that blocks archiving from the contact's page", async () => {
   showContactPage();
   save.mockResolvedValueOnce({
