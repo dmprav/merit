@@ -263,6 +263,7 @@ describe("runQueueCommand", () => {
       failPull = null,
       prNumber,
       mergeOnly = false,
+      mainVerifyFailed = false,
     }: {
       deskLabels: string[];
       mergedSkim: number;
@@ -273,6 +274,7 @@ describe("runQueueCommand", () => {
       failPull?: number | null;
       prNumber?: number;
       mergeOnly?: boolean;
+      mainVerifyFailed?: boolean;
     }) => {
       const { client, writes } = fakeRepository(
         [
@@ -319,6 +321,16 @@ describe("runQueueCommand", () => {
         }
         return listReviews(number);
       };
+      if (mainVerifyFailed) {
+        const listCommitChecks = client.listCommitChecks;
+        client.listCommitChecks = (ref) =>
+          ref === "main"
+            ? {
+                checkRuns: checks(["verify"]).map((run) => ({ ...run, conclusion: "failure" })),
+                statuses: [],
+              }
+            : listCommitChecks(ref);
+      }
       const command = prNumber === undefined && !mergeOnly ? ["check"] : ["auto-merge"];
       if (prNumber !== undefined) {
         command.push("--pr", String(prNumber));
@@ -402,6 +414,23 @@ describe("runQueueCommand", () => {
       ).toEqual({
         notes: ["auto-merge merged #301 at sha301", "auto-merge merged #302 at sha302"],
         writes: ["auto-merge squash 301 sha301", "auto-merge squash 302 sha302"],
+      });
+    });
+
+    test("the hosted runner holds otherwise eligible pull requests while main is red", () => {
+      expect(
+        check({
+          deskLabels: [AGENT_LABELS.autoMerge],
+          mergedSkim: 10,
+          mergeOnly: true,
+          mainVerifyFailed: true,
+        }),
+      ).toEqual({
+        notes: [
+          "auto-merge held #301: verify failed on main",
+          "auto-merge held #302: verify failed on main",
+        ],
+        writes: [],
       });
     });
 

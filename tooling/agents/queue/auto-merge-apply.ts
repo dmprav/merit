@@ -2,7 +2,7 @@ import { errorMessage } from "../../cli.ts";
 import { AGENT_LABELS } from "../../verification/agent-policy.ts";
 import type { GitHubRestClient } from "../github.ts";
 import { autoMergeBlocker } from "./auto-merge.ts";
-import { normalizeRestChecks } from "./check-status.ts";
+import { hasFailedRequiredCheck, normalizeRestChecks, VERIFY_CHECK_NAME } from "./check-status.ts";
 import { latestDispatchMs, onlyPullRequests } from "./dispatch-state.ts";
 import { GITAR_APP_ID, GITAR_CHECK } from "./review-findings.ts";
 import { latestOwnerTextMs } from "./stale.ts";
@@ -78,6 +78,27 @@ const turnOffUnreadable = (
   return notes;
 };
 
+const mergeOrPreview = (
+  client: GitHubRestClient,
+  { number, headSha }: ReturnType<GitHubRestClient["getPull"]>,
+  { apply, checkMain }: { apply: boolean; checkMain: boolean },
+): string => {
+  if (checkMain) {
+    const { checkRuns } = client.listCommitChecks("main");
+    const verify = checkRuns.filter(
+      ({ name, appId }) => name === VERIFY_CHECK_NAME && appId === CHECK_APPS.get(name),
+    );
+    if (hasFailedRequiredCheck(normalizeRestChecks({ checkRuns: verify, statuses: [] }))) {
+      return `auto-merge held #${number}: verify failed on main`;
+    }
+  }
+  if (apply) {
+    client.squashMerge(number, headSha);
+  }
+  const action = apply ? "merged" : "would merge";
+  return `auto-merge ${action} #${number} at ${headSha.slice(0, 7)}`;
+};
+
 /**
  * Reports the disposition of one pull request and whether the desk alone held it back.
  * The unscoped run also cancels native auto-merge on ineligible or unreadable pull requests.
@@ -113,12 +134,8 @@ const settleAutoMerge = (
       : readAutoMergeBlocker(client, pull);
   const reason = blocker ?? blockedBy;
   if (reason === null) {
-    if (apply) {
-      client.squashMerge(number, pull.headSha);
-    }
-    const action = apply ? "merged" : "would merge";
     return {
-      notes: [`auto-merge ${action} #${number} at ${pull.headSha.slice(0, 7)}`],
+      notes: [mergeOrPreview(client, pull, { apply, checkMain: !cancelNative })],
       heldBack: false,
     };
   }
