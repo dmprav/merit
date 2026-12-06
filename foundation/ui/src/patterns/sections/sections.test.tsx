@@ -171,7 +171,11 @@ const agreementOf = (title: string) => {
 describe("the frame decides each section's heading, emphasis, naming and boundary", () => {
   it.each<{ name: string; ui: () => ReactElement; frame: Frame; pushPanel?: boolean }>([
     { name: "a page", ui: () => <Pair />, frame: page },
-    { name: "a work pane", ui: () => workspace(<Pair />), frame: pane },
+    {
+      name: "a work pane inside a nested section",
+      ui: () => nested(workspace(<Pair />)),
+      frame: pane,
+    },
     {
       name: "a task form filling the work pane",
       ui: () => (
@@ -279,6 +283,13 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
       const { outline, body } = agreementOf(title);
       expect(outline, title).toEqual(body);
     }
+  });
+
+  it("uses the end placement for the companion sheet", () => {
+    render(companion());
+
+    const sheet = screen.getByRole("dialog", { name: "Merit AI" });
+    expect(sheet).toHaveAttribute("data-frame", "end");
   });
 
   const overlays = [
