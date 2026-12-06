@@ -140,6 +140,8 @@ Workspace browser coverage records JavaScript execution on each test's
 primary Chromium page. The inventory includes unimported
 production files with zero hits. The merge prefers source maps from runs that
 executed functions in the file and adds hits at matching locations.
+It discards built-app statement and branch hits mapped entirely within functions
+that the bundle reported as uncalled, since remapping can misattribute those hits.
 [Verify workflow](../../.github/workflows/verify.yml)
 
 Open `coverage-summary.json` for counts by file, `coverage-final.json` for
