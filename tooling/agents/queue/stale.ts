@@ -66,6 +66,7 @@ export type StalePr = {
   headRefName: string;
   issueNumber: number | null;
   reason: string;
+  takeoverCommentId: number | null;
 };
 
 /**
@@ -270,6 +271,7 @@ export const findStalePrs = (
               headRefName: pr.headRefName,
               issueNumber: extractLinkedIssueNumbers(pr.body)[0] ?? null,
               reason: oldest.reason,
+              takeoverCommentId: takeover?.commentId ?? null,
             },
           ]
         : [];

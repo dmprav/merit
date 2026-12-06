@@ -454,7 +454,7 @@ describe("takePr", () => {
   test("reserves a stale pull request for one takeover session", () => {
     const { client, writes } = fakeRepository([pr()]);
 
-    expect(takePr(client, 121, NOW, "t")).toEqual({
+    expect(takePr(client, 121, NOW, { token: "t" })).toEqual({
       status: "taken",
       number: 121,
       dispatchedAt: new Date(NOW).toISOString(),
@@ -474,7 +474,7 @@ describe("takePr", () => {
     const { client } = fakeRepository([pr(answeredTakeover())], pull);
 
     expect(findStalePrs(client, NOW).map(({ number }) => number)).toEqual([121]);
-    expect(takePr(client, 121, NOW, "t")).toMatchObject({ status: "taken" });
+    expect(takePr(client, 121, NOW, { token: "t" })).toMatchObject({ status: "taken" });
     expect(readIssue(client, 121).dispatchedAt).toBe(new Date(NOW).toISOString());
   });
 
@@ -487,25 +487,22 @@ describe("takePr", () => {
     const late = {
       ...client,
       postIssueComment: (number: number, body: string) => {
-        rival ??= takePr(client, number, NOW, "rival");
+        rival ??= takePr(client, number, NOW, { token: "rival" });
         return client.postIssueComment(number, body);
       },
     };
 
-    expect(takePr(late, 121, NOW, "mine")).toMatchObject({ status: "skipped" });
+    expect(takePr(late, 121, NOW, { token: "mine" })).toMatchObject({ status: "skipped" });
     expect(rival).toMatchObject({ status: "taken" });
   });
 
   test("skips a pull request a takeover younger than the timeout holds, and retakes an older one", () => {
     const { client } = fakeRepository([pr([dispatchComment(1)])], pull);
-    expect(takePr(client, 121, NOW, "t")).toMatchObject({ status: "skipped" });
+    expect(takePr(client, 121, NOW, { token: "t" })).toMatchObject({ status: "skipped" });
     expect(
-      takePr(
-        fakeRepository([pr([dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)])]).client,
-        121,
-        NOW,
-        "t",
-      ),
+      takePr(fakeRepository([pr([dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)])]).client, 121, NOW, {
+        token: "t",
+      }),
     ).toMatchObject({ status: "taken" });
   });
 });

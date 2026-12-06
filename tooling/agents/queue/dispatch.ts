@@ -149,13 +149,22 @@ const reserve = (
   number: number,
   nowMs: number,
   token: string,
-  ownerMs?: (comments: readonly IssueComment[]) => number,
+  takeover?: {
+    ownerMs: (comments: readonly IssueComment[]) => number;
+    expectedCommentId?: number | null;
+  },
 ): boolean => {
   const comments = client.listIssueComments(number);
   const holder = currentDispatch(comments);
+  // A delayed check may see the new holder after that session has already answered.
+  const expectedCommentId = takeover?.expectedCommentId;
+  if (expectedCommentId !== undefined && expectedCommentId !== (holder?.commentId ?? null)) {
+    return false;
+  }
   let replaces: number | undefined;
   if (holder && isDispatchHeld(holder.takenAtMs, Number.NEGATIVE_INFINITY, nowMs)) {
-    if (isDispatchHeld(holder.takenAtMs, ownerMs?.(comments) ?? Number.NEGATIVE_INFINITY, nowMs)) {
+    const ownerMs = takeover?.ownerMs(comments) ?? Number.NEGATIVE_INFINITY;
+    if (isDispatchHeld(holder.takenAtMs, ownerMs, nowMs)) {
       return false;
     }
     replaces = holder.commentId;
@@ -250,15 +259,21 @@ export const takePr = (
   >,
   number: number,
   nowMs: number,
-  token: string = randomUUID(),
+  {
+    token = randomUUID(),
+    expectedCommentId,
+  }: { token?: string; expectedCommentId?: number | null } = {},
 ): TakePrReport =>
-  reserve(client, number, nowMs, token, (comments) => {
-    const pr = client.getPull(number);
-    return latestPullOwnerMs(Date.parse(client.getCommitDate(pr.headSha)), {
-      comments,
-      reviews: client.listReviews(number),
-      replies: client.listReviewComments(number),
-    });
+  reserve(client, number, nowMs, token, {
+    expectedCommentId,
+    ownerMs: (comments) => {
+      const pr = client.getPull(number);
+      return latestPullOwnerMs(Date.parse(client.getCommitDate(pr.headSha)), {
+        comments,
+        reviews: client.listReviews(number),
+        replies: client.listReviewComments(number),
+      });
+    },
   })
     ? { status: "taken", number, dispatchedAt: new Date(nowMs).toISOString() }
     : { status: "skipped", number, reason: RESERVED_ELSEWHERE };
