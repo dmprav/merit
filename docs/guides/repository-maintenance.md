@@ -68,6 +68,12 @@ When renaming the workflow job, update the required check and
 `.github/rulesets/main.json` together. Confirm that a failing or pending check
 blocks merging.
 
+### Pause Tier 1 auto-merge
+
+Remove `agent:auto-merge` from the [Agent Desk](https://github.com/dmprav/merit/issues/367)
+to pause automatic merges on the next maintenance check. Add the label again to
+resume while the Tier 1 pilot gate passes.
+
 ## Security reports and alerts
 
 The [security policy](../../SECURITY.md) links to the enabled GitHub private
