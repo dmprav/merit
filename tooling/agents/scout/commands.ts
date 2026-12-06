@@ -213,7 +213,21 @@ export const advanceRun = (
   return { status: "advanced", run: runId, cursor };
 };
 
-export type StartedRun = { id: string; claim: string };
+export type StartedRun = {
+  id: string;
+  claim: string;
+  /** Unique branch name for failing-test evidence when the runner does not pre-assign one. */
+  evidenceBranch: string;
+};
+
+/**
+ * Builds a unique, git-safe evidence branch name from a run's claim id so runners without a
+ * pre-assigned session branch never commit to `main` or overwrite an earlier run's evidence.
+ */
+export const evidenceBranchFor = (claim: string): string => {
+  const slug = claim.replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  return `scout/${slug || "run"}`;
+};
 
 /** `start` refused because the runs would exceed `check.maxRunsInFlight`; nothing was written. */
 class RunLimitError extends Error {
@@ -272,7 +286,10 @@ export const startRuns = (
   });
   return {
     status: "started",
-    runs: runs.map((id) => ({ id, claim: claims[id] ?? "" })),
+    runs: runs.map((id) => {
+      const claim = claims[id] ?? "";
+      return { id, claim, evidenceBranch: evidenceBranchFor(claim) };
+    }),
     ...(alreadyStarted.length > 0 ? { alreadyStarted } : {}),
     startedAt: startedAtIso,
   };
@@ -281,7 +298,7 @@ export const startRuns = (
 export type NextReport =
   | { status: "held"; reason: string }
   | { status: "idle"; scanTipSha: string }
-  | { status: "started"; run: DueRun; claim: string };
+  | { status: "started"; run: DueRun; claim: string; evidenceBranch: string };
 
 /**
  * Claims the most overdue due run for the session that calls it, which then audits that run itself,
@@ -317,7 +334,12 @@ export const startNextRun = (
       throw error;
     }
     if (started) {
-      return { status: "started", run, claim: started.claim };
+      return {
+        status: "started",
+        run,
+        claim: started.claim,
+        evidenceBranch: started.evidenceBranch,
+      };
     }
   }
   return idle;
