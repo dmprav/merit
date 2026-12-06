@@ -181,8 +181,9 @@ the review run under the preview’s ID. The reviews worker sends the provider
 request and records the outcome; the conversation observes the same run through
 later steps. While the run is outstanding the action is `reviewing`; it ends
 `succeeded` with the saved review, `stopped` or `failed`. If the versions changed
-before acceptance, the action is `stale` and a fresh preview under the same run ID
-awaits approval.
+before acceptance, the action is `stale`. In an active turn, a fresh preview under
+the same run ID awaits approval. For a retry from a stopped conversation, Merit
+records the stale action and returns the conversation to `stopped`.
 
 Stop cancels outstanding review work. If saving won the race, the assistant reports
 the saved review. Closing a watch detaches its reader and leaves the run observable.
