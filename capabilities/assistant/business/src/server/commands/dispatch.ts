@@ -17,7 +17,7 @@ import {
 } from "../../domain/tools";
 import { change, type AssistantRuntimeCatalog } from "./access";
 
-const progress = (state: ConversationState) => {
+const progress = (state: ConversationState, whenSettled: "running" | "stopped" = "running") => {
   const actions = state.groups.flatMap((group) => group.actions);
   if (actions.some((item) => ["approved", "reviewing", "delivering"].includes(item.status))) {
     return "running";
@@ -25,7 +25,7 @@ const progress = (state: ConversationState) => {
   if (actions.some((item) => item.status === "waiting")) {
     return "awaiting_approval";
   }
-  return "running";
+  return whenSettled;
 };
 
 type PendingCall = ConversationState["deferred"][number];
@@ -256,7 +256,8 @@ export const disposition = (
   if ([...group.actions, ...(group.settled ?? [])].some((item) => item.status === "failed")) {
     state.partialFailure = true;
   }
-  return change(state, progress(state));
+  const whenSettled = group.actions.some((item) => item.returnToStopped) ? "stopped" : "running";
+  return change(state, progress(state, whenSettled));
 };
 
 export const nextAction = (state: ConversationState) => {
@@ -314,7 +315,9 @@ export const applyReceipt = async (
   switch (receipt.kind) {
     case "stale":
       action.status = "stale";
-      await replaceStaleAction(state, action, catalog, receipt.retry);
+      if (!action.returnToStopped) {
+        await replaceStaleAction(state, action, catalog, receipt.retry);
+      }
       break;
     case "stopped":
       action.status = "stopped";

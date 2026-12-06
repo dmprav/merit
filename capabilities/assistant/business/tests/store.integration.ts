@@ -1143,6 +1143,19 @@ it("reads bounded worker history, projects public progress, and reopens original
   });
 });
 
+it("retains a stopped write retry in the worker projection", async ({ store }) => {
+  await store.setConsent(admin, "birch", true);
+  const retry = storedAction({ status: "approved", returnToStopped: true });
+  const chat = await store.create(admin, "birch", {
+    state: { ...initialState(), groups: [{ id: "retry", actions: [retry] }] },
+    status: "running",
+  });
+
+  expect(await store.read(admin, "birch", chat.id, "worker")).toMatchObject({
+    state: { groups: [{ id: "retry", actions: [retry] }] },
+  });
+});
+
 it("keeps historical action bodies out of worker reads and intact through a neighboring action change", async ({
   store,
   database,
