@@ -184,7 +184,12 @@ export const PagedContent = <T,>({
         />
       )}
       {hasMore && !recovering && (
-        <Button variant="quiet" isPending={fetching} onPress={() => void more?.()}>
+        <Button
+          variant="quiet"
+          alignment="start"
+          isPending={fetching}
+          onPress={() => void more?.()}
+        >
           {moreLabel}
         </Button>
       )}
