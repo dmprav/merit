@@ -67,7 +67,7 @@ export const ReviewForm = ({
   const [showNotes, setShowNotes] = useState(false);
   const reviewerError =
     draft.mode === "record" && disabledContactIds.includes(draft.values.contactId)
-      ? t("reviewerAuthored")
+      ? t("chooseDifferentReviewer")
       : undefined;
   const { form, submission, submitLabel, disabled } = useReviewForm({
     ...formSettings,
@@ -94,7 +94,7 @@ export const ReviewForm = ({
       }
     >
       <div className={styles.form}>
-        {followUp && draft.mode === "record" && (
+        {followUp && draft.mode === "record" && !reviewerError && (
           <Text as="p" variant="supporting">
             {t("followUpHint")}
           </Text>
@@ -163,7 +163,11 @@ const useReviewForm = ({
         if (!value.contactId) {
           ctx.addIssue({ code: "custom", path: ["contactId"], message: t("contactUnavailable") });
         } else if (draft.mode === "record" && disabledContactIds.includes(value.contactId)) {
-          ctx.addIssue({ code: "custom", path: ["contactId"], message: t("reviewerAuthored") });
+          ctx.addIssue({
+            code: "custom",
+            path: ["contactId"],
+            message: t("chooseDifferentReviewer"),
+          });
         }
         const parsed = assessmentFormSchema.safeParse(contentFromValues(value));
         if (!parsed.success) {

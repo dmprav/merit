@@ -345,7 +345,10 @@ it("preserves a record draft when its reviewer becomes ineligible", async () => 
   await user.click(await screen.findByRole("button", { name: "Resume editing" }));
   const resumed = within(await screen.findByRole("form", { name: "Record assessment" }));
   expect(resumed.getByRole("textbox", { name: "Assessment text" })).toHaveValue(reasoning);
-  expect(resumed.getByRole("alert")).toHaveTextContent("This assessment belongs to the reviewer.");
+  expect(resumed.getByRole("alert")).toHaveTextContent(
+    "Choose a different reviewer to save this draft.",
+  );
+  expect(resumed.queryByText(/This records a new judgment from this reviewer/)).toBeNull();
   expect(resumed.getByRole("button", { name: "Save my assessment" })).toBeDisabled();
   await user.click(await resumed.findByRole("button", { name: /Sam/ }));
   await user.click(await screen.findByRole("option", { name: /Pat Reviewer/ }));
