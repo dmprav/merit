@@ -1,12 +1,7 @@
-import {
-  API,
-  SignatureKind,
-  SymbolFlags,
-  TypeFlags,
-  type Snapshot,
-  type Type,
-} from "typescript/unstable/sync";
+import { SignatureKind, SymbolFlags, TypeFlags, type Type } from "typescript/unstable/sync";
 import { defineRule, type ESTree } from "vite-plus/lint/plugins";
+
+import { projectFor } from "./lint-typescript-project.ts";
 
 const MAX_CONTRACT_MEMBERS = 12;
 const contractName = /(?:Service|Operations|Dependencies)$/;
@@ -43,29 +38,13 @@ const countLiteralMembers = (type: ESTree.TSType): number => {
   }
 };
 
-// Oxlint's JS rules have no type checker. Share one lazy TypeScript session between files.
-let typescript: API | undefined;
-let snapshot: Snapshot | undefined;
-
-const checkerFor = (file: string) => {
-  const project = snapshot?.getDefaultProjectForFile(file);
-  if (project) {
-    return project.checker;
-  }
-  typescript ??= new API();
-  const next = typescript.updateSnapshot({ openFiles: [file] });
-  snapshot?.dispose();
-  snapshot = next;
-  return next.getDefaultProjectForFile(file)?.checker;
-};
-
 // Primitive aliases expose the boxed type's methods through getPropertiesOfType.
 const hasPrimitivePart = (type: Type): boolean =>
   Boolean(type.flags & TypeFlags.Primitive) ||
   ((type.isIntersectionType() || type.isUnionType()) && type.getTypes().some(hasPrimitivePart));
 
 const countResolvedMembers = (file: string, { id }: ContractDeclaration) => {
-  const checker = checkerFor(file);
+  const checker = projectFor(file)?.checker;
   const symbol = checker?.resolveName(id.name, SymbolFlags.Type, {
     document: file,
     position: id.range[0],
