@@ -92,30 +92,32 @@ it("keeps the record a native link and the time machine-readable on the entry li
 });
 
 it("offers no Details for a web entry with no reason and an available record", () => {
-  show();
+  // A live record still carries its remembered name; that alone must not offer Details.
+  show({ entries: [entry(1, { subject: { ...entry(1).subject, name: "Workshop Saturdays" } })] });
 
-  expect(screen.queryByRole("button", { name: /Details/ })).not.toBeInTheDocument();
-  expect(screen.queryByText("Details")).not.toBeInTheDocument();
+  const row = within(screen.getByRole("listitem"));
+  expect(row.queryByRole("button")).not.toBeInTheDocument();
+  expect(row.queryByText("Details")).not.toBeInTheDocument();
+  expect(row.queryByText("No longer available")).not.toBeInTheDocument();
 });
 
 it("expands the reason in place without repeating what the line shows", async () => {
   show({
     entries: [
       entry(1, {
-        action: "round.budget_changed",
-        reason: "Budget raised after the council grant.",
-        record: { kind: "round", id: "k7m2p9x4n6rt", title: "Local Connections 2027" },
+        action: "application.withdraw",
+        reason: "Funded through the parks partnership.",
       }),
     ],
   });
 
   const row = within(screen.getByRole("listitem"));
   const trigger = row.getByRole("button", {
-    name: "Details: Round budget changed, Local Connections 2027",
+    name: "Details: Application withdrawn, Workshop Saturdays",
   });
   expect(trigger).toHaveTextContent("Details");
   expect(trigger).toHaveAttribute("aria-expanded", "false");
-  expect(row.getByText("Budget raised after the council grant.")).not.toBeVisible();
+  expect(row.getByText("Funded through the parks partnership.")).not.toBeVisible();
   const user = userEvent.setup();
   trigger.focus();
   await user.keyboard("{Enter}");
@@ -124,22 +126,24 @@ it("expands the reason in place without repeating what the line shows", async ()
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   const details = within(row.getByRole("group"));
   expect(details.getByText("Reason")).toBeVisible();
-  expect(details.getByText("Budget raised after the council grant.")).toBeVisible();
+  expect(details.getByText("Funded through the parks partnership.")).toBeVisible();
   for (const repeated of ["Record", "Person", "Recorded at", "Source"]) {
     expect(details.queryByText(repeated)).not.toBeInTheDocument();
   }
   expect(details.queryByRole("link")).not.toBeInTheDocument();
-  expect(row.getAllByRole("link", { name: "Local Connections 2027" })).toHaveLength(1);
+  expect(row.getAllByRole("link", { name: "Workshop Saturdays" })).toHaveLength(1);
 });
 
 it("shows an unrecorded source only in the details", async () => {
   show({ entries: [entry(1, { provenance: null })] });
 
   const row = within(screen.getByRole("listitem"));
-  expect(row.queryByText("Interface not recorded", { selector: "h2 *" })).not.toBeInTheDocument();
+  // Collapsed, the only copy is inside the hidden details, not on the line.
+  expect(row.getByText("Interface not recorded")).not.toBeVisible();
   await userEvent.click(row.getByRole("button", { name: /^Details:/ }));
   const details = within(row.getByRole("group"));
   expect(details.getByText("Source")).toBeVisible();
+  expect(row.getAllByText("Interface not recorded")).toHaveLength(1);
   expect(details.getByText("Interface not recorded")).toBeVisible();
   expect(details.queryByText("Reason")).not.toBeInTheDocument();
 });
@@ -148,6 +152,7 @@ it("does not repeat an MCP client the line already names", async () => {
   show({
     entries: [
       entry(1, {
+        action: "decision.amended",
         reason: "Moved with the committee.",
         provenance: { interface: "mcp", clientId: "grant-assistant" },
       }),

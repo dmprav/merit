@@ -14,9 +14,10 @@ import styles from "./disclosure.module.css";
  * Supporting material people inspect occasionally, such as earlier versions, under a quiet heading
  * with a turning chevron before it and an optional count. Use it only for material that would
  * otherwise crowd the task; keep what a decision needs visible instead. Supply `title` and
- * `children`. `count` is part of the accessible name, such as "Earlier versions 2". Set `aria-label` when
- * several disclosures repeat the same title and each needs a distinguishable name, such as
- * "Details: Round budget changed"; it replaces the trigger's accessible name. `headingLevel`
+ * `children`. `count` is part of the accessible name, such as "Earlier versions 2". Set
+ * `aria-label` when several disclosures repeat the same title and each needs a distinguishable
+ * name, such as "Details: Round budget changed"; it replaces the trigger's accessible name.
+ * `headingLevel`
  * fits the heading into the page outline. It starts collapsed; set defaultExpanded to start open
  * and onExpandedChange to observe changes. The whole row is the trigger. The panel opens with a
  * height animation, none under reduced motion, and its content lines up with the title; set indent

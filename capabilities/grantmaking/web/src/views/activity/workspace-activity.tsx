@@ -2,18 +2,16 @@ import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ActivityAction, ActivityEntry, ActivityPerson } from "@merit/grantmaking/api";
-import { ActionProvenance } from "@merit/ui/action-provenance";
 import { Attribution } from "@merit/ui/attribution";
 import { Button } from "@merit/ui/button";
 import { CollectionFilter, CollectionToolbar } from "@merit/ui/collection-toolbar";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { Disclosure } from "@merit/ui/disclosure";
-import { Reading, Stack } from "@merit/ui/layout";
 import { CollectionRecovery, useCollectionRecovery } from "@merit/ui/paged-content";
 import { Text } from "@merit/ui/text";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 
 import type { ActivityFilters } from "../../contracts/pages";
+import { ActivityDetails, detailFacts } from "./activity-details";
 import styles from "./workspace-activity.module.css";
 
 export type { ActivityFilters };
@@ -305,14 +303,6 @@ const FilterControls = ({
   );
 };
 
-/** What the entry line does not already show: the reason, a fuller source, a deleted record's name. */
-const detailFacts = (entry: ActivityEntry) => ({
-  reason: entry.reason,
-  // The line names an assistant or MCP client itself; only an unrecorded interface adds words.
-  source: !entry.provenance,
-  removedName: entry.record ? null : entry.subject.name,
-});
-
 const ActivityEvent = ({
   entry,
   renderRecordLink,
@@ -347,49 +337,16 @@ const ActivityEvent = ({
         />
       }
     >
-      {(facts.reason || facts.source || facts.removedName) && (
+      {facts && (
         <div className={styles.details}>
           <Disclosure
             title={t("activity.details")}
             aria-label={t("activity.detailsLabel", { action, record: recordTitle })}
           >
-            <ActivityDetails entry={entry} />
+            <ActivityDetails facts={facts} />
           </Disclosure>
         </div>
       )}
     </TimelineEntry>
-  );
-};
-
-const ActivityDetails = ({ entry }: { entry: ActivityEntry }) => {
-  const { t } = useTranslation("fundingRounds");
-  const { reason, source, removedName } = detailFacts(entry);
-  return (
-    <Stack gap={5}>
-      {(removedName || source) && (
-        <DescriptionList layout="rows">
-          {removedName && (
-            <DescriptionListItem label={t("activity.record")}>
-              {removedName}
-              <Text variant="missing">{t("activity.unavailableRecord")}</Text>
-            </DescriptionListItem>
-          )}
-          {source && (
-            <DescriptionListItem label={t("activity.source")}>
-              <ActionProvenance value={entry.provenance} detail />
-            </DescriptionListItem>
-          )}
-        </DescriptionList>
-      )}
-      {reason && (
-        <DescriptionList>
-          <DescriptionListItem label={t("activity.reason")}>
-            <Reading prose={false} as="p">
-              {reason}
-            </Reading>
-          </DescriptionListItem>
-        </DescriptionList>
-      )}
-    </Stack>
   );
 };

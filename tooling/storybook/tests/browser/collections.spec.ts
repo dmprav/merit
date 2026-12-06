@@ -81,6 +81,17 @@ test(
   },
 );
 
+test("a long activity record title wraps on a phone rather than clipping", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/iframe.html?id=features-activity-workspace-activity--long-text&viewMode=story");
+  await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
+  // The line is the only place the full record title appears, so every word must be visible.
+  const target = page.getByRole("listitem").first().getByRole("link");
+  await expect(target).toBeInViewport({ ratio: 1 });
+  expect(await target.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test(
   "activity details stay expanded and in place as older events load",
   { tag: "@cross-browser" },

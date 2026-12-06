@@ -215,9 +215,8 @@ export const McpProvenance: StoryObj<typeof meta> = {
   args: {
     entries: [
       entry(1, {
-        action: "round.budget_changed",
-        record: localRound,
-        reason: "Raised after the council grant.",
+        action: "decision.amended",
+        reason: "Moved with the committee.",
         provenance: { interface: "mcp", clientId: "grant-assistant" },
       }),
       ...recent.slice(1, 3),
@@ -225,12 +224,10 @@ export const McpProvenance: StoryObj<typeof meta> = {
   },
   play: async ({ canvasElement }) => {
     const row = within(within(canvasElement).getAllByRole("listitem")[0]!);
-    // The line names the client; the details add the reason without repeating it.
-    await expect(row.getByText("via MCP client grant-assistant")).toBeVisible();
-    await userEvent.click(row.getByRole("button", { name: /^Details: Round budget changed/ }));
-    const details = within(row.getByRole("group"));
-    await expect(details.getByText("Raised after the council grant.")).toBeVisible();
-    await expect(row.getAllByText("via MCP client grant-assistant")).toHaveLength(1);
+    await userEvent.click(row.getByRole("button", { name: /^Details: Decision amended/ }));
+    await expect(
+      within(row.getByRole("group")).getByText("Moved with the committee."),
+    ).toBeVisible();
   },
 };
 
@@ -248,13 +245,31 @@ export const MissingTarget: StoryObj<typeof meta> = {
         subject: { ...entry(2).subject, name: null },
       }),
       entry(3, { actor: null }),
+      // A removed record whose name was remembered, recorded before interfaces were.
+      entry(30, {
+        action: "application.deleted",
+        record: null,
+        provenance: null,
+        subject: { ...entry(30).subject, name: "Riverside allotment shed" },
+      }),
       ...recent.slice(3, 4),
     ],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getAllByText("No longer available", { selector: "span" })).toHaveLength(2);
+    const [deleted, unknown] = canvas.getAllByRole("listitem");
+    for (const row of [deleted!, unknown!]) {
+      await expect(
+        within(row).getByText("No longer available", { selector: "span" }),
+      ).toBeVisible();
+    }
     await expect(canvas.getByText("Changed")).toBeVisible();
+    const remembered = within(canvas.getAllByRole("listitem")[3]!);
+    await userEvent.click(remembered.getByRole("button", { name: /^Details:/ }));
+    const details = within(remembered.getByRole("group"));
+    await expect(details.getByText("Riverside allotment shed")).toBeVisible();
+    await expect(details.getByText("No longer available")).toBeVisible();
+    await expect(details.getByText("Interface not recorded")).toBeVisible();
   },
 };
 

@@ -12,9 +12,8 @@
 
 .record {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* The line is the only place the record's full title appears, so it wraps rather than truncates. */
+  overflow-wrap: anywhere;
 }
 
 /* Details read at a reading measure, not the full width of the page. */
