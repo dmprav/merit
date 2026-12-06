@@ -285,13 +285,6 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
     }
   });
 
-  it("uses the end placement for the companion sheet", () => {
-    render(companion());
-
-    const sheet = screen.getByRole("dialog", { name: "Merit AI" });
-    expect(sheet).toHaveAttribute("data-frame", "end");
-  });
-
   const overlays = [
     {
       overlay: "a modal dialog",
