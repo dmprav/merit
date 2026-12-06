@@ -83,6 +83,26 @@ describe("verification record", () => {
     });
   });
 
+  test("reports structural errors before checking gap entries for CI deferrals", () => {
+    const record = completeRecord
+      .replace(
+        "## Did not verify\n\nNone.",
+        "## Did not verify\n\n- The browser suite. CI runs it.",
+      )
+      .replace("## Dismissed review findings\n\nNone.", "## Dismissed review findings");
+
+    expect(
+      check([codeChange, { status: "added", path: "verifications/42.md" }], {
+        "verifications/42.md": record,
+      }),
+    ).toEqual({
+      exempt: null,
+      errors: [
+        'verifications/42.md: "## Dismissed review findings" is empty; write "None." if nothing applies.',
+      ],
+    });
+  });
+
   test("requires the record named after the pull request", () => {
     const result = check([codeChange]);
     expect(result).toEqual({
