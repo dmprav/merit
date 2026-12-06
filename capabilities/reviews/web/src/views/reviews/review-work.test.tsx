@@ -198,6 +198,7 @@ it.each([
   };
   const source: ContactsSource = {
     scope: (workspace) => [workspace],
+    readContact: vi.fn(),
     read: vi.fn().mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [] }),
     save: vi.fn(),
   };
@@ -239,6 +240,7 @@ it.each(["current", "legacy"] as const)(
   async (format) => {
     const source: ContactsSource = {
       scope: (workspace) => [workspace],
+      readContact: vi.fn(),
       read: vi.fn().mockResolvedValue({
         status: "ok",
         workspaceName: "Alder",
