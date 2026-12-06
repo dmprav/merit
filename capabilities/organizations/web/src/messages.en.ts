@@ -2,6 +2,7 @@ export const en = {
   draftRecoveryConflict:
     "Another tab changed a saved draft. Your edits remain here. Save or discard them before closing this tab.",
   title: "Members & access",
+  directoryTitle: "Workspace directory",
   sections: "Team sections",
   invitationsNeedAttention: "Expired or failed invitations need attention",
   members: "Members",

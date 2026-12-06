@@ -1,5 +1,12 @@
-import { createContext, use, type ComponentProps, type ReactNode, type Ref } from "react";
-import { Heading } from "react-aria-components/Dialog";
+import {
+  createContext,
+  createElement,
+  use,
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { Dialog, Heading } from "react-aria-components/Dialog";
 import { useTranslation } from "react-i18next";
 
 import scrollStyles from "../../foundations/scroll-area.module.css";
@@ -41,33 +48,46 @@ export const FrameOutlineContext = createContext<FrameOutline>({
 /** The outline of the frame around the caller. */
 export const useFrameOutline = () => use(FrameOutlineContext);
 
+type FrameElementProps =
+  | ({ as: "dialog" } & Omit<ComponentProps<typeof Dialog>, "className" | "style">)
+  | ({ as: "div" | "aside" | "section" } & Omit<ComponentProps<"aside">, "className" | "style">);
+
 /**
- * The root of a frame: the props that mark its element, and the outline its content starts from.
- * Render the outline in FrameOutlineContext around the root's content, so content in the frame,
- * often portalled from a trigger deep in a page or pane, never inherits that trigger's outline.
- * The frame's title is the h2, so its sections start at h3, named regions only in panes and
- * companions. Overlays without the frame anatomy, such as pickers and untitled modals, take the
- * outline and leave the props. Pass extra classes for placement-specific layout. Naming follows
- * the placement with one exception: a companion shown as a sheet is an `end` frame whose content
- * keeps the companion outline, because it is the same companion at a narrower width.
+ * Renders the frame's element and starts a fresh outline at h3 beneath its title. Panes and
+ * companions name their regions. Without a layout placement, an overlay only gets the outline.
+ * A companion sheet uses the end layout with the companion outline.
  */
-export const frameRoot = (
-  placement: FramePlacement,
-  className?: string,
-): {
-  rootProps: { className: string | undefined; "data-frame": FramePlacement };
-  outline: FrameOutline;
-} => ({
-  rootProps: {
-    className: className ? `${styles.frame} ${className}` : styles.frame,
-    "data-frame": placement,
-  },
-  outline: {
+export const FrameRoot = ({
+  placement,
+  outlinePlacement = placement ?? "center",
+  className,
+  ...element
+}: FrameElementProps & {
+  placement?: FramePlacement;
+  outlinePlacement?: FramePlacement;
+  className?: string;
+}) => {
+  const outline: FrameOutline = {
     kind: "compact",
     level: 3,
-    regions: placement === "pane" || placement === "companion",
-  },
-});
+    regions: outlinePlacement === "pane" || outlinePlacement === "companion",
+  };
+  const rootProps = {
+    className: [placement && styles.frame, className].filter(Boolean).join(" "),
+    "data-frame": placement,
+  };
+
+  let root: ReactNode;
+  if (element.as === "dialog") {
+    const { as: _as, ...props } = element;
+    root = <Dialog {...props} {...rootProps} />;
+  } else {
+    const { as: tag, ...props } = element;
+    root = createElement(tag, { ...props, ...rootProps });
+  }
+
+  return <FrameOutlineContext value={outline}>{root}</FrameOutlineContext>;
+};
 
 /**
  * The header bar. Its edge appears once the body scrolls under it. `actions` are the trailing

@@ -199,6 +199,42 @@ const tokenLength = (page: Page, token: string) =>
     return height;
   }, token);
 
+const headerRowHeight = (heading: Locator) =>
+  heading.locator("..").evaluate((row) => row.getBoundingClientRect().height);
+
+test.describe("quiet section header heights on a coarse pointer", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("only a lone section without actions uses the compact row height", async ({ page }) => {
+    await open(page, "patterns-sections--work-pane");
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    const pane = page.getByRole("complementary", { name: "Application work" });
+    const touchHeight = await tokenLength(page, "--target-touch");
+
+    expect(await headerRowHeight(pane.getByRole("heading", { name: "Application details" }))).toBe(
+      touchHeight,
+    );
+    expect(await headerRowHeight(pane.getByRole("heading", { name: "Staff summary" }))).toBe(
+      touchHeight,
+    );
+
+    await open(page, "features-demo-guidance--open");
+    const heading = page
+      .getByRole("dialog", { name: "Demo guide" })
+      .getByRole("heading", { name: "Before the committee meets" });
+
+    expect(await headerRowHeight(heading)).toBe(await tokenLength(page, "--button-height"));
+
+    await open(page, "features-applications-manage-intake--readiness-checks");
+    const detailsRow = page.getByRole("heading", { name: "Application details" }).locator("..");
+    await expect(
+      detailsRow.getByRole("button", { name: "Edit application details" }),
+    ).toBeVisible();
+    // The button's own touch height can keep the row tall even if its minimum is reduced.
+    await expect(detailsRow).toHaveCSS("min-height", `${touchHeight}px`);
+  });
+});
+
 /** Each boundary between sibling sections in a Sections container, and the space above its footer. */
 const boundaries = (container: Locator) =>
   container.evaluate((node) => {
@@ -291,6 +327,25 @@ test("consecutive sections are separated by the section spacing", async ({ page 
       }
     }
   }
+});
+
+test("workspace settings and the team directory share the page section spacing", async ({
+  page,
+}) => {
+  await open(page, "features-team-manage-team--owner");
+  const sections = page.locator("[data-sections]").filter({
+    has: page.getByRole("region", { name: "Workspace directory" }),
+  });
+
+  const assertGap = async () => {
+    const { separations } = await boundaries(sections);
+    expect(separations).toHaveLength(1);
+    expect(separations[0]!.above).toBeCloseTo(await tokenLength(page, "--space-section"), 0);
+  };
+
+  await assertGap();
+  await page.addStyleTag({ content: ":root { --space-section: 40px; }" });
+  await assertGap();
 });
 
 /** Centres of the title's first line and of the actions, and their gap below the description. */
