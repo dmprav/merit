@@ -102,6 +102,25 @@ test("quiet pane headings are no lighter than the first text under them", async 
   }
 });
 
+test("decision version history follows the Current decision heading", async ({ page }) => {
+  await open(page, "features-applications-committee-decision--amend-decision");
+  const current = page.getByRole("region", { name: "Current decision" });
+  const history = current.getByRole("button", { name: "Version history 2" });
+  await history.click();
+
+  await expect(current.getByRole("heading", { name: "Current decision", level: 3 })).toBeVisible();
+  await expect(current.getByRole("heading", { name: "Version history 2", level: 4 })).toBeVisible();
+  const versions = current.getByRole("list", { name: "Version history" });
+  const entries = versions.getByRole("heading", { level: 5 });
+  await expect(entries).toHaveText(["Version 2", "Version 1"]);
+  for (const entry of await entries.all()) {
+    await expect(entry).toHaveCSS("margin-block", "0px");
+  }
+  await expect(
+    page.getByRole("heading", { name: "Decision", exact: true, level: 3 }),
+  ).toBeVisible();
+});
+
 test("subsection headings in a reference pane stay as large as the answers under them", async ({
   page,
 }) => {

@@ -11,12 +11,14 @@ import {
   PickerPopover,
   PopoverDialog,
 } from "../../components/dialog/dialog";
+import { Disclosure } from "../../components/disclosure/disclosure";
 import { CompanionPanel } from "../application-shell/companion-panel";
 import {
   ReferencePane,
   ReferenceWorkspace,
   WorkPane,
 } from "../reference-workspace/reference-workspace";
+import { Timeline, TimelineEntry } from "../timeline/timeline";
 import { Section, Sections, type SectionProps } from "./sections";
 
 const render = (ui: ReactElement) =>
@@ -459,6 +461,81 @@ describe("Sections", () => {
 
     expect(headingRef.current).toBe(screen.getByRole("heading", { name: "Review" }));
     expect(headingRef.current).toHaveAttribute("tabindex", "-1");
+  });
+});
+
+const VersionHistory = () => (
+  <Disclosure title="Version history" defaultExpanded>
+    <Timeline>
+      <TimelineEntry title="Version 2" />
+    </Timeline>
+  </Disclosure>
+);
+
+describe("disclosure and timeline headings in the section outline", () => {
+  it.each([
+    { name: "a page", content: <VersionHistory /> },
+    { name: "a work pane", content: workspace(<VersionHistory />) },
+  ])("defaults both headings to h3 outside a section in $name", ({ content }) => {
+    render(content);
+
+    expect(screen.getByRole("heading", { name: "Version history", level: 3 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Version 2", level: 3 })).toBeVisible();
+  });
+
+  it("steps down from a page section into its disclosure and versions", () => {
+    render(
+      <Section title="Current decision">
+        <VersionHistory />
+      </Section>,
+    );
+
+    expect(screen.getByRole("heading", { name: "Version history", level: 3 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Version 2", level: 4 })).toBeVisible();
+  });
+
+  it("follows a section when a timeline has no disclosure", () => {
+    render(
+      workspace(
+        <Section title="Current decision">
+          <Timeline>
+            <TimelineEntry title="Version 2" />
+          </Timeline>
+        </Section>,
+      ),
+    );
+
+    expect(screen.getByRole("heading", { name: "Version 2", level: 4 })).toBeVisible();
+  });
+
+  it("caps both headings at h5 in a deeply nested section", () => {
+    render(
+      nested(
+        <Section title="Current decision">
+          <VersionHistory />
+        </Section>,
+      ),
+    );
+
+    expect(screen.getByRole("heading", { name: "Version history", level: 5 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Version 2", level: 5 })).toBeVisible();
+  });
+
+  it("honors an explicit heading level and uses it to place defaulted entries", () => {
+    render(
+      nested(
+        <Disclosure title="Version history" headingLevel={3} defaultExpanded>
+          <Timeline>
+            <TimelineEntry title="Version 2" />
+            <TimelineEntry title="Version 1" headingLevel={3} />
+          </Timeline>
+        </Disclosure>,
+      ),
+    );
+
+    expect(screen.getByRole("heading", { name: "Version history", level: 3 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Version 2", level: 4 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Version 1", level: 3 })).toBeVisible();
   });
 });
 
