@@ -2,24 +2,6 @@
   max-width: 760px;
 }
 
-.detailSection + .detailSection {
-  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- Manage round's sections move to Sections in the section migration, which takes this spacing over. */
-  margin-top: var(--space-section);
-}
-
-.criteria > li {
-  max-width: var(--measure-reading);
-}
-
-.detailSection .criteria {
-  list-style: none;
-  padding: 0;
-}
-
-.criteria li + li {
-  margin-top: var(--space-5);
-}
-
 /* A status beside the manager moves below the name when the pane is too narrow for both. */
 .manager {
   display: flex;

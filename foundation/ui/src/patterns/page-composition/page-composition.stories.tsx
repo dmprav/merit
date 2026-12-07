@@ -14,6 +14,7 @@ import {
 import { Icon } from "../../components/icon/icon";
 import { Reading, Stack } from "../../components/layout/layout";
 import { Notice } from "../../components/notice/notice";
+import { Text } from "../../components/text/text";
 import { ApplicationPage } from "../application-shell/application-shell";
 import { ConfirmationDialog } from "../confirmation-dialog/confirmation-dialog";
 import { PageHeader } from "../page-header/page-header";
@@ -87,25 +88,34 @@ export const SectionHeaders: Story = {
       <PageHeader title="Section headers" />
       <Sections>
         <Section title="Purpose">
-          <p className={styles.description}>Support projects that bring neighbours together.</p>
+          <Reading as="p">Support projects that bring neighbours together.</Reading>
         </Section>
         <Section title="Applications" count={3} meta="2 submitted, 1 in preparation">
-          <p className={styles.description}>Compare the applications in this round.</p>
+          <Reading as="p">Compare the applications in this round.</Reading>
         </Section>
         <Section title="Assessment criteria">
-          <Sections>
-            <Section title="Community need">
-              <Stack>
+          <Stack as="dl" gap={3}>
+            <Stack gap={1}>
+              <dt>
+                <Reading>
+                  <Text variant="emphasis">Community need</Text>
+                </Reading>
+              </dt>
+              <dd>
                 <Reading as="p">How clearly the proposal shows who it serves.</Reading>
-                <Section title="Evidence">
-                  <p className={styles.description}>Survey results and letters of support.</p>
-                </Section>
-              </Stack>
-            </Section>
-            <Section title="Deliverability">
-              <Reading as="p">Whether the plan, people and budget can deliver the work.</Reading>
-            </Section>
-          </Sections>
+              </dd>
+            </Stack>
+            <Stack gap={1}>
+              <dt>
+                <Reading>
+                  <Text variant="emphasis">Deliverability</Text>
+                </Reading>
+              </dt>
+              <dd>
+                <Reading as="p">Whether the plan, people and budget can deliver the work.</Reading>
+              </dd>
+            </Stack>
+          </Stack>
         </Section>
         <Section
           title="Manager recommendation for Local Connections 2027"

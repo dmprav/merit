@@ -209,7 +209,8 @@ it("keeps saved round content readable and restores an early-open purpose editor
   expect(screen.getByText("Saved purpose")).toBeVisible();
   expect(screen.getByRole("button", { name: "More actions" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Edit purpose" }));
-  expect(screen.getByRole("heading", { name: "Edit purpose" })).toBeVisible();
+  expect(screen.getByRole("group", { name: "Edit purpose" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Purpose" })).toBeVisible();
   expect(screen.getByText("Preparing editor…")).toBeVisible();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
