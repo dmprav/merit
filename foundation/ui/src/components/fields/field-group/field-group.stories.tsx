@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 
+import { Button } from "../../button/button";
 import styles from "../field.stories.module.css";
 import { TextField } from "../text-field/text-field";
 import { FieldGroup } from "./field-group";
@@ -38,5 +39,37 @@ export const Default: Story = {
     await expect(
       Number(getComputedStyle(canvas.getByText("Notes against criteria")).fontWeight),
     ).toBeGreaterThan(Number(getComputedStyle(canvas.getByText("Applicant need")).fontWeight));
+  },
+};
+
+export const WithActions: Story = {
+  args: {
+    legend: "Section 1",
+    actions: (
+      <Button variant="quiet" aria-label="Section 1 actions">
+        Actions
+      </Button>
+    ),
+    children: (
+      <>
+        <TextField label="Heading or question" />
+        <TextField label="Answer" multiline rows={3} />
+      </>
+    ),
+  },
+  play: async ({ canvas }) => {
+    const group = canvas.getByRole("group", { name: "Section 1" });
+    const title = canvas.getByText("Section 1");
+    const actions = canvas.getByRole("button", { name: "Section 1 actions" });
+    const titleBox = title.getBoundingClientRect();
+    const actionsBox = actions.getBoundingClientRect();
+
+    await expect(group.contains(actions)).toBe(true);
+    await expect(
+      Math.abs(titleBox.top + titleBox.height / 2 - (actionsBox.top + actionsBox.height / 2)),
+    ).toBeLessThan(1);
+    await expect(actionsBox.bottom).toBeLessThanOrEqual(
+      canvas.getByText("Heading or question").getBoundingClientRect().top,
+    );
   },
 };

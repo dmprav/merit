@@ -10,7 +10,6 @@ import { Icon } from "@merit/ui/icon";
 
 import { SubmittedPdfField } from "../submitted-pdf/submitted-pdf-field";
 import { type SectionProps, useEditorForm, EditorFrame } from "./intake-editor-frame";
-import styles from "./intake-form.module.css";
 
 const submissionFormSchema = intakeContentSchema.pick({ answers: true, pdfs: true });
 
@@ -29,8 +28,10 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
         {(field) => (
           <>
             {field.state.value.map((answer, index) => (
-              <div key={answer.questionId} className={styles.section}>
-                <div className={styles.sectionActions}>
+              <FieldGroup
+                key={answer.questionId}
+                legend={t("intake.section", { number: index + 1 })}
+                actions={
                   <ActionMenu
                     label={t("intake.sectionActions", { number: index + 1 })}
                     trigger={
@@ -57,31 +58,30 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
                       }
                     }}
                   />
-                </div>
-                <FieldGroup legend={t("intake.section", { number: index + 1 })}>
-                  <form.Field name={`answers[${index}].question`}>
-                    {(heading) => (
-                      <FormTextField
-                        field={heading}
-                        label={t("intake.heading")}
-                        autoFocus={index === 0}
-                        maxLength={intakeLimits.questionLength}
-                      />
-                    )}
-                  </form.Field>
-                  <form.Field name={`answers[${index}].response`}>
-                    {(body) => (
-                      <FormTextField
-                        field={body}
-                        label={t("intake.body")}
-                        multiline
-                        rows={6}
-                        maxLength={intakeLimits.responseLength}
-                      />
-                    )}
-                  </form.Field>
-                </FieldGroup>
-              </div>
+                }
+              >
+                <form.Field name={`answers[${index}].question`}>
+                  {(heading) => (
+                    <FormTextField
+                      field={heading}
+                      label={t("intake.heading")}
+                      autoFocus={index === 0}
+                      maxLength={intakeLimits.questionLength}
+                    />
+                  )}
+                </form.Field>
+                <form.Field name={`answers[${index}].response`}>
+                  {(body) => (
+                    <FormTextField
+                      field={body}
+                      label={t("intake.body")}
+                      multiline
+                      rows={6}
+                      maxLength={intakeLimits.responseLength}
+                    />
+                  )}
+                </form.Field>
+              </FieldGroup>
             ))}
             <Button
               variant="quiet"

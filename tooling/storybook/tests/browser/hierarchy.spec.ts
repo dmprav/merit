@@ -559,7 +559,7 @@ test("a long action label does not squeeze the page title", async ({ page }, tes
 
 test("a field group's legend is heavier than its first field label", async ({ page }) => {
   for (const [story, name] of [
-    ["components-field-group--default", "Notes against criteria"],
+    ["features-applications-intake-form--applicant-submission", "Section 1"],
     ["features-applications-review-an-assigned-application--writing", "Notes against criteria"],
     ["features-applications-manage-reviews--criterion-notes", "Notes by criterion"],
   ] as const) {
@@ -577,4 +577,18 @@ test("a field group's legend is heavier than its first field label", async ({ pa
     expect(weights.legend, story).toBeGreaterThan(weights.label);
     expect(weights.border, story).toBe("0px");
   }
+});
+
+test("a field group's actions share the legend's row, centred on its title", async ({ page }) => {
+  await open(page, "features-applications-intake-form--applicant-submission");
+  const group = page.getByRole("group", { name: "Section 1", exact: true });
+  const title = await group.locator("legend > span").first().boundingBox();
+  const actions = await group.getByRole("button", { name: "Section 1 actions" }).boundingBox();
+  const label = await group.locator("label").first().boundingBox();
+
+  expect(title && actions && label).toBeTruthy();
+  expect(
+    Math.abs(title!.y + title!.height / 2 - (actions!.y + actions!.height / 2)),
+  ).toBeLessThanOrEqual(1);
+  expect(actions!.y + actions!.height).toBeLessThanOrEqual(label!.y);
 });
