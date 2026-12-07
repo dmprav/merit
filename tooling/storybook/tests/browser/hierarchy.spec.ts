@@ -17,8 +17,9 @@ test("headings step down by level and stay larger than the prose they introduce"
   const section = await fontSize(
     page.getByRole("heading", { level: 2, name: "Assessment criteria" }),
   );
-  const entryTitle = await fontSize(page.locator("dt").first());
+  const entryTitle = await fontSize(page.locator("dt > *").first());
   expect(section).toBeGreaterThan(entryTitle);
+  expect(entryTitle).toBe(await fontSize(page.locator("dd > *").first()));
   await open(page, "patterns-sections--nesting");
   const top = await fontSize(page.getByRole("heading", { level: 2 }));
   const middle = await fontSize(page.getByRole("heading", { level: 3 }));

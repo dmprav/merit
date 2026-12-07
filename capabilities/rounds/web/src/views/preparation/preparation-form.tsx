@@ -191,6 +191,7 @@ const PurposeForm = (props: SectionProps<"purpose">) => {
           <FormTextField
             field={field}
             label={t("round.purpose")}
+            isLabelHidden={props.inline}
             multiline
             rows={10}
             autoFocus

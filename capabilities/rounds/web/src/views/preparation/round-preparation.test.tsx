@@ -553,8 +553,7 @@ it("saves a conflicting section once against the reviewed revision", async () =>
   });
 });
 
-it("shows criteria as title and description entries under the Assessment criteria section", async () => {
-  const user = userEvent.setup();
+it("shows criteria as title and description entries under the Assessment criteria section", () => {
   renderPreparation({
     current: makePreparationRound({
       purpose: "Support local activities.",
@@ -575,7 +574,14 @@ it("shows criteria as title and description entries under the Assessment criteri
   expect(need.closest("dt")).not.toBeNull();
   expect(within(criteria).getByText("Who it serves.").closest("dd")).not.toBeNull();
   expect(within(criteria).getByText("Deliverability").closest("dt")?.nextElementSibling).toBeNull();
+});
+
+it("keeps the purpose textbox named while its label is hidden under the section heading", async () => {
+  const user = userEvent.setup();
+  renderPreparation({ current: makePreparationRound({ purpose: "Support local activities." }) });
 
   await user.click(screen.getByRole("button", { name: "Edit purpose" }));
-  expect(screen.getByRole("heading", { name: "Purpose" })).toBeVisible();
+
+  expect(screen.getByRole("textbox", { name: "Purpose" })).toBeVisible();
+  expect(screen.getByText("Purpose", { selector: "label" })).toHaveAttribute("data-hidden");
 });

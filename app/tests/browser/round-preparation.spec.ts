@@ -200,7 +200,12 @@ test("create, prepare, reconcile and delete an empty funding round", async ({
 
   await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "Feasibility", exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Assessment criteria" })
+      .getByRole("term")
+      .filter({ hasText: /^Feasibility$/ }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: /^Edit budget:/ }).click();
   dialog = page.getByRole("dialog", { name: "Edit budget" });

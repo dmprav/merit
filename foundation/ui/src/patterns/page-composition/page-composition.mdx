@@ -78,10 +78,12 @@ section's quiet or secondary action. Use `SectionHeader` directly only for a hea
 that does not head a section, such as a summary panel beside the main content.
 
 A list of items that each have a title and a description, such as assessment criteria, is
-a set of entries, not nested sections. Show it as a description list: the title in
-medium weight and the description, both at reading size within the reading width, 4px
-apart, with entries 12px apart and no rule. Nest a `Section`
-only when the part has content of its own to organize.
+a set of entries, not nested sections. Compose it with layout primitives, not
+`DescriptionList` (whose muted labels suit facts): a `Stack as="dl" gap={3}` of entries,
+each a `Stack gap={1}` holding a `dt` with `Reading` around `Text variant="emphasis"`
+and a `dd` with `Reading`. Title and description then share reading size and width, with
+no rule between entries. Nest a `Section` only when the part has content of its own to
+organize.
 
 A page header carries one labelled action, the page's main next step. Put further
 commands in an icon-only **More actions** menu beside it; story tests reject a second
