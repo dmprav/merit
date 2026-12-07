@@ -56,6 +56,17 @@ export const SnapshotComparison = (props: SnapshotComparisonProps) => {
   );
 };
 
+const comparedFields = [
+  "titleField",
+  "applicant",
+  "requested",
+  "contact",
+  "contactEmail",
+  "projectPeriod",
+  "submittedOn",
+] as const;
+const recordFields = ["summary", "summaryAuthor", "intakeStatus"] as const;
+
 const snapshotDifferences = (
   {
     before,
@@ -64,35 +75,29 @@ const snapshotDifferences = (
   }: Pick<SnapshotComparisonProps, "before" | "after" | "includeRecord">,
   format: ReturnType<typeof useFormat>,
 ) => {
+  const previous = snapshotFacts(before, format);
+  const current = snapshotFacts(after, format);
   const answers =
     before.submission && after.submission
       ? compareSubmissionAnswers(before.submission.answers, after.submission.answers)
       : [];
   const previousPdfs = before.submission?.pdfs ?? [];
   const currentPdfs = after.submission?.pdfs ?? [];
+  const pdfsChanged =
+    previousPdfs.length !== currentPdfs.length ||
+    previousPdfs.some((pdf, index) => pdf.id !== currentPdfs[index]?.id);
   return {
-    previous: snapshotFacts(before, format),
-    current: snapshotFacts(after, format),
-    fields: [
-      "titleField",
-      "applicant",
-      "requested",
-      "contact",
-      "contactEmail",
-      "projectPeriod",
-      "submittedOn",
-      ...(includeRecord ? (["summary", "summaryAuthor", "intakeStatus"] as const) : []),
-    ] as const,
+    previous,
+    current,
+    changedFields: [...comparedFields, ...(includeRecord ? recordFields : [])].filter(
+      (field) => previous[field] !== current[field],
+    ),
     changedAnswers: answers.filter((answer) => answer.status !== "unchanged"),
+    pdfs: pdfsChanged ? { before: previousPdfs, after: currentPdfs } : null,
     reordered:
       before.submission &&
       after.submission &&
       submissionAnswersReordered(before.submission.answers, after.submission.answers),
-    pdfsChanged:
-      previousPdfs.length !== currentPdfs.length ||
-      previousPdfs.some((pdf, index) => pdf.id !== currentPdfs[index]?.id),
-    previousPdfs,
-    currentPdfs,
   };
 };
 
@@ -104,26 +109,18 @@ const SnapshotChanges = ({
 }: SnapshotComparisonProps) => {
   const { t } = useTranslation("fundingRounds");
   const format = useFormat();
-  const {
-    previous,
-    current,
-    fields,
-    changedAnswers,
-    reordered,
-    pdfsChanged,
-    previousPdfs,
-    currentPdfs,
-  } = snapshotDifferences({ before, after, includeRecord }, format);
+  const { previous, current, changedFields, changedAnswers, pdfs, reordered } = snapshotDifferences(
+    { before, after, includeRecord },
+    format,
+  );
 
-  const shown = (facts: typeof current, field: (typeof fields)[number]) =>
+  const shown = (facts: typeof current, field: (typeof changedFields)[number]) =>
     field === "intakeStatus" && facts[field]
       ? t(facts[field] === "ready" ? "intake.ready" : "intake.preparing")
       : facts[field];
 
-  const changedFields = fields.filter((field) => previous[field] !== current[field]);
-  const entryCount = changedFields.length + changedAnswers.length + (pdfsChanged ? 1 : 0);
-  const hasChanges =
-    pdfsChanged || reordered || changedFields.length > 0 || changedAnswers.length > 0;
+  const hasEntries = changedFields.length > 0 || pdfs !== null || changedAnswers.length > 0;
+  const hasChanges = hasEntries || Boolean(reordered);
 
   return (
     <Stack gap={5}>
@@ -133,7 +130,7 @@ const SnapshotChanges = ({
         </Text>
       )}
       {reordered && <Notice tone="neutral">{t("history.reordered")}</Notice>}
-      {entryCount > 0 && (
+      {hasEntries && (
         <Stack as="ul" gap={3} divided="between">
           {changedFields.map((field) => (
             <ComparisonEntry
@@ -144,9 +141,7 @@ const SnapshotChanges = ({
               {...labels}
             />
           ))}
-          {pdfsChanged && (
-            <PdfComparisonEntry before={previousPdfs} after={currentPdfs} {...labels} />
-          )}
+          {pdfs && <PdfComparisonEntry {...pdfs} {...labels} />}
           {changedAnswers.map((answer, index) => (
             <AnswerEntry key={index} answer={answer} {...labels} />
           ))}

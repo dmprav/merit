@@ -64,8 +64,25 @@ const renderComparison = (before: typeof original, after: typeof original) =>
     { wrapper: GrantmakingMessagesProvider },
   );
 
+const entryOf = (heading: HTMLElement) => {
+  const item = heading.closest("li");
+  expect(item, `${heading.textContent} is inside a list entry`).not.toBeNull();
+  return item!;
+};
+
 const section = (heading: string) =>
-  within(screen.getByRole("heading", { name: heading }).closest("li")!);
+  within(entryOf(screen.getByRole("heading", { name: heading })));
+
+const expectEntries = (headings: string[]) =>
+  expect(
+    within(screen.getByRole("tabpanel", { name: "Changes" }))
+      .getAllByRole("listitem")
+      .map((item) =>
+        within(item)
+          .getAllByRole("heading", { level: 3 })
+          .map((heading) => heading.textContent),
+      ),
+  ).toEqual(headings.map((heading) => [heading]));
 
 describe("application history comparison", () => {
   it("identifies a PDF replacement even when filename, file size and entered answers match", async () => {
@@ -266,6 +283,7 @@ describe("application history comparison", () => {
     expect(
       screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
     ).toEqual(["Version 1 → Version 2", "Budget", "Access", "Old venue"]);
+    expectEntries(["Budget", "Access", "Old venue"]);
     expect(section("Budget").getByText("Version 1").parentElement).toHaveTextContent(
       "Original costs.",
     );
@@ -542,7 +560,7 @@ it("shows both headings when an identified question is renamed without changing 
   renderComparison(before, after);
   const changed = section("New heading");
   expect(changed.getByText("Old heading")).toBeVisible();
-  expect(changed.queryByRole("heading", { name: "Old heading" })).not.toBeInTheDocument();
+  expect(changed.getByText("Old heading").tagName).toBe("P");
   expect(changed.getAllByText("Same response")).toHaveLength(2);
   expect(changed.queryByText("Unchanged")).not.toBeInTheDocument();
   expect(changed.queryByText("Added")).not.toBeInTheDocument();

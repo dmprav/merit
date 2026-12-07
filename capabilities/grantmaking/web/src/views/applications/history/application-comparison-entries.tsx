@@ -1,11 +1,12 @@
 import { useTranslation } from "react-i18next";
 
 import { SnapshotPdfList } from "@merit/applications-web/intake";
+import type { ApplicationPdf } from "@merit/applications/domain";
 import { Stack, Reading } from "@merit/ui/layout";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
 
-import type { compareSubmissionAnswers, HistorySnapshot } from "./application-history-model";
+import type { ComparedAnswer } from "./application-history-model";
 import styles from "./application-history.module.css";
 
 export const AnswerEntry = ({
@@ -13,7 +14,7 @@ export const AnswerEntry = ({
   fromLabel,
   toLabel,
 }: {
-  answer: ReturnType<typeof compareSubmissionAnswers>[number];
+  answer: ComparedAnswer;
   fromLabel: string;
   toLabel: string;
 }) => {
@@ -34,22 +35,20 @@ export const AnswerEntry = ({
   );
 };
 
-type SnapshotPdfs = NonNullable<NonNullable<HistorySnapshot["submission"]>["pdfs"]>;
-
 export const PdfComparisonEntry = ({
   before,
   after,
   fromLabel,
   toLabel,
 }: {
-  before: SnapshotPdfs;
-  after: SnapshotPdfs;
+  before: readonly ApplicationPdf[];
+  after: readonly ApplicationPdf[];
   fromLabel: string;
   toLabel: string;
 }) => {
   const { t } = useTranslation("fundingRounds");
   return (
-    <li className={styles.entry}>
+    <li>
       <SectionHeader
         level={3}
         title={t("workspace.submittedPdfs")}
@@ -60,7 +59,7 @@ export const PdfComparisonEntry = ({
           { label: fromLabel, pdfs: before },
           { label: toLabel, pdfs: after },
         ].map(({ label, pdfs }) => (
-          <Stack key={label} gap={3}>
+          <Stack key={label} gap={2}>
             <Text variant="caption">{label}</Text>
             {pdfs.length ? <SnapshotPdfList pdfs={pdfs} /> : <p>{t("history.notPresent")}</p>}
           </Stack>
@@ -106,7 +105,7 @@ export const ComparisonEntry = ({
   const afterValue = after ?? t(missingLabel);
 
   return (
-    <li className={styles.entry}>
+    <li>
       <SectionHeader
         level={3}
         title={label}

@@ -5,7 +5,8 @@ import { materialVersionSchema } from "@merit/applications/domain";
 import { encodeApplicationDetail } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
 import { fromMinorUnits } from "@merit/money";
-import { ReferencePane, ReferenceWorkspace } from "@merit/ui/reference-workspace";
+import { PageHeader } from "@merit/ui/page-header";
+import { ReferencePane, ReferenceWorkspace, WorkPane } from "@merit/ui/reference-workspace";
 import { SectionHeader } from "@merit/ui/section-header";
 
 import { GrantmakingMessagesProvider } from "../../../messages";
@@ -42,6 +43,17 @@ const third = {
     ),
   },
 };
+const longQuestion =
+  "Project_purpose_and_access_arrangements_for_residents_with_limited_mobility_and_their_carers_2027";
+const longLabelled = {
+  ...third,
+  submission: {
+    ...third.submission,
+    answers: third.submission.answers.map((answer, index) =>
+      index === 0 ? { ...answer, question: longQuestion } : answer,
+    ),
+  },
+};
 const history = [
   {
     revision: 2,
@@ -68,11 +80,19 @@ const history = [
 const HistoryPreview = ({
   scenario,
 }: {
-  scenario: "versions" | "missing" | "empty" | "audit" | "missingEvent";
+  scenario: "versions" | "missing" | "empty" | "audit" | "missingEvent" | "longLabel";
 }) => (
   <GrantmakingMessagesProvider>
     <ApplicationContainedPreview locationKey="history">
-      <ReferenceWorkspace>
+      <ReferenceWorkspace
+        header={
+          <PageHeader
+            density="compact"
+            title="Saturday Repair Collective"
+            description="Version 3 submitted 4 March"
+          />
+        }
+      >
         <ReferencePane label="Reference">
           <SectionHeader title="Version history" />
           {scenario === "audit" || scenario === "missingEvent" ? (
@@ -81,14 +101,31 @@ const HistoryPreview = ({
             />
           ) : (
             <ApplicationHistory
-              application={third}
+              application={scenario === "longLabel" ? longLabelled : third}
               history={
-                scenario === "empty" ? [] : scenario === "missing" ? history.slice(1) : history
+                scenario === "empty"
+                  ? []
+                  : scenario === "missing"
+                    ? history.slice(1)
+                    : scenario === "longLabel"
+                      ? [
+                          {
+                            ...history[1],
+                            after: encodeApplicationDetail({ round, application: longLabelled })
+                              .application,
+                          },
+                        ]
+                      : history
               }
-              initialFromVersion={scenario === "empty" ? undefined : 1}
+              initialFromVersion={
+                scenario === "empty" ? undefined : scenario === "longLabel" ? 2 : 1
+              }
             />
           )}
         </ReferencePane>
+        <WorkPane label="Application work">
+          <SectionHeader title="Application work" />
+        </WorkPane>
       </ReferenceWorkspace>
     </ApplicationContainedPreview>
   </GrantmakingMessagesProvider>
@@ -111,6 +148,13 @@ export const AcrossThreeVersions: Story = {
     await expect(canvas.getByText(history[0].reason)).toBeVisible();
     await expect(canvas.getByText(history[1].reason)).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Project purpose and access" })).toBeVisible();
+    await expect(canvas.getByText("Project overview", { exact: true })).toBeVisible();
+  },
+};
+export const LongRenamedQuestion: Story = {
+  args: { scenario: "longLabel" },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("heading", { name: longQuestion })).toBeVisible();
     await expect(canvas.getByText("Project overview", { exact: true })).toBeVisible();
   },
 };
