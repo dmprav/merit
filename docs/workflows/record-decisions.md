@@ -110,7 +110,10 @@ permanently freezes the round, its applications, and their reviews and decisions
 Outstanding requests close in the same transaction, and Activity records who
 ended the round and when. If the summary has changed, the manager reviews it again.
 The Funding rounds list opens on **In progress**. Choose **Ended** to find and read
-the completed rounds.
+the completed rounds. An ended round's overview keeps **How the round closed**: who
+ended it and when, the funded and declined counts, the amount committed against the
+budget, and each conditional award whose conditions were confirmed, linked to its
+application.
 
 ## In MCP
 

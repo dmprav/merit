@@ -8,6 +8,7 @@ import { withAuditFailure } from "@merit/audit/testing";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
 import { confirmDecisionConditions, recordCommitteeDecision } from "@merit/decisions/server";
+import { confirmPreparedConditions } from "@merit/decisions/server/demo";
 import { decisionOf } from "@merit/decisions/testing";
 import { actor } from "@merit/organizations/testing/workspace";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
@@ -16,6 +17,7 @@ import { closeReviewsForRoundClosure } from "@merit/reviews/server/integrations"
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import type { LockedFundingRound } from "@merit/rounds/locks";
 import { createFundingRound, endRound } from "@merit/rounds/server";
+import { endPreparedRound } from "@merit/rounds/server/demo";
 
 import {
   getFundingApplicationContent,
@@ -24,6 +26,10 @@ import {
   readLockedRoundClosureFacts,
   readRoundClosure,
 } from "../src/server";
+import {
+  readClosureFacts,
+  readLatestClosureActivity,
+} from "../src/server/persistence/round-closure";
 import { applicationWork } from "./application-work";
 import { contactWork } from "./contact-work";
 import { roundTest } from "./round-test";
@@ -81,7 +87,25 @@ const it = roundTest.extend("closure", async ({ db, rounds }) => {
       },
     );
 
-  return { address, preview, end };
+  /** A dated closure of the round through the prepared writer the demo seed uses. */
+  const endPrepared = (endedAt: Date) =>
+    db.transaction((tx) =>
+      endPreparedRound(tx, {
+        organizationId: "alder",
+        roundId: address.publicId,
+        actorUserId: actor.userId,
+        endedAt,
+        readFacts: async (round) => {
+          const closing = { ...round, id: address.publicId, organizationId: "alder" };
+          return {
+            ...(await readClosureFacts(tx, closing)),
+            latestActivityAt: await readLatestClosureActivity(tx, closing),
+          };
+        },
+      }),
+    );
+
+  return { address, preview, end, endPrepared };
 });
 
 it("records permanent closure of an empty round once, with actor, time and totals", async ({
@@ -95,13 +119,17 @@ it("records permanent closure of an empty round once, with actor, time and total
     outstandingReviews: 0,
     unresolved: [],
     endedAt: null,
+    endedBy: null,
+    conditionsConfirmed: [],
   });
   expect(await closure.end(preview.token, { userId: "birch-manager" })).toEqual({
     status: "not_found",
   });
   expect(await closure.end(preview.token)).toEqual({ status: "ok" });
   expect(await closure.end(preview.token)).toEqual({ status: "ended" });
-  expect((await closure.preview()).endedAt).toBeTruthy();
+  const ended = await closure.preview();
+  expect(ended.endedAt).toBeTruthy();
+  expect(ended.endedBy).toBe("Dana Reed");
   const activity = await listWorkspaceActivity(db, actor, {
     workspaceSlug: closure.address.workspaceSlug,
     roundId: closure.address.publicId,
@@ -174,6 +202,9 @@ it("requires decisions only for participating applications and confirms conditio
   ).toEqual({ status: "ok" });
   const confirmed = await closure.preview();
   expect(confirmed.unresolved).toEqual([]);
+  expect(confirmed.conditionsConfirmed).toEqual([
+    { publicId: application.publicId, title: "Conditional grant" },
+  ]);
   expect(await record(2, { ...conditional, conditions: "Receive revised permit" })).toMatchObject({
     status: "ok",
   });
@@ -192,7 +223,10 @@ it("requires decisions only for participating applications and confirms conditio
     revision: 2,
     conditionsConfirmedAt: history[1]?.conditionsConfirmedAt,
   });
-  expect((await closure.preview()).unresolved).toMatchObject([{ decisionRevision: 3 }]);
+  expect(await closure.preview()).toMatchObject({
+    unresolved: [{ decisionRevision: 3 }],
+    conditionsConfirmed: [],
+  });
 });
 
 it("rechecks outstanding requests at confirmation and rolls back their closure when auditing fails", async ({
@@ -306,4 +340,90 @@ it("waits for an in-flight amendment and refuses to end on the previous decision
   );
   expect(result).toEqual({ status: "conflict" });
   expect((await closure.preview()).endedAt).toBeNull();
+});
+
+it("refuses a prepared closure with an undecided application or an outstanding review", async ({
+  db,
+  rounds,
+  closure,
+}) => {
+  const soon = new Date(Date.now() + 3_600_000);
+  const application = await rounds.createApplication("Prepared grant");
+  await rounds.recommendApplication(application, "3000");
+
+  await expect(closure.endPrepared(soon)).rejects.toThrow("unsettled applications");
+
+  expect(
+    await recordCommitteeDecision(db, actor, {
+      ...application,
+      expectedRevision: 0,
+      decision: decisionOf({ outcome: "Decline", amount: { minorUnits: "0", currency: "EUR" } }),
+    }),
+  ).toMatchObject({ status: "ok" });
+  await requestReview(db, application);
+
+  await expect(closure.endPrepared(soon)).rejects.toThrow("outstanding reviews");
+  expect((await closure.preview()).endedAt).toBeNull();
+});
+
+it("refuses a prepared closure before the newest decision, and once the round has ended", async ({
+  db,
+  rounds,
+  closure,
+}) => {
+  const application = await rounds.createApplication("Declined grant");
+  await rounds.recommendApplication(application, "3000");
+  expect(
+    await recordCommitteeDecision(db, actor, {
+      ...application,
+      expectedRevision: 0,
+      decision: decisionOf({ outcome: "Decline", amount: { minorUnits: "0", currency: "EUR" } }),
+    }),
+  ).toMatchObject({ status: "ok" });
+
+  await expect(closure.endPrepared(new Date(Date.now() - 86_400_000))).rejects.toThrow(
+    "cannot end before its latest decision",
+  );
+  const endedAt = new Date(Date.now() + 3_600_000);
+  await closure.endPrepared(endedAt);
+  expect(await closure.preview()).toMatchObject({
+    endedAt: endedAt.toISOString(),
+    endedBy: "Dana Reed",
+    declined: 1,
+  });
+
+  await expect(closure.endPrepared(new Date(Date.now() + 7_200_000))).rejects.toThrow(
+    "already ended",
+  );
+});
+
+it("refuses a prepared closure before the latest condition confirmation", async ({
+  db,
+  rounds,
+  closure,
+}) => {
+  const application = await rounds.createApplication("Conditional grant");
+  await rounds.recommendApplication(application, "3000");
+  expect(
+    await recordCommitteeDecision(db, actor, {
+      ...application,
+      expectedRevision: 0,
+      decision: decisionOf({
+        outcome: "Fund with conditions",
+        conditions: "Receive permit",
+      }),
+    }),
+  ).toMatchObject({ status: "ok" });
+  await db.transaction((tx) =>
+    confirmPreparedConditions(tx, {
+      organizationId: "alder",
+      caseId: application.publicId,
+      actorUserId: actor.userId,
+      confirmedAt: new Date(Date.now() + 7_200_000),
+    }),
+  );
+
+  await expect(closure.endPrepared(new Date(Date.now() + 3_600_000))).rejects.toThrow(
+    "cannot end before its latest decision or confirmation",
+  );
 });

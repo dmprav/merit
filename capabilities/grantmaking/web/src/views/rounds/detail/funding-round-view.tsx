@@ -18,15 +18,17 @@ import { Tabs } from "@merit/ui/tabs";
 import { Text } from "@merit/ui/text";
 
 import type { ApplicationList } from "../../../contracts/application-list";
-import type { RoundClosureData } from "../../../contracts/pages";
+import type { EndedRoundClosure, RoundClosureData } from "../../../contracts/pages";
 import { ApplicationCollection } from "../application-collection";
 import { ApplicationRecommendationStatus } from "../application-recommendation-status";
 import { ApplicationDecisionStatus } from "./application-decision-status";
 import localStyles from "./funding-round-view.module.css";
-import { RoundClosure } from "./round-closure";
+import { RoundClosed, RoundClosure } from "./round-closure";
 
 type FundingRoundViewProps = {
   closure?: RoundClosureData;
+  /** Present for an ended round: how it closed, shown first in its overview. */
+  endedClosure?: EndedRoundClosure;
   applicationAction?: ReactNode;
   applicationList: ApplicationList;
   preparation?: PreparationSession;
@@ -49,6 +51,7 @@ export const FundingRoundView = ({
   applicationList,
   applicationAction,
   closure,
+  endedClosure,
 }: FundingRoundViewProps) => {
   const { t } = useTranslation(["fundingRounds", "common"]);
   const [localSection, setLocalSection] = useState(section);
@@ -56,7 +59,20 @@ export const FundingRoundView = ({
   const columns = useApplicationColumns({ renderApplicationLink, renderReviewLink });
 
   return (
-    <RoundPreparation round={round} session={preparation} readOnly={readOnly}>
+    <RoundPreparation
+      round={round}
+      session={preparation}
+      readOnly={readOnly}
+      overviewLead={
+        endedClosure && (
+          <RoundClosed
+            closed={endedClosure}
+            budget={round.budget}
+            renderApplicationLink={renderApplicationLink}
+          />
+        )
+      }
+    >
       {(content) => (
         <>
           <PageHeader

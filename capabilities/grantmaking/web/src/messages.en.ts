@@ -51,6 +51,11 @@ export const en = {
         sentence:
           "Every prepared change keeps its author and date: the budget cut, the revised criteria and the amended Neighbour Table decision with its reason.",
       },
+      howLastRoundClosed: {
+        link: "How last round closed",
+        sentence:
+          "Last year’s round committed {{committed}} of {{budget}}. One deferred application was funded once its signed lease arrived.",
+      },
     },
   },
   demo: {

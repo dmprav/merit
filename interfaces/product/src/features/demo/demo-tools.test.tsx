@@ -51,6 +51,12 @@ const chapters = {
     sentence:
       "Every prepared change keeps its author and date: the budget cut, the revised criteria and the amended Neighbour Table decision with its reason.",
   },
+  howLastRoundClosed: {
+    link: "How last round closed",
+    href: "/app/demo-example/rounds/ended-round-example",
+    sentence:
+      "Last year’s round committed €26,000 of €40,000. One deferred application was funded once its signed lease arrived.",
+  },
 };
 
 beforeEach(() => {
@@ -74,6 +80,9 @@ const openGuide = async () => {
 it("opens each chapter in display order with its sentence and the meeting date", async () => {
   const { dialog } = await openGuide();
   const list = await within(dialog).findByRole("list");
+
+  // A chapter the guide gains must be described here too.
+  expect(demoGuideChapterIds).toEqual(Object.keys(chapters));
 
   expect(within(dialog).getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
   expect(

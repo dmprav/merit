@@ -5,6 +5,7 @@ import { demoGuideCandidatesFor } from "./demo-guide";
 
 const ids = {
   roundId: "round-id",
+  endedRoundId: "ended-round-id",
   applications: { A1: "table-id", A2: "ride-id", A3: "workshop-id", A4: "choir-id" },
 };
 
@@ -34,6 +35,13 @@ it("names each chapter's record by its example label, in display order", () => {
         },
       },
       seeTheTrail: { candidate: { kind: "activity" }, facts: {} },
+      howLastRoundClosed: {
+        candidate: { kind: "round", roundRef: "ended-round-id" },
+        facts: {
+          committed: { minorUnits: "2600000", currency: "EUR" },
+          budget: { minorUnits: "4000000", currency: "EUR" },
+        },
+      },
     },
   });
 });

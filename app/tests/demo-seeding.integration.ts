@@ -32,7 +32,8 @@ const it = databaseTest.extend("seeded", async ({ db }) => {
   await seedExampleRounds(db, undefined, seededAt);
   const listed = await listFundingRounds(db, actor, "alder");
   assert(listed.status === "ok");
-  const [round] = listed.rounds;
+  // Last year's ended round sorts first; the open round is this year's.
+  const round = listed.rounds.find((summary) => summary.endedAt === null);
 
   assert.isDefined(round);
 
@@ -115,29 +116,38 @@ it("creates independent applications with exact amounts and permanent public IDs
 }) => {
   const original = encodeRoundOverview(getExampleRound(seededAt));
   const rounds = (
-    await database.client.query<{ public_id: string; title: string; budget_minor_units: string }>(
-      "SELECT id AS public_id, title, budget_minor_units FROM funding_rounds ORDER BY organization_id",
+    await database.client.query<{
+      public_id: string;
+      title: string;
+      budget_minor_units: string;
+      ended: boolean;
+    }>(
+      "SELECT id AS public_id, title, budget_minor_units, ended_at IS NOT NULL AS ended FROM funding_rounds ORDER BY organization_id, ended_at NULLS FIRST",
     )
   ).rows;
   const applications = (
     await database.client.query<{ public_id: string; round_id: string }>(
-      "SELECT id AS public_id, round_id FROM application_cases ORDER BY organization_id, position",
+      "SELECT id AS public_id, round_id FROM application_cases ORDER BY organization_id, round_id, position",
     )
   ).rows;
 
-  expect(new Set(rounds.map((round) => round.public_id)).size).toBe(2);
-  expect(new Set(applications.map((application) => application.public_id)).size).toBe(8);
+  // This year's round and last year's ended round in each of Alder and Birch.
+  expect(new Set(rounds.map((round) => round.public_id)).size).toBe(4);
+  expect(rounds.map((round) => round.ended)).toEqual([false, true, false, true]);
+  expect(new Set(applications.map((application) => application.public_id)).size).toBe(14);
 
   for (const row of [...rounds, ...applications]) {
     expect(row.public_id).toMatch(/^[0-9a-hjkmnp-tv-z]{12}$/);
   }
 
-  expect(
-    applications.slice(0, 4).every((application) => application.round_id === rounds[0]!.public_id),
-  ).toBe(true);
+  expect(rounds[0]!.public_id).toBe(pageInput.publicId);
+  const current = applications.filter(
+    (application) => application.round_id === rounds[0]!.public_id,
+  );
+  expect(current).toHaveLength(4);
   original.id = rounds[0]!.public_id;
   for (const [index, application] of original.applications.entries()) {
-    application.id = applications[index]!.public_id;
+    application.id = current[index]!.public_id;
   }
 
   const seededContacts = (
@@ -146,7 +156,8 @@ it("creates independent applications with exact amounts and permanent public IDs
     )
   ).rows;
 
-  expect(seededContacts).toHaveLength(6);
+  // Six for this year's round, and the three applicants of last year's.
+  expect(seededContacts).toHaveLength(9);
 
   const contactIds = new Map(seededContacts.map((contact) => [contact.name, contact.id]));
   for (const application of original.applications) {
@@ -201,7 +212,7 @@ it("creates independent applications with exact amounts and permanent public IDs
       source_kind: string;
     }>("SELECT title, source_kind FROM material_versions ORDER BY case_id, version")
   ).rows;
-  expect(material).toHaveLength(10);
+  expect(material).toHaveLength(16);
   for (const row of material) {
     expect(row.title).not.toBe("");
     expect(row.source_kind).toBe("fictional_example");
@@ -224,7 +235,7 @@ it("seeds the current title and applicant of every application for workspace sea
      JOIN material_versions m ON m.case_id = c.id AND m.version = c.material_version`,
   );
 
-  expect(stored.rows).toHaveLength(8);
+  expect(stored.rows).toHaveLength(14);
   for (const row of stored.rows) {
     expect(row.title).not.toBe("");
     expect(row.stored).toBe(true);
@@ -256,7 +267,7 @@ it("resolves public identities under current permissions and preserves them acro
 }) => {
   const listed = await listFundingRounds(db, actor, "alder");
   assert(listed.status === "ok");
-  const [summary] = listed.rounds;
+  const summary = listed.rounds.find((round) => round.endedAt === null);
 
   assert.isDefined(summary);
 

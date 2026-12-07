@@ -6,7 +6,6 @@ import { ensureInactiveUser } from "@merit/auth/server";
 import { seedExampleContacts } from "@merit/contacts/server/demo";
 import { sha256Hex } from "@merit/crypto";
 import type { Database, Transaction } from "@merit/db";
-import { encodeDecision } from "@merit/decisions/domain";
 import { encodeMoney, toDecimal } from "@merit/money";
 import { insertAiReview } from "@merit/reviews/server/demo";
 import { decodeRound, encodeRound } from "@merit/rounds/domain";
@@ -18,8 +17,14 @@ import {
   exampleWorkshopOriginalMaterial,
   exampleWorkshopPdfs,
 } from "../examples/applications/example-workshop-versions";
-import { exampleDayOffset, shiftCalendarDate, shiftInstant } from "../examples/dated-example";
+import { shiftInstant } from "../examples/dated-example";
 import { demoGuideCandidatesFor } from "../examples/demo-guide";
+import {
+  exampleEndedConditionsConfirmed,
+  exampleEndedDecisionHistory,
+  exampleEndedRound,
+  exampleEndedRoundEndedAt,
+} from "../examples/ended-round/example-ended-round";
 import { exampleAiReviewProvider, exampleAiReviews } from "../examples/example-ai-reviews";
 import {
   exampleDecisionHistory,
@@ -27,10 +32,19 @@ import {
   exampleRoundChanges,
 } from "../examples/example-data";
 import { exampleApplications } from "../examples/example-labels";
-import { getExampleRound } from "../examples/get-example-round";
-import { insertExampleApplication, deleteDemoFunding } from "./persistence/commands/demo";
+import {
+  datedExampleOverview,
+  exampleDating,
+  getExampleRound,
+} from "../examples/get-example-round";
+import { datedDecisions, examplePeople, seededContent } from "../examples/seeding/seeded-example";
+import {
+  closeExampleRound,
+  deleteDemoFunding,
+  insertExampleApplication,
+} from "./persistence/commands/demo";
 
-export const exampleSeedVersion = 6;
+export const exampleSeedVersion = 7;
 /** Prepares the round, recommendations and decision, and runs the prepared AI reviews. */
 export const fundingExampleAuthor = { id: "merit-example-author", name: exampleRound.manager };
 /** Entered the applications and their revision; a second fictional program manager. */
@@ -62,16 +76,21 @@ export const fundingExampleIds = async (organizationId: string) => {
 
   const applications = Object.fromEntries(
     await Promise.all(
-      example.applications.map(
+      [...example.applications, ...exampleEndedRound.applications].map(
         async (application) => [application.id, await id(application.id)] as const,
       ),
     ),
   );
   return {
     roundId: await id(example.id),
+    endedRoundId: await id(exampleEndedRound.id),
     applications,
   };
 };
+
+type FundingExampleIds = Awaited<ReturnType<typeof fundingExampleIds>>;
+
+type ContactIds = Awaited<ReturnType<typeof seedExampleContacts>>;
 
 /**
  * The records each demo guide chapter opens in this workspace, with the example amounts its
@@ -114,63 +133,6 @@ const seedPreparedAiReview = async (
   });
 };
 
-const seededContent = (
-  application: ReturnType<typeof encodeRoundOverview>["applications"][number],
-  ids: Awaited<ReturnType<typeof fundingExampleIds>>,
-  contactIds: Awaited<ReturnType<typeof seedExampleContacts>>,
-) => {
-  const reviews = structuredClone(application.reviews);
-  for (const review of [...reviews.requests, ...reviews.assessments]) {
-    const contactId = contactIds.get(review.contactId);
-    if (!contactId) {
-      throw new Error(`Missing seeded contact for review: ${review.contactId}`);
-    }
-    review.contactId = contactId;
-  }
-
-  const seededApplicationId = ids.applications[application.id];
-  if (!seededApplicationId) {
-    throw new Error(`Missing seeded ID for application: ${application.id}`);
-  }
-  return {
-    ...application,
-    id: seededApplicationId,
-    reviews,
-    contactId: application.contactId ? (contactIds.get(application.contactId) ?? null) : null,
-  };
-};
-
-/** The afternoon a prepared decision version was recorded, on its decision date. */
-const decisionRecordedAt = (decision: { decisionDate: string }, days: number) =>
-  shiftInstant(new Date(`${decision.decisionDate}T16:00:00Z`), days);
-
-/** A prepared decision dated with the rest of the example and recorded that afternoon. */
-const datedDecision = (applicationId: string, days: number) => {
-  const [decision] = exampleDecisionHistory[applicationId] ?? [];
-  return (
-    decision &&
-    encodeDecision({
-      ...decision,
-      decisionDate: shiftCalendarDate(decision.decisionDate, days),
-      recordedAt: decisionRecordedAt(decision, days).toISOString(),
-    })
-  );
-};
-
-/** The amendment to a prepared decision, dated and recorded the same way. */
-const datedDecisionAmendment = (applicationId: string, days: number) => {
-  const amendment = exampleDecisionHistory[applicationId]?.[1];
-  if (!amendment) {
-    return undefined;
-  }
-  const { recorder, ...content } = amendment;
-  return {
-    content: { ...content, decisionDate: shiftCalendarDate(content.decisionDate, days) },
-    recorderName: recorder.name,
-    recordedAt: decisionRecordedAt(amendment, days),
-  };
-};
-
 const seedExampleApplication = async (
   db: Transaction,
   options: {
@@ -180,8 +142,8 @@ const seedExampleApplication = async (
     position: number;
     example: ReturnType<typeof getExampleRound>;
     application: ReturnType<typeof encodeRoundOverview>["applications"][number];
-    ids: Awaited<ReturnType<typeof fundingExampleIds>>;
-    contactIds: Awaited<ReturnType<typeof seedExampleContacts>>;
+    ids: FundingExampleIds;
+    contactIds: ContactIds;
     days: number;
   },
 ) => {
@@ -198,7 +160,7 @@ const seedExampleApplication = async (
   } = options;
   const pdfs =
     application.id === workshopApplication ? exampleWorkshopPdfs(days, randomUUID) : undefined;
-  const seeded = seededContent(application, ids, contactIds);
+  const seeded = seededContent(application, ids.applications, contactIds);
   const content =
     pdfs && seeded.submission
       ? { ...seeded, submission: { ...seeded.submission, pdfs: pdfs.revised } }
@@ -211,8 +173,7 @@ const seedExampleApplication = async (
     roundId,
     position,
     snapshot: content,
-    decision: datedDecision(application.id, days),
-    decisionAmendment: datedDecisionAmendment(application.id, days),
+    ...datedDecisions(exampleDecisionHistory, application.id, days),
     pdfs: pdfs?.files.map((file) => ({ ...file, uploaderId: authors.intakeByUserId })),
     revision: earlierMaterial ? 1 : 0,
     recordedByUserId: authors.intakeByUserId,
@@ -335,6 +296,55 @@ const seedRoundHistory = async (
 };
 
 /**
+ * Last year's round as Dana Reed left it: three decided applications, one deferral amended to
+ * Fund, the pitch-booking condition confirmed, and the round ended two weeks after its committee.
+ * Each step is dated and replayed through the rules a person's save meets.
+ */
+const seedEndedExampleRound = async (
+  db: Transaction,
+  options: {
+    organizationId: string;
+    managerUserId: string;
+    authors: FundingExampleAuthors;
+    ids: FundingExampleIds;
+    contactIds: ContactIds;
+    dating: ReturnType<typeof exampleDating>;
+  },
+) => {
+  const { organizationId, authors, ids, dating } = options;
+  const roundId = ids.endedRoundId;
+  const example = datedExampleOverview(exampleEndedRound, dating);
+  const snapshot = encodeRound({ ...example, id: roundId });
+  await insertPreparedRound(db, { organizationId, managerUserId: options.managerUserId, snapshot });
+  for (const [position, application] of encodeRoundOverview(example).applications.entries()) {
+    await insertExampleApplication(db, {
+      organizationId,
+      roundId,
+      position,
+      snapshot: seededContent(application, ids.applications, options.contactIds),
+      ...datedDecisions(exampleEndedDecisionHistory, application.id, dating.days),
+      recordedByUserId: authors.intakeByUserId,
+      preparedByUserId: authors.preparedByUserId,
+    });
+  }
+
+  const confirmed = ids.applications[exampleEndedConditionsConfirmed.applicationId];
+  if (!confirmed) {
+    throw new Error("Missing seeded ID for the ended round's conditional award.");
+  }
+
+  const at = (instant: string) => shiftInstant(new Date(instant), dating.days);
+
+  await closeExampleRound(db, {
+    organizationId,
+    roundId,
+    actorUserId: authors.preparedByUserId,
+    confirmed: { caseId: confirmed, confirmedAt: at(exampleEndedConditionsConfirmed.confirmedAt) },
+    endedAt: at(exampleEndedRoundEndedAt),
+  });
+};
+
+/**
  * Seed authored fictional history, never attribute prepared work to the visitor. Prepared dates
  * move with `seededAt`, so the history has happened and the committee meeting is still ahead.
  */
@@ -345,25 +355,24 @@ export const seedFundingExample = async (
   authors: FundingExampleAuthors,
   seededAt = new Date(),
 ) => {
-  const days = exampleDayOffset(exampleRound.snapshotDate, seededAt);
+  const dating = exampleDating(seededAt);
+  const { days } = dating;
   const example = getExampleRound(seededAt);
   const ids = await fundingExampleIds(organizationId);
-  const people = example.applications.flatMap((application) => [
-    ...(application.contactId
-      ? [
-          {
-            id: application.contactId,
-            name: application.submission?.contact ?? "",
-            email: application.submission?.contactEmail,
-          },
-        ]
-      : []),
-    ...[...application.reviews.requests, ...application.reviews.assessments].map((review) => ({
-      id: review.contactId,
-      name: review.reviewer,
-    })),
-  ]);
-  const contactIds = await seedExampleContacts(db, organizationId, people);
+  const contactIds = await seedExampleContacts(
+    db,
+    organizationId,
+    examplePeople([exampleEndedRound, example]),
+  );
+  await seedEndedExampleRound(db, {
+    organizationId,
+    managerUserId,
+    authors,
+    ids,
+    contactIds,
+    dating,
+  });
+
   const { applications: items } = encodeRoundOverview(example);
   const snapshot = encodeRound({ ...example, id: ids.roundId });
   await insertPreparedRound(db, { organizationId, managerUserId, snapshot });

@@ -170,6 +170,8 @@ test(
       title: "Next year's meals",
     });
     const preceding = 25;
+    // This year's four applications, last year's three in its ended round, and the new one.
+    const total = 4 + 3 + 1 + preceding;
     await addPrecedingApplications(db, exampleRoundTitle, preceding);
     await page.goto("/app/alder/rounds");
     await expect(page.getByRole("main")).toBeFocused();
@@ -177,9 +179,7 @@ test(
     await navigation.getByRole("link", { name: "Applications", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Applications", exact: true })).toBeVisible();
     await expect(
-      page
-        .getByRole("status")
-        .filter({ hasText: `${5 + preceding} of ${5 + preceding} applications` }),
+      page.getByRole("status").filter({ hasText: `${total} of ${total} applications` }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Next year's meals", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add application", exact: true })).toBeDisabled();
@@ -189,9 +189,7 @@ test(
     await expect(page.getByRole("button", { name: `Round ${exampleRoundTitle}` })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(
-      page
-        .getByRole("status")
-        .filter({ hasText: `${4 + preceding} of ${5 + preceding} applications` }),
+      page.getByRole("status").filter({ hasText: `${4 + preceding} of ${total} applications` }),
     ).toBeVisible();
     if (testInfo.project.use.isMobile) {
       await page.getByRole("button", { name: /Sort applications/ }).click();
@@ -222,9 +220,7 @@ test(
     await expect.poll(() => scrollPosition(page, mainRegion)).toBe(position);
     await expect(page.getByRole("main")).toBeFocused();
     await expect(
-      page
-        .getByRole("status")
-        .filter({ hasText: `${4 + preceding} of ${5 + preceding} applications` }),
+      page.getByRole("status").filter({ hasText: `${4 + preceding} of ${total} applications` }),
     ).toBeVisible();
     await page.evaluate(() => {
       window.scrollTo(0, 0);
@@ -259,9 +255,7 @@ test(
       .click();
     await expect(page).toHaveURL(listUrl);
     await expect(
-      page
-        .getByRole("status")
-        .filter({ hasText: `${4 + preceding} of ${6 + preceding} applications` }),
+      page.getByRole("status").filter({ hasText: `${4 + preceding} of ${total + 1} applications` }),
     ).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,

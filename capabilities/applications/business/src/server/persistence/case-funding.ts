@@ -46,7 +46,10 @@ export const applicationFundingRoundJoin = and(
   eq(fundingRounds.id, applicationCases.roundId),
 );
 
-/** The application and round columns a funding save reads: title, material version, round budget. */
+/**
+ * The application and round columns a funding save reads: title, material version, round budget,
+ * and whether the application is withdrawn or its round has ended.
+ */
 export const readCaseFundingContext = async (
   tx: Transaction,
   organizationId: string,
@@ -60,6 +63,8 @@ export const readCaseFundingContext = async (
       applicationVersion: applicationCases.materialVersion,
       intakeStatus: applicationCases.intakeStatus,
       roundId: fundingRounds.id,
+      withdrawn: caseWithdrawn,
+      roundEndedAt: fundingRounds.endedAt,
       roundBudget: fundingRounds.budgetMinorUnits,
       roundCurrency: fundingRounds.currency,
       withdrawnApplications: roundWithdrawnCount(fundingRounds),
@@ -79,6 +84,8 @@ export const readCaseFundingContext = async (
     applicationVersion: row.applicationVersion,
     intakeStatus: row.intakeStatus,
     roundId: row.roundId,
+    withdrawn: row.withdrawn,
+    roundEnded: row.roundEndedAt !== null,
     roundBudget: toMoneyData(row.roundBudget, row.roundCurrency),
     withdrawnApplications: row.withdrawnApplications,
   };

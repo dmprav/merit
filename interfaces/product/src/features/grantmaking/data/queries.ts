@@ -15,6 +15,7 @@ import {
   readFundingRoundPage,
   readFundingApplicationPage,
 } from "./server/funding-round.functions";
+import { readRoundClosure } from "./server/round-closure.functions";
 
 export const fundingRoundsQueryKey = (workspaceSlug: string) =>
   [...grantWorkQueryKey(workspaceSlug), "funding-rounds"] as const;
@@ -38,6 +39,14 @@ export const roundOptions = (workspaceSlug: string, publicId: string) =>
               data: { workspaceSlug, publicId, kind: "round" },
             }),
           ),
+  });
+
+/** How an ended round closed, kept under the workspace's grant-work key; refreshes keep the last summary. */
+export const roundClosureOptions = (workspaceSlug: string, publicId: string) =>
+  queryOptions({
+    queryKey: [...fundingRoundsQueryKey(workspaceSlug), "round-closure", publicId],
+    queryFn: async ({ signal }) =>
+      available(await readRoundClosure({ signal, data: { workspaceSlug, publicId } })),
   });
 
 export const applicationOptions = (workspaceSlug: string, publicId: string) =>

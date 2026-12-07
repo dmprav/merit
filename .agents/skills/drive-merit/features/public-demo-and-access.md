@@ -44,10 +44,12 @@ Reference workflow: [Public demo and access](../../../../docs/workflows/public-d
   - Guided entry (`/demo/workshop-saturdays`): `button[name="Start with what changed"]` -> opens
     `Workshop Saturdays · Merit`
   - Active demo indicator & controls: `button[name="Demo guide"]` (enabled once demo workspace
-    is hydrated; includes **Reset demo**). Its four chapter links are **What changed**,
+    is hydrated; includes **Reset demo**). Its five chapter links are **What changed**,
     **A cited AI reading**, **Commit within budget** (opens `Harbour Choir`, which has no
-    recommendation, so the budget call is the visitor's) and **See the trail**, which opens
-    `/app/demo-<id>/activity`.
+    recommendation, so the budget call is the visitor's), **See the trail**, which opens
+    `/app/demo-<id>/activity`, and **How last round closed**, which opens last year's ended
+    round (`/app/demo-<id>/rounds/<ref>`) with `region[name="How the round closed"]` on its
+    overview.
   - Prepared trail: Workshop Saturdays' version comparison (Application history) lists the
     two attached PDFs and shows the budget PDF changing; Neighbour Table's decision history
     lists two versions, newest first, with **Why it changed**; Activity lists the prepared

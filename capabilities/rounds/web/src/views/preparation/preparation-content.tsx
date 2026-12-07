@@ -49,6 +49,8 @@ type Props = {
   round: PreparationRound;
   session?: PreparationSession;
   readOnly?: boolean;
+  /** Content a screen places first in the overview, in the same width and spacing as its sections. */
+  overviewLead?: ReactNode;
   children: (content: Content) => ReactNode;
 };
 
@@ -114,6 +116,7 @@ const PreparationPresentation = ({
   round,
   children,
   session,
+  overviewLead,
   preparation,
   roundEnded: endedBySave,
   readOnlyTitle,
@@ -144,7 +147,12 @@ const PreparationPresentation = ({
       retainedDraft?.("title")
     ),
     overview: (
-      <RoundOverview round={round} preparation={preparation} retainedDraft={retainedDraft} />
+      <RoundOverview
+        round={round}
+        lead={overviewLead}
+        preparation={preparation}
+        retainedDraft={retainedDraft}
+      />
     ),
     properties: (
       <>
@@ -168,11 +176,17 @@ const PreparationPresentation = ({
   });
 };
 
-const RoundOverview = ({ round, preparation, retainedDraft }: SectionPresentation) => {
+const RoundOverview = ({
+  round,
+  lead,
+  preparation,
+  retainedDraft,
+}: SectionPresentation & { lead?: ReactNode }) => {
   const { t } = useTranslation("roundPreparation");
 
   return (
     <div className={styles.overview}>
+      {lead && <div className={styles.detailSection}>{lead}</div>}
       <section className={styles.detailSection}>
         {preparation?.editing !== "purpose" && (
           <SectionHeader

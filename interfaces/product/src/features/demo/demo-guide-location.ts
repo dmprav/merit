@@ -1,4 +1,8 @@
-import type { ApplicationDestination, DemoGuideDestination } from "@merit/grantmaking/api";
+import type {
+  ApplicationDestination,
+  DemoGuideDestination,
+  RoundDestination,
+} from "@merit/grantmaking/api";
 
 import type { DemoState } from "./contracts";
 
@@ -6,6 +10,11 @@ const applicationLocation = (workspaceSlug: string, destination: ApplicationDest
   to: "/app/$workspaceSlug/applications/$applicationRef" as const,
   params: { workspaceSlug, applicationRef: destination.applicationRef },
   search: { tab: destination.tab },
+});
+
+const roundLocation = (workspaceSlug: string, destination: RoundDestination) => ({
+  to: "/app/$workspaceSlug/rounds/$roundRef" as const,
+  params: { workspaceSlug, roundRef: destination.roundRef },
 });
 
 const activityLocation = (workspaceSlug: string) => ({
@@ -18,6 +27,8 @@ export const demoGuideLocation = (workspaceSlug: string, destination: DemoGuideD
   switch (destination.kind) {
     case "application":
       return applicationLocation(workspaceSlug, destination);
+    case "round":
+      return roundLocation(workspaceSlug, destination);
     case "activity":
       return activityLocation(workspaceSlug);
   }
