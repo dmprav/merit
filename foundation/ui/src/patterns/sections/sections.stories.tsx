@@ -5,6 +5,7 @@ import { expect, fn, waitFor, within } from "storybook/test";
 import { MessagesProvider } from "@merit/i18n";
 
 import { Button } from "../../components/button/button";
+import { Count } from "../../components/count/count";
 import {
   DescriptionList,
   DescriptionListItem,
@@ -181,7 +182,13 @@ const Answers = () => (
 
 /** Assessments beside an application: ruled entries inside sections set wider apart. */
 const Assessments = () => (
-  <Sections footer={<Button variant="quiet">Request history</Button>}>
+  <Sections
+    footer={
+      <Button variant="quiet" alignment="start">
+        Request history <Count>1</Count>
+      </Button>
+    }
+  >
     <Section title="Reviewer assessments" count={2}>
       <Stack gap={3} divided="between">
         {["Sam Morgan", "Jules Patel"].map((reviewer) => (

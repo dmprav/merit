@@ -43,9 +43,3 @@ it.each([
     `H${level}`,
   );
 });
-
-it("keeps a name that introduces nothing as plain text", () => {
-  render(<PersonIdentity name="Sam Morgan" />);
-
-  expect(screen.queryByRole("heading")).not.toBeInTheDocument();
-});

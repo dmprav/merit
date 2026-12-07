@@ -30,15 +30,12 @@ export const AssessmentEntry = ({
   onInspectVersion,
   detailed,
   showHistory,
-  nameAs,
   onDetails,
   onHistory,
   onInspectCriteria,
 }: EntryContext & {
   assessmentActions?: (assessment: ReviewState["assessments"][number]) => ReactNode;
   assessment: ReviewState["assessments"][number];
-  /** An h3 below the inspected view's title, or the level that follows the section holding it. */
-  nameAs: "h3" | "outline";
   detailed: boolean;
   showHistory: boolean;
   onDetails: () => void;
@@ -56,7 +53,7 @@ export const AssessmentEntry = ({
       <div>
         <div className={styles.assessmentHeader}>
           <span className={styles.assessmentAuthor}>
-            <PersonIdentity name={assessment.reviewer} nameAs={nameAs} />
+            <PersonIdentity name={assessment.reviewer} nameAs="outline" />
             {!detailed && !showHistory && (
               <Text variant="caption">
                 {latest.content.date ? (

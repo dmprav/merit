@@ -335,12 +335,11 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
 });
 
 describe("OutlineStep", () => {
-  it("raises the level below a view's own title but keeps a reference pane's boundary", () => {
+  it("heads the view at the frame's level and its sections one level below, keeping the boundary", () => {
     render(
       <ReferenceWorkspace>
         <ReferencePane label="Submission" toolbar={<span>Reference</span>}>
-          <h2>View title</h2>
-          <OutlineStep>
+          <OutlineStep title="View title">
             <Sections>
               <Section title="First">
                 <p>One</p>
@@ -357,9 +356,27 @@ describe("OutlineStep", () => {
       </ReferenceWorkspace>,
     );
 
+    expect(screen.getByRole("heading", { name: "View title" }).tagName).toBe("H2");
     const first = screen.getByRole("heading", { name: "First" });
     expect(first.tagName).toBe("H3");
     expect(first.closest("[data-sections]")).toHaveAttribute("data-boundary", "wide");
+  });
+
+  it("starts one level lower in a pane titled in its bar", () => {
+    render(
+      <ReferenceWorkspace>
+        <ReferencePane label="Submission">
+          <OutlineStep title="View title">
+            <p>Body</p>
+          </OutlineStep>
+        </ReferencePane>
+        <WorkPane label="Application work">
+          <p>Notes</p>
+        </WorkPane>
+      </ReferenceWorkspace>,
+    );
+
+    expect(screen.getByRole("heading", { name: "View title" }).tagName).toBe("H3");
   });
 });
 

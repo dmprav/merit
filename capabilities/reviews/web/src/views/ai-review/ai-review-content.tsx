@@ -55,8 +55,7 @@ export const AiReviewContent = ({
         <Icon name="left" />
         {t(previous ? "backReview" : "back")}
       </Button>
-      <SectionHeader headingRef={heading} title={t("title")} />
-      <OutlineStep>
+      <OutlineStep title={t("title")} headingRef={heading}>
         <PersonIdentity
           name={t("author")}
           icon="assistant"
@@ -71,7 +70,24 @@ export const AiReviewContent = ({
         <Notice appearance="inline" tone="neutral">
           {t("details.note")}
         </Notice>
-        <Sections>
+        <Sections
+          footer={
+            earlier.length > 0 && (
+              <Disclosure
+                title={t("earlier")}
+                count={earlier.length}
+                isExpanded={earlierOpen}
+                onExpandedChange={setEarlierOpen}
+              >
+                <Timeline label={t("earlier")}>
+                  {earlier.map((review) => (
+                    <EarlierRun key={review.id} review={review} onOpen={openEarlier} />
+                  ))}
+                </Timeline>
+              </Disclosure>
+            )
+          }
+        >
           <Section title={t("details.reasoning")}>
             <Reading as="p">{selected.reasoning}</Reading>
           </Section>
@@ -92,22 +108,6 @@ export const AiReviewContent = ({
             )}
           </Section>
           <RunDetails review={selected} />
-          {earlier.length > 0 && (
-            <div className={styles.earlier}>
-              <Disclosure
-                title={t("earlier")}
-                count={earlier.length}
-                isExpanded={earlierOpen}
-                onExpandedChange={setEarlierOpen}
-              >
-                <Timeline label={t("earlier")}>
-                  {earlier.map((review) => (
-                    <EarlierRun key={review.id} review={review} onOpen={openEarlier} />
-                  ))}
-                </Timeline>
-              </Disclosure>
-            </div>
-          )}
         </Sections>
       </OutlineStep>
     </section>

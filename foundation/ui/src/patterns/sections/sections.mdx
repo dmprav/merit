@@ -56,7 +56,8 @@ title, is valid and has no boundary of its own.
 
 ## Trailing actions
 
-Put an action for the whole set, such as **Start recommendation**, in the
+Put an action or a disclosure for the whole set, such as **Start recommendation** or earlier
+runs, in the
 `footer` of `Sections`. It follows the last section with the frame's spacing and is
 never ruled or announced as a section. Every other child of `Sections` should be a
 `Section`; anything else gets no boundary, and pattern and component stories fail
@@ -66,9 +67,10 @@ when one appears.
 
 A `Section` inside another renders its heading one level lower, down to `h5`, with
 the same emphasis and naming. Group nested siblings in their own `Sections`.
-A view that heads itself with its own heading rather than a `Section`, such as a detail view's
-title, wraps the rest in `OutlineStep`: its sections and `PersonIdentity nameAs="outline"` step down
-one level and keep the frame's boundary.
+`Sections` nested in a reference pane's `Section` fall back to the section spacing.
+A view headed by its own title rather than a `Section`, such as an inspected record, renders it
+with `OutlineStep title`: the title takes the frame's level, and its sections and
+`PersonIdentity nameAs="outline"` step down one level and keep the frame's boundary.
 A new dialog, pane, or companion starts a fresh outline at `h3` below its title,
 even when opened from a nested section. A frame body inside a section, such as
 `DialogContent` in a bounded form, continues that section's outline. A reference pane with a
@@ -79,7 +81,7 @@ even when opened from a nested section. A frame body inside a section, such as
 ## Stable markup
 
 Tests and checks rely on these attributes: `Sections` has `data-sections` and
-`data-boundary="rule"` or `"space"`, each `Section` has `data-section`, and the
+`data-boundary="rule"`, `"space"` or `"wide"` (a reference pane), each `Section` has `data-section`, and the
 footer has `data-sections-footer`.
 
 ## API

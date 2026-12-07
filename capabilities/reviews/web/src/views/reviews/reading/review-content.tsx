@@ -7,8 +7,7 @@ import { Count } from "@merit/ui/count";
 import { Icon } from "@merit/ui/icon";
 import { Stack } from "@merit/ui/layout";
 import { PersonIdentity } from "@merit/ui/person-identity";
-import { SectionHeader } from "@merit/ui/section-header";
-import { Section, Sections } from "@merit/ui/sections";
+import { OutlineStep, Section, Sections } from "@merit/ui/sections";
 
 import type { ReviewApplication, ReviewRound } from "../../../contracts/reviews";
 import styles from "../review-work.module.css";
@@ -51,26 +50,23 @@ export const ReviewContent = ({
       aria-label={inspection ? (title ?? t("title")) : undefined}
       className={styles.reviews}
     >
-      {inspection && (
-        <ReviewReadingHeader
-          inspection={inspection}
-          previous={previous}
-          heading={heading}
-          back={back}
-        />
-      )}
       {inspection ? (
-        <InspectedView
-          application={application}
-          round={round}
-          entries={{ latest, pending }}
-          focusedId={focusedId}
-          inspection={inspection}
-          inspect={inspect}
-          assessmentActions={assessmentActions}
-          requestActions={requestActions}
-          onInspectVersion={onInspectVersion}
-        />
+        <>
+          <ReviewReadingBack previous={previous} back={back} />
+          <OutlineStep title={t(inspectionTitle(inspection))} headingRef={heading}>
+            <InspectedView
+              application={application}
+              round={round}
+              entries={{ latest, pending }}
+              focusedId={focusedId}
+              inspection={inspection}
+              inspect={inspect}
+              assessmentActions={assessmentActions}
+              requestActions={requestActions}
+              onInspectVersion={onInspectVersion}
+            />
+          </OutlineStep>
+        </>
       ) : (
         <AssessmentOverview
           application={application}
@@ -99,20 +95,18 @@ type EntriesProps = Pick<
   inspect: (inspection: ReviewInspection) => void;
 };
 
-/** The recorded assessments, ruled apart; `nameAs` sets the level of each reviewer's name. */
+/** The recorded assessments, ruled apart; each reviewer's name sits one level below the heading above. */
 const AssessmentEntries = ({
   application,
   round,
   latest,
   inspection,
-  nameAs,
   inspect,
   assessmentActions,
   onInspectVersion,
 }: Pick<EntriesProps, "application" | "round" | "assessmentActions" | "onInspectVersion"> & {
   latest: Entries["latest"];
   inspection: ReviewInspection | null;
-  nameAs: "h3" | "outline";
   inspect: EntriesProps["inspect"];
 }) => (
   <Stack gap={3} divided="between">
@@ -125,7 +119,6 @@ const AssessmentEntries = ({
         assessmentActions={assessmentActions}
         detailed={Boolean(inspection)}
         showHistory={inspection?.kind === "history"}
-        nameAs={nameAs}
         onDetails={() => inspect({ kind: "assessment", id: assessment.id })}
         onHistory={() => inspect({ kind: "history", id: assessment.id })}
         onInspectCriteria={(version) => inspect({ kind: "criteria", id: assessment.id, version })}
@@ -133,25 +126,6 @@ const AssessmentEntries = ({
       />
     ))}
   </Stack>
-);
-
-const Requests = ({
-  application,
-  round,
-  requestActions,
-  pending,
-  showDetails,
-}: Pick<EntriesProps, "application" | "round" | "requestActions"> & {
-  pending: Entries["pending"];
-  showDetails: boolean;
-}) => (
-  <PendingRequests
-    pending={pending}
-    application={application}
-    round={round}
-    requestActions={requestActions}
-    showDetails={showDetails}
-  />
 );
 
 /** An inspected request history, original criteria, assessment or request, below the view's title. */
@@ -168,7 +142,7 @@ const InspectedView = ({
   if (inspection.kind === "criteria") {
     return (
       <>
-        {entries.latest[0] && <PersonIdentity name={entries.latest[0].reviewer} nameAs="h3" />}
+        {entries.latest[0] && <PersonIdentity name={entries.latest[0].reviewer} nameAs="outline" />}
         <AssessmentCriteria
           version={inspection.version}
           criteria={round.criteria}
@@ -193,12 +167,10 @@ const InspectedEntries = ({
   return (
     <>
       {focusedId && !latest.length && !pending.length && <p>{t("selectedUnavailable")}</p>}
-      {latest.length > 0 && (
-        <AssessmentEntries {...list} latest={latest} inspection={inspection} nameAs="h3" />
-      )}
+      {latest.length > 0 && <AssessmentEntries {...list} latest={latest} inspection={inspection} />}
       {pending.length > 0 && (
         <section aria-label={t("awaitingTitle")}>
-          <Requests {...list} pending={pending} showDetails={Boolean(focusedId)} />
+          <PendingRequests {...list} pending={pending} showDetails={Boolean(focusedId)} />
         </section>
       )}
     </>
@@ -248,9 +220,7 @@ const AssessmentOverview = ({
           {...lead}
         >
           {!state.assessments.length && !state.requests.length && <p>{t("noReviews")}</p>}
-          {latest.length > 0 && (
-            <AssessmentEntries {...list} latest={latest} inspection={null} nameAs="outline" />
-          )}
+          {latest.length > 0 && <AssessmentEntries {...list} latest={latest} inspection={null} />}
         </Section>
       )}
       {pending.length > 0 && (
@@ -259,33 +229,26 @@ const AssessmentOverview = ({
           count={pending.length}
           {...(showAssessments ? {} : lead)}
         >
-          <Requests {...list} pending={pending} showDetails={false} />
+          <PendingRequests {...list} pending={pending} showDetails={false} />
         </Section>
       )}
     </Sections>
   );
 };
 
-const ReviewReadingHeader = ({
-  inspection,
+const ReviewReadingBack = ({
   previous,
-  heading,
   back,
 }: {
-  inspection: ReviewInspection;
   previous: ReviewInspection | null;
-  heading: Ref<HTMLHeadingElement>;
   back: () => void;
 }) => {
   const { t } = useTranslation("reviews");
   return (
-    <>
-      <Button variant="quiet" alignment="start" onPress={back}>
-        <Icon name="left" />
-        {t(inspectionReturnLabel(previous))}
-      </Button>
-      <SectionHeader headingRef={heading} title={t(inspectionTitle(inspection))} />
-    </>
+    <Button variant="quiet" alignment="start" onPress={back}>
+      <Icon name="left" />
+      {t(inspectionReturnLabel(previous))}
+    </Button>
   );
 };
 

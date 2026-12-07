@@ -13,7 +13,7 @@ import styles from "./sections.module.css";
 export type SectionsProps = {
   /** Section elements; conditional children are fine. */
   children: ReactNode;
-  /** Trailing actions for the whole set: spaced after the last section, never ruled. */
+  /** Trailing actions or a disclosure for the whole set: spaced after the last section, never ruled. */
   footer?: ReactNode;
 };
 
@@ -35,8 +35,8 @@ export type SectionProps = {
  * ruled entries sit closer than its sections, and a subtle rule with
  * equal space above and below in a compact work pane or dialog, where headings share
  * the size of the text under them. Supply `Section` children; anything else gets no boundary.
- * `footer` holds trailing actions for the whole set, such as starting a recommendation: it follows
- * the last section with the frame's spacing and is never ruled or a section.
+ * `footer` holds trailing actions or a trailing disclosure for the whole set, such as starting a
+ * recommendation or earlier runs: it follows the last section with the frame's spacing and is never ruled or a section.
  */
 export const Sections = ({ children, footer }: SectionsProps) => {
   const { kind, insideSection } = useFrameOutline();
@@ -96,18 +96,35 @@ export const Section = ({ title, count, meta, actions, headingRef, children }: S
 };
 
 /**
- * Continues the outline one heading level down for what follows a heading that is not a `Section`,
- * such as a view's own title. Its `Sections` and `PersonIdentity nameAs="outline"` start one level
- * below the title, while the frame keeps their boundary: unlike a `Section`, it does not count as
- * being inside one, so a reference pane still sets those sections wide apart. It renders no
- * element.
+ * A view headed by its own title rather than a `Section`, such as an inspected record or a detail
+ * view. Renders `title` as a heading at the frame's current level and continues the outline one
+ * level below it for `children`, so their `Sections` and `PersonIdentity nameAs="outline"` sit
+ * under the title. Unlike a `Section` it is not a region and does not count as being inside one, so
+ * a reference pane still sets those sections wide apart. `headingRef` lets a feature return focus
+ * to the title.
  */
-export const OutlineStep = ({ children }: { children: ReactNode }) => {
+export const OutlineStep = ({
+  title,
+  headingRef,
+  children,
+}: {
+  title: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) => {
   const outline = useFrameOutline();
 
   return (
-    <FrameOutlineContext value={{ ...outline, level: nextHeadingLevel[outline.level] }}>
-      {children}
-    </FrameOutlineContext>
+    <>
+      <SectionHeader
+        title={title}
+        level={outline.level}
+        emphasis={frameTreatment(outline.kind).emphasis}
+        headingRef={headingRef}
+      />
+      <FrameOutlineContext value={{ ...outline, level: nextHeadingLevel[outline.level] }}>
+        {children}
+      </FrameOutlineContext>
+    </>
   );
 };

@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import { useEffect, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { formatTimestamp } from "@merit/i18n/format";
@@ -13,7 +13,7 @@ import { makeApplication, makeRound } from "../../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../../testing/providers";
 import { ReviewWork } from "../review-work";
 import { ReviewContent as ReviewPresentation } from "./review-content";
-import { useReviewReading } from "./use-review-reading";
+import { useReviewReading, type ReviewReading } from "./use-review-reading";
 
 const ReviewContent = ({
   selectedId,
@@ -430,12 +430,13 @@ describe("the reference pane's sections", () => {
 
     const footer = screen
       .getByRole("button", { name: /Request history/ })
-      .closest("[data-sections-footer]")!;
+      .closest("[data-sections-footer]");
     const awaiting = screen.getByRole("region", { name: "Awaiting assessments 1" });
 
-    expect(footer.parentElement).toHaveAttribute("data-sections");
+    expect(footer).toHaveAttribute("data-sections-footer");
+    expect(footer!.parentElement).toHaveAttribute("data-sections");
     expect(
-      awaiting.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
+      awaiting.compareDocumentPosition(footer!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
@@ -455,6 +456,48 @@ describe("the reference pane's sections", () => {
     const sections = [...document.querySelectorAll("[data-section]")];
     expect(sections).toEqual([screen.getByRole("region", { name: "Awaiting assessments 1" })]);
     expect(screen.getByRole("button", { name: /Request history/ })).toBeVisible();
+  });
+
+  it("moves the reading heading and header actions to the awaiting section when it comes first", () => {
+    const seen: ReviewReading[] = [];
+
+    const Probe = () => {
+      const reading = useReviewReading();
+      useEffect(() => {
+        seen.push(reading);
+      });
+
+      return (
+        <ReviewPresentation
+          application={makeApplication({ reviews: { ...application.reviews, assessments: [] } })}
+          round={round}
+          headerActions={<button type="button">Add assessment</button>}
+          reading={reading}
+        />
+      );
+    };
+
+    render(<Probe />, { wrapper: GrantmakingMessagesProvider });
+
+    const awaiting = screen.getByRole("region", { name: "Awaiting assessments 1" });
+    expect(within(awaiting).getByRole("button", { name: "Add assessment" })).toBeVisible();
+    expect(seen.at(-1)?.heading.current).toBe(
+      within(awaiting).getByRole("heading", { name: /^Awaiting assessments/ }),
+    );
+  });
+
+  it.each([
+    { placement: "a toolbar pane", titled: false, title: 2, name: 3 },
+    { placement: "a pane titled in its bar", titled: true, title: 3, name: 4 },
+  ])("sets an inspected view's title and names by the outline in $placement", async (frame) => {
+    renderInReference(application.reviews, frame.titled);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Review details" }));
+
+    expect(
+      screen.getByRole("heading", { level: frame.title, name: "Review details" }),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { level: frame.name, name: "Sam Morgan" })).toBeVisible();
   });
 
   it("keeps the request history view outside the sections", async () => {
