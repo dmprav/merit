@@ -14,7 +14,7 @@ import { Inline, Reading, Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { PersonIdentity } from "@merit/ui/person-identity";
 import { SectionHeader } from "@merit/ui/section-header";
-import { Section, Sections } from "@merit/ui/sections";
+import { OutlineStep, Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 import { Timestamp } from "@merit/ui/timestamp";
@@ -55,64 +55,61 @@ export const AiReviewContent = ({
         <Icon name="left" />
         {t(previous ? "backReview" : "back")}
       </Button>
-      <Sections>
-        <Section title={t("title")} headingRef={heading}>
-          <div className={styles.content}>
-            <PersonIdentity
-              name={t("author")}
-              icon="assistant"
-              nameAs="outline"
-              description={t("entryMeta", {
-                date: timestamp(selected.recordedAt),
-                model: selected.model,
-              })}
-            />
-            <Outcome review={selected} />
-            <AiReviewBasisNotice review={selected} onInspectVersion={onInspectVersion} />
-            <Notice appearance="inline" tone="neutral">
-              {t("details.note")}
-            </Notice>
-            <Sections>
-              <Section title={t("details.reasoning")}>
-                <Reading as="p">{selected.reasoning}</Reading>
-              </Section>
-              {selected.criteria.map((section, index) => (
-                <CriterionSection key={index} section={section} />
-              ))}
-              <Section title={t("details.questions")}>
-                {selected.questions.length ? (
-                  <ol aria-label={t("details.questions")} className={styles.list}>
-                    {selected.questions.map((question, index) => (
-                      <li key={index}>{question}</li>
-                    ))}
-                  </ol>
-                ) : (
-                  <Text as="p" variant="missing">
-                    {t("details.noQuestions")}
-                  </Text>
-                )}
-              </Section>
-              <RunDetails review={selected} />
-            </Sections>
-          </div>
-        </Section>
-        {earlier.length > 0 && (
-          <div className={styles.earlier}>
-            <Disclosure
-              title={t("earlier")}
-              count={earlier.length}
-              isExpanded={earlierOpen}
-              onExpandedChange={setEarlierOpen}
-            >
-              <Timeline label={t("earlier")}>
-                {earlier.map((review) => (
-                  <EarlierRun key={review.id} review={review} onOpen={openEarlier} />
+      <SectionHeader headingRef={heading} title={t("title")} />
+      <OutlineStep>
+        <PersonIdentity
+          name={t("author")}
+          icon="assistant"
+          nameAs="outline"
+          description={t("entryMeta", {
+            date: timestamp(selected.recordedAt),
+            model: selected.model,
+          })}
+        />
+        <Outcome review={selected} />
+        <AiReviewBasisNotice review={selected} onInspectVersion={onInspectVersion} />
+        <Notice appearance="inline" tone="neutral">
+          {t("details.note")}
+        </Notice>
+        <Sections>
+          <Section title={t("details.reasoning")}>
+            <Reading as="p">{selected.reasoning}</Reading>
+          </Section>
+          {selected.criteria.map((section, index) => (
+            <CriterionSection key={index} section={section} />
+          ))}
+          <Section title={t("details.questions")}>
+            {selected.questions.length ? (
+              <ol aria-label={t("details.questions")} className={styles.list}>
+                {selected.questions.map((question, index) => (
+                  <li key={index}>{question}</li>
                 ))}
-              </Timeline>
-            </Disclosure>
-          </div>
-        )}
-      </Sections>
+              </ol>
+            ) : (
+              <Text as="p" variant="missing">
+                {t("details.noQuestions")}
+              </Text>
+            )}
+          </Section>
+          <RunDetails review={selected} />
+          {earlier.length > 0 && (
+            <div className={styles.earlier}>
+              <Disclosure
+                title={t("earlier")}
+                count={earlier.length}
+                isExpanded={earlierOpen}
+                onExpandedChange={setEarlierOpen}
+              >
+                <Timeline label={t("earlier")}>
+                  {earlier.map((review) => (
+                    <EarlierRun key={review.id} review={review} onOpen={openEarlier} />
+                  ))}
+                </Timeline>
+              </Disclosure>
+            </div>
+          )}
+        </Sections>
+      </OutlineStep>
     </section>
   );
 };

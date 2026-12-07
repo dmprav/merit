@@ -94,3 +94,20 @@ export const Section = ({ title, count, meta, actions, headingRef, children }: S
     </section>
   );
 };
+
+/**
+ * Continues the outline one heading level down for what follows a heading that is not a `Section`,
+ * such as a view's own title. Its `Sections` and `PersonIdentity nameAs="outline"` start one level
+ * below the title, while the frame keeps their boundary: unlike a `Section`, it does not count as
+ * being inside one, so a reference pane still sets those sections wide apart. It renders no
+ * element.
+ */
+export const OutlineStep = ({ children }: { children: ReactNode }) => {
+  const outline = useFrameOutline();
+
+  return (
+    <FrameOutlineContext value={{ ...outline, level: nextHeadingLevel[outline.level] }}>
+      {children}
+    </FrameOutlineContext>
+  );
+};

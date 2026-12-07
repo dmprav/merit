@@ -66,6 +66,9 @@ when one appears.
 
 A `Section` inside another renders its heading one level lower, down to `h5`, with
 the same emphasis and naming. Group nested siblings in their own `Sections`.
+A view that heads itself with its own heading rather than a `Section`, such as a detail view's
+title, wraps the rest in `OutlineStep`: its sections and `PersonIdentity nameAs="outline"` step down
+one level and keep the frame's boundary.
 A new dialog, pane, or companion starts a fresh outline at `h3` below its title,
 even when opened from a nested section. A frame body inside a section, such as
 `DialogContent` in a bounded form, continues that section's outline. A reference pane with a

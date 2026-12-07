@@ -463,15 +463,14 @@ describe("AI review in full", () => {
     expect(demand.getByText("Quoted from the answer to Community need")).toBeVisible();
   });
 
-  it("sets reasoning, criteria, questions and run details one level below the AI review title", async () => {
+  it("sets reasoning, criteria, questions and run details one level below the AI review title, wide apart", async () => {
     await open(aiReviewDataFixture({ reviews: [aiReviewFixture()] }));
 
-    const title = section().getByRole("heading", { level: 2, name: "AI review" });
-    const outer = title.closest("[data-section]")!;
-    const inner = within(outer as HTMLElement)
+    expect(section().getByRole("heading", { level: 2, name: "AI review" })).toBeVisible();
+    const sections = section()
       .getByRole("heading", { name: "Reasoning" })
       .closest("[data-sections]")!;
-    const titles = [...inner.children]
+    const titles = [...sections.children]
       .filter((child) => child.matches("[data-section]"))
       .map((child) => child.querySelector("h3")?.textContent);
 
@@ -482,9 +481,10 @@ describe("AI review in full", () => {
       "Questions for the applicant",
       "Run details",
     ]);
+    expect(sections).toHaveAttribute("data-boundary", "wide");
     expect(section().getByRole("region", { name: "Run details" })).toBeVisible();
     // The frame's boundary replaces each criterion's own leading divider.
-    expect(inner.querySelector("hr, [role=separator]")).toBeNull();
+    expect(sections.querySelector("hr, [role=separator]")).toBeNull();
     expect(
       within(section().getByRole("region", { name: "Community connection" })).getByRole("heading", {
         level: 4,
@@ -492,6 +492,18 @@ describe("AI review in full", () => {
       }),
     ).toBeVisible();
     expect(section().getByRole("heading", { level: 3, name: "Merit AI" })).toBeVisible();
+  });
+
+  it("puts the earlier runs last among the sections, so the section gap sets them apart", async () => {
+    await open(aiReviewDataFixture({ reviews: [aiReviewFixture(), earlierAiReviewFixture()] }));
+
+    const runDetails = section().getByRole("region", { name: "Run details" });
+    const earlier = section().getByRole("button", { name: /^Earlier AI reviews/ });
+    const sections = runDetails.closest("[data-sections]")!;
+
+    expect(sections).toHaveAttribute("data-boundary", "wide");
+    expect(sections.lastElementChild!.contains(earlier)).toBe(true);
+    expect(runDetails.contains(earlier)).toBe(false);
   });
 
   it("reads like a recorded assessment: outcome, basis, note, reasoning, criteria, questions, then run details", async () => {
@@ -512,18 +524,6 @@ describe("AI review in full", () => {
         order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     });
-  });
-
-  it("sets the earlier runs apart from the review by the reference pane's section gap", async () => {
-    await open(aiReviewDataFixture({ reviews: [aiReviewFixture(), earlierAiReviewFixture()] }));
-
-    const review = section().getByRole("heading", { level: 2, name: "AI review" });
-    const earlier = section().getByRole("button", { name: /^Earlier AI reviews/ });
-    const sections = review.closest("[data-sections]")!;
-
-    expect(sections).toHaveAttribute("data-boundary", "wide");
-    expect(sections.contains(earlier)).toBe(true);
-    expect(review.closest("[data-section]")!.contains(earlier)).toBe(false);
   });
 
   it("lists the run details with the recorded-assessment date format and provenance wording", async () => {

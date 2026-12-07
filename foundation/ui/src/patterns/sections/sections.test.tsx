@@ -19,7 +19,7 @@ import {
   WorkPane,
 } from "../reference-workspace/reference-workspace";
 import { Timeline, TimelineEntry } from "../timeline/timeline";
-import { Section, Sections, type SectionProps } from "./sections";
+import { OutlineStep, Section, Sections, type SectionProps } from "./sections";
 
 const render = (ui: ReactElement) =>
   renderBase(ui, {
@@ -332,6 +332,35 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
       expect(outline).toEqual(body);
     },
   );
+});
+
+describe("OutlineStep", () => {
+  it("raises the level below a view's own title but keeps a reference pane's boundary", () => {
+    render(
+      <ReferenceWorkspace>
+        <ReferencePane label="Submission" toolbar={<span>Reference</span>}>
+          <h2>View title</h2>
+          <OutlineStep>
+            <Sections>
+              <Section title="First">
+                <p>One</p>
+              </Section>
+              <Section title="Second">
+                <p>Two</p>
+              </Section>
+            </Sections>
+          </OutlineStep>
+        </ReferencePane>
+        <WorkPane label="Application work">
+          <p>Notes</p>
+        </WorkPane>
+      </ReferenceWorkspace>,
+    );
+
+    const first = screen.getByRole("heading", { name: "First" });
+    expect(first.tagName).toBe("H3");
+    expect(first.closest("[data-sections]")).toHaveAttribute("data-boundary", "wide");
+  });
 });
 
 describe("nesting", () => {
