@@ -31,17 +31,23 @@ export type SectionProps = {
 
 /**
  * Sibling sections of a page, pane or dialog. The frame around them owns the boundary: space
- * (`--space-section`) on a page, in a reference pane and in a reading body, and a subtle rule with
+ * (`--space-section`) on a page and in a reading body, twice `--space-6` in a reference pane, whose
+ * ruled entries sit closer than its sections, and a subtle rule with
  * equal space above and below in a compact work pane or dialog, where headings share
  * the size of the text under them. Supply `Section` children; anything else gets no boundary.
  * `footer` holds trailing actions for the whole set, such as starting a recommendation: it follows
  * the last section with the frame's spacing and is never ruled or a section.
  */
 export const Sections = ({ children, footer }: SectionsProps) => {
-  const { kind } = useFrameOutline();
+  const treatment = frameTreatment(useFrameOutline().kind);
 
   return (
-    <div className={styles.sections} data-sections data-boundary={frameTreatment(kind).boundary}>
+    <div
+      className={styles.sections}
+      data-sections
+      data-boundary={treatment.boundary}
+      data-wide={treatment.wide || undefined}
+    >
       {children}
       {footer != null && typeof footer !== "boolean" && (
         <div className={styles.footer} data-sections-footer>

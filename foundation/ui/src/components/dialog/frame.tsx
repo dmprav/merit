@@ -221,23 +221,26 @@ export const FrameHeader = ({
  * gives it the frame's gutters; nested content leaves them to its surroundings. `reading` sets
  * reading typography and `reference` marks a reference pane's material; together they decide the
  * outline the body gives its sections, which start at h3, or below a section the body sits in.
+ * `startsAtH2` is for a reference body whose bar carries no heading, so its sections start at h2.
  */
 export const FrameBody = ({
   framed = true,
   reading = false,
   reference = false,
+  startsAtH2 = false,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className"> & {
   framed?: boolean;
   reading?: boolean;
   reference?: boolean;
+  startsAtH2?: boolean;
 }) => {
   const outer = useFrameOutline();
   const outline: FrameOutline = {
     ...outer,
     kind: reference ? "reference" : reading ? "reading" : "compact",
-    level: outer.level === 2 ? 3 : outer.level,
+    level: startsAtH2 ? 2 : outer.level === 2 ? 3 : outer.level,
   };
 
   return (

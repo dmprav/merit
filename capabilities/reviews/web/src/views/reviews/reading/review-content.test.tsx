@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { formatTimestamp } from "@merit/i18n/format";
 import { makeAssessment, makeReviewRequest } from "@merit/reviews/testing/fixtures";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
+import { ReferencePane, ReferenceWorkspace, WorkPane } from "@merit/ui/reference-workspace";
 
 import { makeApplication, makeRound } from "../../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../../testing/providers";
@@ -374,6 +375,84 @@ describe("selected review", () => {
     expect(screen.getByRole("article", { name: "Jules Patel" })).toBeVisible();
     expect(screen.getByRole("button", { name: /Request history/ })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Compare changes" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the reference pane's sections", () => {
+  const renderInReference = () =>
+    render(
+      <ReferenceWorkspace>
+        <ReferencePane label="Reviews" toolbar={<span>Reviews</span>}>
+          <ReviewWork application={application} round={round} />
+        </ReferencePane>
+        <WorkPane label="Application work">
+          <p>Notes</p>
+        </WorkPane>
+      </ReferenceWorkspace>,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+
+  it("groups assessments and awaiting requests in h2 sections named with their counts", () => {
+    renderInReference();
+
+    const assessments = screen.getByRole("region", { name: "Reviewer assessments 1" });
+    expect(assessments).toHaveAttribute("data-section");
+    expect(within(assessments).getByRole("heading", { level: 2 })).toHaveTextContent(
+      /^Reviewer assessments\s*1$/,
+    );
+    expect(
+      within(assessments).getByRole("heading", { level: 3, name: "Sam Morgan" }),
+    ).toBeVisible();
+    expect(within(assessments).queryByText("Jules Patel")).not.toBeInTheDocument();
+
+    const awaiting = screen.getByRole("region", { name: "Awaiting assessments 1" });
+    expect(within(awaiting).getByRole("article", { name: "Jules Patel" })).toBeVisible();
+    expect(screen.getAllByRole("region", { name: /^Reviewer assessments/ })).toHaveLength(1);
+  });
+
+  it("puts request history in the footer of the sections, after the last of them", () => {
+    renderInReference();
+
+    const footer = screen
+      .getByRole("button", { name: /Request history/ })
+      .closest("[data-sections-footer]")!;
+    const awaiting = screen.getByRole("region", { name: "Awaiting assessments 1" });
+
+    expect(footer.parentElement).toHaveAttribute("data-sections");
+    expect(
+      awaiting.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("leaves out the awaiting section when nothing is awaited", () => {
+    render(
+      <ReferenceWorkspace>
+        <ReferencePane label="Reviews" toolbar={<span>Reviews</span>}>
+          <ReviewWork
+            application={makeApplication({
+              reviews: { revision: 1, assessments: [assessment], requests: [] },
+            })}
+            round={round}
+          />
+        </ReferencePane>
+        <WorkPane label="Application work">
+          <p>Notes</p>
+        </WorkPane>
+      </ReferenceWorkspace>,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+
+    expect(screen.queryByRole("region", { name: /Awaiting assessments/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Request history/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps the request history view outside the sections", async () => {
+    renderInReference();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /Request history/ }));
+
+    expect(screen.getByRole("region", { name: "Request history" })).toBeVisible();
+    expect(document.querySelector("[data-sections]")).toBeNull();
   });
 });
 

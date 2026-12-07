@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { mockViewport } from "@merit/test-support/ui/viewport";
 
+import { Section, Sections } from "../sections/sections";
 import {
   ReferencePane,
   ReferenceSwitcher,
@@ -331,4 +332,26 @@ it("uses a portaled dialog's physical scroll owner instead of its inherited refe
   expect(viewport.scrollTop).toBe(300);
   view.unmount();
   dialog.remove();
+});
+
+it.each([
+  { name: "a toolbar, whose bar has no heading,", toolbar: <span>Tools</span>, level: 2 },
+  { name: "a label as the bar's h2 title", toolbar: undefined, level: 3 },
+])("starts the sections of a reference pane with $name at h$level", ({ toolbar, level }) => {
+  render(
+    <ReferenceWorkspace>
+      <ReferencePane label="Reference" toolbar={toolbar}>
+        <Sections>
+          <Section title="Group">
+            <p>Entries</p>
+          </Section>
+        </Sections>
+      </ReferencePane>
+      <WorkPane label="Notes">
+        <p>Notes</p>
+      </WorkPane>
+    </ReferenceWorkspace>,
+  );
+
+  expect(screen.getByRole("heading", { name: "Group" })).toHaveProperty("tagName", `H${level}`);
 });

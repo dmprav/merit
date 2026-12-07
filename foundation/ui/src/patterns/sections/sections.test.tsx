@@ -319,6 +319,53 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
   );
 });
 
+describe("the boundary between sections", () => {
+  const pair = (
+    <Sections>
+      <Section title="First">
+        <p>One</p>
+      </Section>
+      <Section title="Second">
+        <p>Two</p>
+      </Section>
+    </Sections>
+  );
+
+  const sectionsIn = (ui: ReactElement) => {
+    render(ui);
+    return screen.getByRole("heading", { name: "First" }).closest("[data-sections]")!;
+  };
+
+  it("widens a reference pane's space without a rule, so ruled entries read as closer than sections", () => {
+    const sections = sectionsIn(
+      <ReferenceWorkspace>
+        <ReferencePane label="Submission">{pair}</ReferencePane>
+        <WorkPane label="Application work">
+          <p>Notes</p>
+        </WorkPane>
+      </ReferenceWorkspace>,
+    );
+
+    expect(sections).toHaveAttribute("data-boundary", "space");
+    expect(sections).toHaveAttribute("data-wide");
+  });
+
+  it.each([
+    { name: "a page", ui: pair, boundary: "space" },
+    {
+      name: "a reading dialog",
+      ui: modal(<DialogContent reading>{pair}</DialogContent>),
+      boundary: "space",
+    },
+    { name: "a dialog", ui: modal(<DialogContent>{pair}</DialogContent>), boundary: "rule" },
+  ])("keeps the frame's own spacing in $name", ({ ui, boundary }) => {
+    const sections = sectionsIn(ui);
+
+    expect(sections).toHaveAttribute("data-boundary", boundary);
+    expect(sections).not.toHaveAttribute("data-wide");
+  });
+});
+
 describe("nesting", () => {
   it("steps a nested section's heading down one level, to h5 at most, with the frame's rules", () => {
     render(

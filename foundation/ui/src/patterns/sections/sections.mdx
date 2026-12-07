@@ -15,13 +15,13 @@ boundary between sections reads the same wherever a feature renders them.
 
 ## The frame decides
 
-| Where the sections render                         | Heading | Emphasis | Each section is                  | Between sibling sections                       |
-| ------------------------------------------------- | ------- | -------- | -------------------------------- | ---------------------------------------------- |
-| A page, outside any frame                         | `h2`    | default  | a region named by its heading    | the section spacing                            |
-| A reference pane                                  | `h3`    | default  | a region named by its heading    | the section spacing                            |
-| A work pane or companion panel                    | `h3`    | quiet    | a region named by its heading    | a subtle rule with equal space above and below |
-| A dialog or popover                               | `h3`    | quiet    | an unnamed group, not a landmark | a subtle rule with equal space above and below |
-| A `reading` body, such as `DialogContent reading` | `h3`    | default  | as its pane or dialog decides    | the section spacing                            |
+| Where the sections render                         | Heading                   | Emphasis | Each section is                  | Between sibling sections                       |
+| ------------------------------------------------- | ------------------------- | -------- | -------------------------------- | ---------------------------------------------- |
+| A page, outside any frame                         | `h2`                      | default  | a region named by its heading    | the section spacing                            |
+| A reference pane                                  | `h3`, `h2` with a toolbar | default  | a region named by its heading    | wider space (48px), no rule                    |
+| A work pane or companion panel                    | `h3`                      | quiet    | a region named by its heading    | a subtle rule with equal space above and below |
+| A dialog or popover                               | `h3`                      | quiet    | an unnamed group, not a landmark | a subtle rule with equal space above and below |
+| A `reading` body, such as `DialogContent reading` | `h3`                      | default  | as its pane or dialog decides    | the section spacing                            |
 
 Compact frames use quiet headings that share the size of the entries inside a
 section, such as two reviews, so the rule keeps sections distinct from those entries.
@@ -68,7 +68,8 @@ A `Section` inside another renders its heading one level lower, down to `h5`, wi
 the same emphasis and naming. Group nested siblings in their own `Sections`.
 A new dialog, pane, or companion starts a fresh outline at `h3` below its title,
 even when opened from a nested section. A frame body inside a section, such as
-`DialogContent` in a bounded form, continues that section's outline.
+`DialogContent` in a bounded form, continues that section's outline. A reference pane with a
+`toolbar` has no heading in its bar, so its outline starts at `h2`.
 
 <Canvas of={Sections.Nesting} />
 

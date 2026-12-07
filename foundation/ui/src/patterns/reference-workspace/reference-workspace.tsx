@@ -89,7 +89,8 @@ export const ReferenceWorkspace = ({
 
 /**
  * The reading side. The scroll viewport is keyboard-focusable and named by `label`. `label` is the
- * header's title when there is no `toolbar`; do not repeat it as a heading in the content.
+ * header's title when there is no `toolbar`; do not repeat it as a heading in the content. With a
+ * `toolbar` the bar has no heading, so the content's headings start at h2.
  * `viewportRef` receives the scroll viewport.
  */
 export const ReferencePane = ({
@@ -120,6 +121,7 @@ export const ReferencePane = ({
         <FrameBody
           ref={viewport}
           reference
+          startsAtH2={Boolean(toolbar)}
           data-reading-viewport
           tabIndex={0}
           role="group"

@@ -453,6 +453,34 @@ describe("AI review in full", () => {
     expect(demand.getByText("Quoted from the answer to Community need")).toBeVisible();
   });
 
+  it("separates criteria, reasoning, questions and run details as sibling sections", async () => {
+    await open(aiReviewDataFixture({ reviews: [aiReviewFixture()] }));
+
+    const sections = section()
+      .getByRole("heading", { name: "Reasoning" })
+      .closest("[data-sections]")!;
+    const titles = [...sections.children]
+      .filter((child) => child.matches("[data-section]"))
+      .map((child) => child.querySelector("h2, h3")?.textContent);
+
+    expect(titles).toEqual([
+      "Reasoning",
+      "Community connection",
+      "Evidence of demand",
+      "Questions for the applicant",
+      "Run details",
+    ]);
+    expect(section().getByRole("region", { name: "Run details" })).toBeVisible();
+    // The frame's boundary replaces each criterion's own leading divider.
+    expect(sections.querySelector("hr, [role=separator]")).toBeNull();
+    expect(
+      within(section().getByRole("region", { name: "Community connection" })).getByRole("heading", {
+        level: 3,
+        name: "Claims",
+      }),
+    ).toBeVisible();
+  });
+
   it("reads like a recorded assessment: outcome, basis, note, reasoning, criteria, questions, then run details", async () => {
     await open(aiReviewDataFixture({ reviews: [outdatedAiReviewFixture()] }));
 
@@ -464,7 +492,7 @@ describe("AI review in full", () => {
       full.getByRole("heading", { name: "Reasoning" }),
       full.getByRole("region", { name: "Community connection" }),
       full.getByRole("heading", { name: "Questions for the applicant" }),
-      full.getByRole("region", { name: "Run details" }),
+      full.getByRole("heading", { name: "Run details" }),
     ];
     order.slice(1).forEach((element, index) => {
       expect(
