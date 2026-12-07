@@ -1,14 +1,18 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
-import { RetainedDraftNotice } from "@merit/forms";
+import {
+  draftEditorCloseActions,
+  DraftEditorLayout,
+  RetainedDraftNotice,
+  type DraftEditorSlots,
+} from "@merit/forms";
 import { canChangeRecommendation, type Recommendation } from "@merit/recommendations/domain";
 import { Button } from "@merit/ui/button";
 import { DialogContent } from "@merit/ui/dialog";
 import { useEditorFocusRestore } from "@merit/ui/editor-focus";
-import { EditorClose, EditorLoading } from "@merit/ui/editor-loading";
+import { EditorLoading } from "@merit/ui/editor-loading";
 import { Icon } from "@merit/ui/icon";
-import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
 import { Tooltip } from "@merit/ui/tooltip";
 
@@ -93,13 +97,7 @@ type RecommendationEditorProps = {
   ready?: boolean;
   showActionLabel?: boolean;
   onClose?: () => void | Promise<void>;
-  children?: (slots: {
-    summary: ReactNode;
-    editor: ReactNode;
-    action: ReactNode;
-    recoveryAction: ReactNode;
-    closeAction: ReactNode;
-  }) => ReactNode;
+  children?: (slots: DraftEditorSlots) => ReactNode;
   draft?: RecommendationDraft;
   conflict?: RecommendationConflict | null;
   onDraftChange: (draft: RecommendationDraft | undefined, pristine?: boolean) => void;
@@ -122,7 +120,7 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
   } = props;
   const { t } = useTranslation("fundingRecommendations");
   const unavailable = readOnlyReason(application, round);
-  const { editButton, markRestoreFocus } = useEditorFocusRestore();
+  const { editButton, headingRef, markRestoreFocus, withDiscardFocus } = useEditorFocusRestore();
   const editor = useRecommendationEditor({
     application,
     ready,
@@ -138,12 +136,13 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
   const { denied, save } = useDenial(editor);
   const reason = unavailable ?? denied;
   const loading = !ready || !editor.draft;
+  const recoveringDraft = Boolean(unavailable) && editor.canResume;
 
   const action = (
     <RecommendationAction
       application={application}
       disabled={disabled || (!!unavailable && !editor.canResume)}
-      recovering={!!unavailable && editor.canResume}
+      recovering={recoveringDraft}
       showActionLabel={showActionLabel}
       canResume={editor.canResume}
       isOpen={editor.isOpen}
@@ -160,56 +159,40 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
         applicationVersion={application.version}
       />
     );
-  const closeAction = (
-    <EditorClose
-      label={t("editor.close")}
-      onClose={() => void editor.close()}
-      autoFocus={loading}
-      isDisabled={editor.isSaving}
-      iconOnly
+  const { closeAction, inlineCloseAction } = draftEditorCloseActions(t("editor.close"), editor, {
+    loading,
+    composed: Boolean(children),
+  });
+  const writing = editor.isOpen ? (
+    <RecommendationWriting
+      application={application}
+      round={round}
+      reason={reason}
+      ready={ready}
+      draft={editor.draft}
+      conflict={conflict}
+      closeAction={inlineCloseAction}
+      onDraftChange={onDraftChange}
+      onSave={save}
+      close={withDiscardFocus(editor.close, disabled || Boolean(unavailable))}
     />
-  );
-  const writingProps = {
-    isOpen: editor.isOpen,
-    reason,
-    ready,
-    draft: editor.draft,
-    conflict,
-    application,
-    round,
-    onDraftChange,
-    onSave: save,
-    close: editor.close,
-  };
+  ) : null;
 
-  if (children) {
-    return children({
-      summary,
-      action,
-      closeAction,
-      recoveryAction: !!unavailable && editor.canResume ? action : null,
-      editor: renderRecommendationWriting({ ...writingProps, closeAction: null }),
-    });
-  }
   return (
-    <RecommendationSection
-      action={action}
+    <DraftEditorLayout
+      title={t("applications.recommendation")}
+      headerClassName={localStyles.header}
       summary={summary}
-      editor={renderRecommendationWriting({ ...writingProps, closeAction })}
-    />
+      headingRef={headingRef}
+      action={action}
+      closeAction={closeAction}
+      recoveryAction={recoveringDraft ? action : null}
+      editor={writing}
+    >
+      {children}
+    </DraftEditorLayout>
   );
 };
-
-const renderRecommendationWriting = ({
-  isOpen,
-  ...props
-}: Omit<RecommendationFormProps, "initialDraft"> & {
-  isOpen: boolean;
-  reason: Denial | null;
-  ready: boolean;
-  draft?: RecommendationDraft;
-  closeAction: ReactNode;
-}): ReactNode => (isOpen ? <RecommendationWriting {...props} /> : null);
 
 const RecommendationSummaryContent = ({
   recommendation,
@@ -231,27 +214,6 @@ const RecommendationSummaryContent = ({
     <Text as="p" variant="missing">
       {t("applications.notRecommended")}
     </Text>
-  );
-};
-
-const RecommendationSection = ({
-  action,
-  summary,
-  editor,
-}: {
-  action: ReactNode;
-  summary: ReactNode;
-  editor: ReactNode;
-}) => {
-  const { t } = useTranslation("fundingRecommendations");
-  return (
-    <>
-      <div className={localStyles.header}>
-        <SectionHeader title={t("applications.recommendation")} aside={action} />
-      </div>
-      {summary}
-      {editor}
-    </>
   );
 };
 

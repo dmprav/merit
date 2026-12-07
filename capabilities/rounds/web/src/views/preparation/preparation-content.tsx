@@ -4,9 +4,9 @@ import { useTranslation } from "react-i18next";
 import { useFormat } from "@merit/i18n/format";
 import { Badge } from "@merit/ui/badge";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
-import { Reading } from "@merit/ui/layout";
+import { Reading, Stack } from "@merit/ui/layout";
 import { PersonIdentity } from "@merit/ui/person-identity";
-import { SectionHeader } from "@merit/ui/section-header";
+import { Sections, Section } from "@merit/ui/sections";
 import { StatusIndicator } from "@merit/ui/status-indicator";
 import { Text } from "@merit/ui/text";
 import { CalendarDate } from "@merit/ui/timestamp";
@@ -186,49 +186,60 @@ const RoundOverview = ({
 
   return (
     <div className={styles.overview}>
-      {lead && <div className={styles.detailSection}>{lead}</div>}
-      <section className={styles.detailSection}>
-        {preparation?.editing !== "purpose" && (
-          <SectionHeader
-            title={t("round.purpose")}
-            aside={preparation && <RoundEditButton preparation={preparation} section="purpose" />}
-          />
-        )}
-        {preparation?.editing === "purpose" ? (
-          <RoundEditor preparation={preparation} section="purpose" />
-        ) : (
-          <Reading as="p">{round.purpose || t("preparation.purposeUnset")}</Reading>
-        )}
-        {retainedDraft?.("purpose")}
-      </section>
-      <section className={styles.detailSection}>
-        <SectionHeader
+      <Sections>
+        {lead}
+        <Section
+          title={t("round.purpose")}
+          actions={
+            preparation &&
+            preparation.editing !== "purpose" && (
+              <RoundEditButton preparation={preparation} section="purpose" />
+            )
+          }
+        >
+          {preparation?.editing === "purpose" ? (
+            <RoundEditor preparation={preparation} section="purpose" />
+          ) : (
+            <Reading as="p">{round.purpose || t("preparation.purposeUnset")}</Reading>
+          )}
+          {retainedDraft?.("purpose")}
+        </Section>
+        <Section
           title={t("round.criteria")}
-          aside={
+          actions={
             preparation &&
             preparation.editing !== "criteria" && (
               <RoundEditButton preparation={preparation} section="criteria" />
             )
           }
-        />
-        {preparation?.editing === "criteria" ? (
-          <RoundEditor preparation={preparation} section="criteria" />
-        ) : round.criteria.length ? (
-          <ul className={styles.criteria}>
-            {round.criteria.map((criterion, index) => (
-              <li key={index}>
-                <SectionHeader level={3} title={criterion.title} />
-                {criterion.description && <Reading as="p">{criterion.description}</Reading>}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Text as="p" variant="missing">
-            {t("round.noCriteria")}
-          </Text>
-        )}
-        {retainedDraft?.("criteria")}
-      </section>
+        >
+          {preparation?.editing === "criteria" ? (
+            <RoundEditor preparation={preparation} section="criteria" />
+          ) : round.criteria.length ? (
+            <Stack as="dl" gap={3}>
+              {round.criteria.map((criterion, index) => (
+                <Stack key={index} gap={1}>
+                  <dt>
+                    <Reading>
+                      <Text variant="emphasis">{criterion.title}</Text>
+                    </Reading>
+                  </dt>
+                  {criterion.description && (
+                    <dd>
+                      <Reading as="p">{criterion.description}</Reading>
+                    </dd>
+                  )}
+                </Stack>
+              ))}
+            </Stack>
+          ) : (
+            <Text as="p" variant="missing">
+              {t("round.noCriteria")}
+            </Text>
+          )}
+          {retainedDraft?.("criteria")}
+        </Section>
+      </Sections>
     </div>
   );
 };

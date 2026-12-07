@@ -1035,7 +1035,10 @@ test("round overview keeps context visible and links to the right application se
 
   await expect(page.getByText(meeting, { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Community connection", exact: true }),
+    page
+      .getByRole("region", { name: "Assessment criteria" })
+      .getByRole("term")
+      .filter({ hasText: /^Community connection$/ }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: exampleRoundTitle, exact: true })).toBeVisible();
   await expect(page.getByText("Decisions pending", { exact: true })).toBeVisible();

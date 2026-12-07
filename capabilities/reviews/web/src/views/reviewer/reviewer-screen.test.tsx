@@ -453,6 +453,7 @@ it("explains round closure and lets the reviewer discard the unsaved assessment"
   expect(screen.queryByRole("textbox", { name: "Overall reasoning" })).not.toBeInTheDocument();
   await user.click(retained.getByRole("button", { name: "Discard draft" }));
   expect(screen.queryByRole("region", { name: "Unsaved assessment" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Your assessment" })).toHaveFocus();
 });
 
 const withdrawnApplication = () => {

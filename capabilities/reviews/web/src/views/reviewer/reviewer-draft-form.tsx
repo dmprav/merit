@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { RetainedDraftNotice } from "@merit/forms";
@@ -208,7 +208,13 @@ const DraftFields = ({ fields }: { fields: ReturnType<typeof useDraftFields> }) 
 );
 
 /** Retained after access ends so the reviewer can copy writing that never reached the server. */
-export const RetainedDraft = ({ work }: { work: ReviewerWork }) => {
+export const RetainedDraft = ({
+  work,
+  heading,
+}: {
+  work: ReviewerWork;
+  heading?: RefObject<HTMLHeadingElement | null>;
+}) => {
   const { t } = useTranslation("reviewer");
   const fields = useDraftFields(work.draft);
   if (work.canWrite || !work.dirty || !work.draft) {
@@ -225,7 +231,10 @@ export const RetainedDraft = ({ work }: { work: ReviewerWork }) => {
         ...fields.map((field) => `${field.label}\n${field.value}`),
       ].join("\n\n")}
       isDisabled={work.busy}
-      onDiscard={work.discardRetainedDraft}
+      onDiscard={() => {
+        work.discardRetainedDraft();
+        heading?.current?.focus();
+      }}
     >
       <DraftFields fields={fields} />
     </RetainedDraftNotice>

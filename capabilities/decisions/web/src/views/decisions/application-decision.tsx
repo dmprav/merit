@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode } from "react";
+import { type ComponentProps, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { DecisionVersion } from "@merit/decisions/domain";
@@ -58,13 +58,15 @@ export const ApplicationDecision = ({
 export const ApplicationDecisionSummary = ({
   versions,
   action,
+  headingRef,
 }: {
   versions: readonly DecisionVersion[];
   action?: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) => {
   const { t } = useTranslation("committeeDecisions");
   return (
-    <Section title={t("section.title")} actions={action}>
+    <Section title={t("section.title")} actions={action} headingRef={headingRef}>
       <DecisionSummary versions={versions} />
     </Section>
   );

@@ -91,11 +91,29 @@ export const EditableReviewWork = ({
     />
   );
 
+  const feedback: ReviewWorkspace["feedback"] = (focusReading) =>
+    readOnly ? (
+      <RetainedReview
+        work={work}
+        ended
+        onDiscard={() => {
+          work.discard();
+          if (focusReading) {
+            focusReading();
+          } else {
+            reading.heading.current?.focus();
+          }
+        }}
+      />
+    ) : (
+      <ReviewFeedback work={work} />
+    );
+
   const slots = {
     content,
     reading,
     editor,
-    feedback: readOnly ? <RetainedReview work={work} ended /> : <ReviewFeedback work={work} />,
+    feedback,
     active,
     fill: editing,
     editorTitle,
@@ -116,7 +134,7 @@ const ReviewWorkspaceFrame = ({
 }: ReviewWorkspace) => {
   const { t } = useTranslation("reviews");
   return (
-    <ReferenceWorkspace after={feedback}>
+    <ReferenceWorkspace after={feedback?.()}>
       <ReferencePane label={t("reference")}>{content()}</ReferencePane>
       <WorkPane
         label={t("reviewTask")}

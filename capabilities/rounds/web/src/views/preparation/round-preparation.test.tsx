@@ -552,3 +552,36 @@ it("saves a conflicting section once against the reviewed revision", async () =>
     change: { section: "details", purpose: "My conflicting purpose" },
   });
 });
+
+it("shows criteria as title and description entries under the Assessment criteria section", () => {
+  renderPreparation({
+    current: makePreparationRound({
+      purpose: "Support local activities.",
+      criteria: [
+        {
+          id: "7f9c5a52-6a53-4c8a-9a4e-2d5b0b8a1c01",
+          title: "Community need",
+          description: "Who it serves.",
+        },
+        { id: "7f9c5a52-6a53-4c8a-9a4e-2d5b0b8a1c02", title: "Deliverability", description: "" },
+      ],
+    }),
+  });
+
+  const criteria = screen.getByRole("region", { name: "Assessment criteria" });
+  expect(within(criteria).queryByRole("heading", { name: "Community need" })).toBeNull();
+  const need = within(criteria).getByText("Community need");
+  expect(need.closest("dt")).not.toBeNull();
+  expect(within(criteria).getByText("Who it serves.").closest("dd")).not.toBeNull();
+  expect(within(criteria).getByText("Deliverability").closest("dt")?.nextElementSibling).toBeNull();
+});
+
+it("keeps the purpose textbox named while its label is hidden under the section heading", async () => {
+  const user = userEvent.setup();
+  renderPreparation({ current: makePreparationRound({ purpose: "Support local activities." }) });
+
+  await user.click(screen.getByRole("button", { name: "Edit purpose" }));
+
+  expect(screen.getByRole("textbox", { name: "Purpose" })).toBeVisible();
+  expect(screen.getByText("Purpose", { selector: "label" })).toHaveAttribute("data-hidden");
+});
