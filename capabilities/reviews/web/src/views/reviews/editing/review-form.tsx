@@ -16,7 +16,7 @@ import {
 } from "@merit/forms";
 import { assessmentEntrySchema, isEligibleReviewer } from "@merit/reviews/domain";
 import { Button } from "@merit/ui/button";
-import { SectionHeader } from "@merit/ui/section-header";
+import { FieldGroup } from "@merit/ui/field-group";
 import { Text } from "@merit/ui/text";
 
 import type { ReviewProblem } from "../../../contracts/reviews";
@@ -354,28 +354,27 @@ const CriterionNotes = ({
           )?.criteria ?? [];
         const expanded = showNotes || field.state.value.some((item) => item.text.trim());
 
-        return (
-          <section className={styles.criterionNotes} aria-label={t("observations")}>
-            {expanded && field.state.value.length > 0 ? (
-              <>
-                <SectionHeader level={3} title={t("observations")} />
-                {field.state.value.map((observation, index) => (
-                  <form.Field key={index} name={`observations[${index}].text`}>
-                    {(item) => (
-                      <FormTextField
-                        field={item}
-                        label={observation.criterion}
-                        autoFocus={showNotes && index === 0}
-                        onFocus={(event) => event.target.scrollIntoView({ block: "nearest" })}
-                        multiline
-                        rows={3}
-                        maxLength={5000}
-                      />
-                    )}
-                  </form.Field>
-                ))}
-              </>
-            ) : field.state.value.length > 0 || selectedCriteria.length > 0 ? (
+        return expanded && field.state.value.length > 0 ? (
+          <FieldGroup legend={t("observations")}>
+            {field.state.value.map((observation, index) => (
+              <form.Field key={index} name={`observations[${index}].text`}>
+                {(item) => (
+                  <FormTextField
+                    field={item}
+                    label={observation.criterion}
+                    autoFocus={showNotes && index === 0}
+                    onFocus={(event) => event.target.scrollIntoView({ block: "nearest" })}
+                    multiline
+                    rows={3}
+                    maxLength={5000}
+                  />
+                )}
+              </form.Field>
+            ))}
+          </FieldGroup>
+        ) : (
+          <section aria-label={t("observations")}>
+            {field.state.value.length > 0 || selectedCriteria.length > 0 ? (
               <Button
                 variant="quiet"
                 alignment="start"

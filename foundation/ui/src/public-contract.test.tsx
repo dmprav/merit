@@ -24,6 +24,7 @@ import * as dialog from "@merit/ui/dialog";
 import * as disclosure from "@merit/ui/disclosure";
 import * as divider from "@merit/ui/divider";
 import * as editorLoading from "@merit/ui/editor-loading";
+import * as fieldGroup from "@merit/ui/field-group";
 import * as icon from "@merit/ui/icon";
 import * as inlineName from "@merit/ui/inline-name";
 import * as judgment from "@merit/ui/judgment";
@@ -86,6 +87,7 @@ const publicModules = {
   "./dialog": dialog,
   "./disclosure": disclosure,
   "./editor-loading": editorLoading,
+  "./field-group": fieldGroup,
   "./icon": icon,
   "./inline-name": inlineName,
   "./judgment": judgment,

@@ -46,6 +46,10 @@ const dialog = (name: string) => screen.getByRole("dialog", { name });
 it("shows the private draft while a reviewer is writing", async () => {
   const { user } = renderReviewer();
 
+  const notes = within(screen.getByRole("group", { name: "Notes against criteria" }));
+  expect(notes.getByText("Notes against criteria").tagName).toBe("LEGEND");
+  expect(notes.getAllByRole("textbox").length).toBeGreaterThan(0);
+
   expect(screen.getByRole("textbox", { name: "Overall reasoning" })).toHaveValue(
     reviewerPage().draft!.content.reasoning,
   );

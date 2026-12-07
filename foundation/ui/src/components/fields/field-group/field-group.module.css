@@ -1,0 +1,35 @@
+.group {
+  min-width: 0;
+  padding: 0;
+  margin-block-start: var(--space-6);
+  margin-inline: 0;
+  margin-block-end: 0;
+  border: 0;
+}
+
+/* Quiet section heading typography: the group's name outranks the medium-weight field labels. */
+.legend {
+  padding: 0;
+  margin-block-end: var(--space-3);
+  color: var(--foreground);
+  font-size: var(--text-detail);
+  font-weight: var(--weight-heading);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.group[data-described] .legend {
+  margin-block-end: var(--space-1);
+}
+
+.description {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-4);
+}

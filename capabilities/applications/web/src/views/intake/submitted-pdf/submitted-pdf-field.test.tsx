@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -32,6 +32,14 @@ const Editor = ({ upload, initial = [] }: { upload: PdfUpload; initial?: Applica
     </Messages>
   );
 };
+
+it("names the submitted PDFs as a group described by the upload hint", () => {
+  render(<Editor upload={{ mode: "files", stage: vi.fn() }} />);
+
+  const group = screen.getByRole("group", { name: "Submitted PDFs" });
+  expect(group).toHaveAccessibleDescription(/PDF/);
+  expect(within(group).getByRole("button", { name: "Choose PDFs" })).toBeVisible();
+});
 
 it("keeps valid PDFs when a selection includes a non-PDF, oversized file and sixth file", async () => {
   const large = file("large.pdf");

@@ -4,9 +4,9 @@ import { useTranslation } from "react-i18next";
 import { intakeLimits, type ApplicationPdf } from "@merit/applications/domain";
 import { ActionMenu } from "@merit/ui/action-menu";
 import { Button } from "@merit/ui/button";
+import { FieldGroup } from "@merit/ui/field-group";
 import { Inline, Reading, Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
-import { Text } from "@merit/ui/text";
 
 import { samplePdfKeys, type PdfUpload, type SamplePdf } from "../../../contracts/pdf-upload";
 
@@ -29,41 +29,41 @@ export const SubmittedPdfField = (props: PdfFieldProps) => {
 
   const picker = { mode: upload.mode, pending, onSelect: select };
   return (
-    <Stack gap={2} role="group" aria-label={t("pdfs.title")}>
-      <Text variant="emphasis">{t("pdfs.title")}</Text>
-      <Text variant="caption">{t("pdfs.hint")}</Text>
-      {value.map((pdf, index) => (
-        <Inline key={pdf.id}>
-          <Reading prose={false}>{pdf.filename}</Reading>
-          <PdfPicker {...picker} pdf={pdf} triggerRef={pickerRef(index)} />
-          <Button
-            variant="quiet"
-            isDisabled={pending}
-            aria-label={t("pdfs.removeNamed", { name: pdf.filename })}
-            onPress={({ target }) => {
-              if (target === target.ownerDocument.activeElement) {
-                const adjacent = value[index + 1] || value.length === 1 ? index + 1 : index - 1;
-                pickerRefs.current[adjacent]?.focus();
-              }
-              onChange(value.filter((item) => item.id !== pdf.id));
-            }}
-          >
-            {t("pdfs.remove")}
-          </Button>
+    <FieldGroup legend={t("pdfs.title")} description={t("pdfs.hint")}>
+      <Stack gap={2}>
+        {value.map((pdf, index) => (
+          <Inline key={pdf.id}>
+            <Reading prose={false}>{pdf.filename}</Reading>
+            <PdfPicker {...picker} pdf={pdf} triggerRef={pickerRef(index)} />
+            <Button
+              variant="quiet"
+              isDisabled={pending}
+              aria-label={t("pdfs.removeNamed", { name: pdf.filename })}
+              onPress={({ target }) => {
+                if (target === target.ownerDocument.activeElement) {
+                  const adjacent = value[index + 1] || value.length === 1 ? index + 1 : index - 1;
+                  pickerRefs.current[adjacent]?.focus();
+                }
+                onChange(value.filter((item) => item.id !== pdf.id));
+              }}
+            >
+              {t("pdfs.remove")}
+            </Button>
+          </Inline>
+        ))}
+        <Inline>
+          <PdfPicker {...picker} triggerRef={pickerRef(value.length)} />
         </Inline>
-      ))}
-      <Inline>
-        <PdfPicker {...picker} triggerRef={pickerRef(value.length)} />
-      </Inline>
-      {pending && <span role="status">{t("pdfs.uploading")}</span>}
-      {errors.length > 0 && (
-        <Notice tone="danger" appearance="inline" role="alert" as="ul">
-          {errors.map((message) => (
-            <li key={message}>{message}</li>
-          ))}
-        </Notice>
-      )}
-    </Stack>
+        {pending && <span role="status">{t("pdfs.uploading")}</span>}
+        {errors.length > 0 && (
+          <Notice tone="danger" appearance="inline" role="alert" as="ul">
+            {errors.map((message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </Notice>
+        )}
+      </Stack>
+    </FieldGroup>
   );
 };
 

@@ -1,13 +1,13 @@
-import { useId, type RefObject } from "react";
+import { type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { RetainedDraftNotice } from "@merit/forms";
 import type { ReviewerPage } from "@merit/reviews/api";
 import type { ReviewerSubmissionProblem } from "@merit/reviews/domain";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
-import { Reading, Stack } from "@merit/ui/layout";
+import { FieldGroup } from "@merit/ui/field-group";
+import { Reading } from "@merit/ui/layout";
 import { MoneyField } from "@merit/ui/money-field";
-import { SectionHeader } from "@merit/ui/section-header";
 import { Select } from "@merit/ui/select";
 import { TextField } from "@merit/ui/text-field";
 
@@ -138,7 +138,6 @@ const CriterionNotes = ({
   criteria: Criteria;
 }) => {
   const { t } = useTranslation("reviewer");
-  const headingId = useId();
   const observations = reconcileObservations(draft.observations, criteria);
   if (!observations.length) {
     return null;
@@ -148,31 +147,28 @@ const CriterionNotes = ({
     criteria.find((criterion) => criterion.title === note.criterion)?.description;
 
   return (
-    <section className={styles.notes} aria-labelledby={headingId}>
-      <Stack gap={4}>
-        <SectionHeader level={3} id={headingId} title={t("observations")} />
-        {observations.map((observation, index) => (
-          <TextField
-            key={observation.criterionId ?? `${observation.criterion}-${index}`}
-            label={observation.criterion}
-            description={description(observation)}
-            isReadOnly={work.submissionPending}
-            multiline
-            rows={3}
-            maxLength={5000}
-            value={observation.text}
-            onChange={(text) =>
-              work.update({
-                ...draft,
-                observations: observations.map((note, position) =>
-                  position === index ? { ...note, text } : note,
-                ),
-              })
-            }
-          />
-        ))}
-      </Stack>
-    </section>
+    <FieldGroup legend={t("observations")}>
+      {observations.map((observation, index) => (
+        <TextField
+          key={observation.criterionId ?? `${observation.criterion}-${index}`}
+          label={observation.criterion}
+          description={description(observation)}
+          isReadOnly={work.submissionPending}
+          multiline
+          rows={3}
+          maxLength={5000}
+          value={observation.text}
+          onChange={(text) =>
+            work.update({
+              ...draft,
+              observations: observations.map((note, position) =>
+                position === index ? { ...note, text } : note,
+              ),
+            })
+          }
+        />
+      ))}
+    </FieldGroup>
   );
 };
 

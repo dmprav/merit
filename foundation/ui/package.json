@@ -31,6 +31,7 @@
     "./tabs": "./src/components/tabs/tabs.tsx",
     "./text": "./src/components/text/text.tsx",
     "./text-field": "./src/components/fields/text-field/text-field.tsx",
+    "./field-group": "./src/components/fields/field-group/field-group.tsx",
     "./money-field": "./src/components/fields/money-field/money-field.tsx",
     "./search-field": "./src/components/fields/search-field/search-field.tsx",
     "./date-field": "./src/components/fields/date-field/date-field.tsx",

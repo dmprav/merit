@@ -451,7 +451,7 @@ export const CriterionNotes: Story = {
       "The proposal connects people through regular shared activities.",
     );
 
-    await expect(dialog.getByRole("region", { name: "Notes by criterion" })).toBeVisible();
+    await expect(dialog.getByRole("group", { name: "Notes by criterion" })).toBeVisible();
 
     const note = dialog.getByRole("textbox", { name: round.criteria![0]!.title });
 

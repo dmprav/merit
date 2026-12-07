@@ -9,16 +9,17 @@
 }
 
 .section {
+  position: relative;
+  display: flow-root;
   min-width: 0;
-  display: grid;
-  gap: var(--space-3);
 }
 
-.sectionHeading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+/* The actions share the legend's row; the legend keeps its own space above the group. */
+.sectionActions {
+  position: absolute;
+  inset-block-start: calc(var(--space-6) - var(--space-1));
+  inset-inline-end: 0;
+  z-index: 1;
 }
 
 /* Editable details fill the value column so every field shares one width. */
