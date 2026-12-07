@@ -11,7 +11,9 @@ import { z } from "zod";
 import { REPO_ROOT } from "../paths.ts";
 import { typecheckTask } from "./typecheck";
 
-const lintResult = z.object({ diagnostics: z.array(z.object({ code: z.string() })) });
+const lintResult = z.object({
+  diagnostics: z.array(z.object({ code: z.string(), message: z.string() })),
+});
 
 // Two sequential long-running calls need a test budget above their combined 60 seconds.
 const run = (args: string[], input?: string) => {
@@ -346,6 +348,99 @@ it("caps exported contract members at twelve in check:code", () => {
     expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
   });
 }, 65_000);
+
+it("counts imported and inherited contract members once", () => {
+  const source = `import type { SharedFields as Base } from "./base";
+
+type Local = Base & { member0: string };
+
+export type AtLimitOperations = Local;
+
+type Label = "draft" | "final";
+
+export type LabelService = Label;
+
+export type ComposedOperations = Local & { added: string };
+
+export interface InheritedService extends Base {
+  added: string;
+}
+
+export type AliasedDependencies = ComposedOperations;
+`;
+  withSource("contracts.ts", source, (path) => {
+    writeFileSync(
+      join(dirname(path), "base.ts"),
+      `export interface SharedFields {
+${contractMembers(12).join("")}}
+`,
+    );
+    const rejected = run(["lint", "--format", "json", path]);
+
+    expect(rejected.status, rejected.stdout + rejected.stderr).toBe(1);
+    expect(rejected.stdout.match(/merit\(max-contract-members\)/g)).toHaveLength(3);
+    for (const name of ["ComposedOperations", "InheritedService", "AliasedDependencies"]) {
+      expect(rejected.stdout).toContain(`${name} has 13 top-level members (maximum 12)`);
+    }
+  });
+}, 30_000);
+
+it("counts the public members of branded, class-based, and merged contracts", () => {
+  const members = contractMembers(13);
+  const source = `import type { ClassBase, SharedFields } from "./base";
+
+export type LabelService = string;
+
+export type BrandedService = string & SharedFields;
+
+export type AtLimitService = string & Omit<SharedFields, "member12">;
+
+export type GenericLabelService<T extends string | number> = T;
+
+export type GenericAtLimitService<T extends string> = T & Omit<SharedFields, "member12">;
+
+export type GenericBrandedService<T extends string> = T & SharedFields;
+
+export interface InheritedService extends ClassBase {}
+
+export type AliasClassService = ClassBase;
+
+export type PublicClassService = ClassBase & SharedFields;
+
+export interface MergedService {
+${members.slice(0, 7).join("")}}
+
+export interface MergedService {
+${members.slice(7).join("")}}
+`;
+  withSource("contracts.ts", source, (path) => {
+    writeFileSync(
+      join(dirname(path), "base.ts"),
+      `export interface SharedFields {
+${members.join("")}}
+
+export declare class ClassBase {
+${contractMembers(6).join("").replaceAll("  member", "  private hidden")}${contractMembers(6)
+        .join("")
+        .replaceAll("  member", "  protected guarded")}  #hidden;
+  public label: string;
+}
+`,
+    );
+    const rejected = run(["lint", "--format", "json", path]);
+    const output = rejected.stdout + rejected.stderr;
+    expect(rejected.status, output).toBe(1);
+    const messages = lintResult
+      .parse(JSON.parse(rejected.stdout))
+      .diagnostics.map(({ message }) => message);
+    expect(messages, output).toEqual([
+      expect.stringContaining("BrandedService has 13 top-level members (maximum 12)"),
+      expect.stringContaining("GenericBrandedService has 13 top-level members (maximum 12)"),
+      expect.stringContaining("PublicClassService has 14 top-level members (maximum 12)"),
+      expect.stringContaining("MergedService has 13 top-level members (maximum 12)"),
+    ]);
+  });
+}, 30_000);
 
 it.each(["contracts.test.ts", "contracts.stories.tsx", "contracts.fixtures.ts"])(
   "excludes %s from the contract member cap",
