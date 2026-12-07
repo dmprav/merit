@@ -56,12 +56,12 @@ const reviewBudget = async (
     review &&
     JSON.stringify(review.input).length > providerAdmissionLimits.reviewInputCharacters
   ) {
-    return "too_large" as const;
+    return { availability: "too_large" } as const;
   }
   // The size check takes no admission lock. An oversized review waits on nothing but its case.
   const refusal = await reviewAdmissionRefusal(tx, organizationId);
-  if (refusal === "hourly" || refusal === "daily") {
-    return "rate_limited" as const;
+  if (refusal?.reason === "hourly" || refusal?.reason === "daily") {
+    return { availability: "rate_limited", retryAt: refusal.retryAt } as const;
   }
   return null;
 };
@@ -114,7 +114,7 @@ export const acceptAiReviewRun = async (
         ...basis,
       });
       if (budget) {
-        return { result: { status: "not_available", availability: budget } as const };
+        return { result: { status: "not_available", ...budget } as const };
       }
       const row = await insertRun(tx, {
         ...work,

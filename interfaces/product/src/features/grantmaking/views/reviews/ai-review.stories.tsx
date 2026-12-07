@@ -9,7 +9,7 @@ import { ApplicationContainedPreview } from "@merit/grantmaking-web/testing";
 import { roundView } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
 import { aiReviewFixture } from "@merit/reviews-web/testing";
-import { reviewRevisionSchema, type AiReviewAvailability } from "@merit/reviews/domain";
+import { reviewRevisionSchema, type AiReviewPageAvailability } from "@merit/reviews/domain";
 
 import { StoryEnvironment } from "../../../../../tests/storybook";
 import { workspaceAiReviewData } from "../../data/reviews/ai-review-data";
@@ -20,14 +20,17 @@ const provider = { provider: "OpenAI", model: "gpt-5.1" };
 
 const AiReviewPreview = ({
   refreshFailure = false,
+  prepared = false,
   reloaded,
 }: {
   refreshFailure?: boolean;
+  /** Whether a saved review already stands beside the run. */
+  prepared?: boolean;
   /** What the page says once it has been read again, as the server's would after a change. */
-  reloaded?: AiReviewAvailability;
+  reloaded?: AiReviewPageAvailability;
 }) => {
   const client = useQueryClient();
-  const [availability, setAvailability] = useState<AiReviewAvailability>("available");
+  const [availability, setAvailability] = useState<AiReviewPageAvailability>("available");
   // Without assessments the section sits within the first screen, beside the recommendation.
   const application = roundView({
     ...round,
@@ -42,7 +45,7 @@ const AiReviewPreview = ({
   const data = workspaceAiReviewData(client, "alder", "workshop-saturdays", {
     activeRuns: [],
     latestReviewOutcome: null,
-    reviews: [],
+    reviews: prepared ? [aiReviewFixture()] : [],
     availability,
     provider,
   });
@@ -98,7 +101,7 @@ const startRun = async ({ canvas, userEvent }: Context) => {
       "Sends this application's entered fields and the round's criteria to OpenAI (gpt-5.1). Attached PDFs and their filenames stay in Merit. Takes up to about two minutes.",
     ),
   ).toBeVisible();
-  await userEvent.click(section.getByRole("button", { name: "Run AI review" }));
+  await userEvent.click(section.getByRole("button", { name: /^Run (AI review|again)$/ }));
   return section;
 };
 
@@ -142,15 +145,31 @@ export const RateLimitedDuringRun: Story = {
     mocked(startAiReviewRun).mockResolvedValueOnce({
       status: "not_available",
       availability: "rate_limited",
+      retryAt: "2027-01-19T02:30:00Z",
     });
   },
   play: async (context) => {
     const section = await startRun(context);
     const explanation = await section.findByRole("status");
-    await expect(explanation).toHaveTextContent(/reached its Merit AI limit/);
-    await expect(explanation).toHaveTextContent(/Nothing was sent/);
+    await expect(explanation).toHaveTextContent(
+      /Merit AI has reached its shared limit\. Live reviews can resume from .* onward\./,
+    );
+    await expect(explanation).not.toHaveTextContent(/prepared review/);
     await expect(explanation).toHaveFocus();
     await expect(section.queryByRole("button", { name: /Run/ })).not.toBeInTheDocument();
+  },
+};
+
+export const RateLimitedWithPreparedReview: Story = {
+  args: { prepared: true },
+  beforeEach: RateLimitedDuringRun.beforeEach,
+  play: async (context) => {
+    const section = await startRun(context);
+    const explanation = await section.findByRole("status");
+    await expect(explanation).toHaveTextContent(
+      /Merit AI has reached its shared limit\. Live reviews can resume from .* onward\. The prepared review above is unchanged\./,
+    );
+    await expect(section.getByRole("button", { name: /Merit AI/ })).toBeVisible();
   },
 };
 

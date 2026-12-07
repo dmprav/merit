@@ -84,6 +84,22 @@ const addPrecedingApplications = async (
   }
 };
 
+test("the landing invitation leads to the reviewer and MCP guides", async ({ page }) => {
+  await page.goto("/");
+  const invitation = page.getByRole("region", { name: "See how the pieces fit together." });
+  // The request button enables on hydration, so the links below navigate on the client.
+  await expect(
+    invitation.getByRole("button", { name: "Request an invitation", exact: true }),
+  ).toBeEnabled();
+
+  await invitation.getByRole("link", { name: "Reviewers join by invitation", exact: true }).click();
+  await expect(page).toHaveURL(/\/docs\/reviews$/);
+
+  await page.goBack();
+  await invitation.getByRole("link", { name: "through MCP", exact: true }).click();
+  await expect(page).toHaveURL(/\/docs\/mcp$/);
+});
+
 test("deleting preparation returns to the workspace applications list", async ({
   page,
   workspaceDatabase,

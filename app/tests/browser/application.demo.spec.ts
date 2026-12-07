@@ -253,9 +253,9 @@ test(
     await page.goto("/");
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Bring your grantmaking together.",
+      "Grant decisions you can trace back to the evidence.",
     );
-    await expect(page).toHaveTitle("Merit · Bring your grantmaking together.");
+    await expect(page).toHaveTitle("Merit · Grant decisions you can trace back to the evidence.");
     await expect(page.getByText("Fictional workspace, no account needed")).toBeVisible();
 
     const applications = page.getByRole("table", { name: "Applications", exact: true });
@@ -286,6 +286,15 @@ test(
     const request = invitation.getByRole("button", { name: "Request an invitation", exact: true });
 
     await expect(request).toBeEnabled();
+    await expect(
+      invitation.getByText("Cover for a program manager on leave and take a fictional round"),
+    ).toBeVisible();
+    await expect(
+      invitation.getByRole("link", { name: "Reviewers join by invitation", exact: true }),
+    ).toHaveAttribute("href", "/docs/reviews");
+    await expect(
+      invitation.getByRole("link", { name: "through MCP", exact: true }),
+    ).toHaveAttribute("href", "/docs/mcp");
 
     await invitation.screenshot({ path: testInfo.outputPath("marketing-invitation.png") });
     await request.click();
@@ -325,9 +334,10 @@ test(
       "Step into a program manager’s workspace",
     );
     await expect(page.getByText(/You’re preparing funding recommendations/)).toBeVisible();
-    await expect(page.getByText(/Workshop Saturdays has lost its free venue/)).toBeVisible();
+    await expect(page.getByText(/Dana Reed prepared this funding round/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
     await expect(page.getByText(/it remains available for seven days/)).toBeVisible();
-    const example = page.getByRole("button", { name: "Explore the example", exact: true });
+    const example = page.getByRole("button", { name: "Start with what changed", exact: true });
     const browse = page.getByRole("button", { name: "Browse the workspace", exact: true });
     await expect(example).toBeInViewport();
     await expect(browse).toBeInViewport();
@@ -364,7 +374,7 @@ test(
     const workspacePath = new URL(page.url()).pathname.split("/applications/")[0]!;
     await guide.getByRole("link", { name: "Exit demo" }).click();
     await page
-      .getByRole("region", { name: "Bring your grantmaking together." })
+      .getByRole("region", { name: "Grant decisions you can trace back to the evidence." })
       .getByRole("link", { name: "Try the demo", exact: true })
       .click();
 
@@ -441,7 +451,7 @@ test("marketing remains readable with reduced motion and without JavaScript", as
   await expect(page.locator("html")).toHaveCSS("scroll-behavior", "auto");
 
   const action = page
-    .getByRole("region", { name: "Bring your grantmaking together." })
+    .getByRole("region", { name: "Grant decisions you can trace back to the evidence." })
     .getByRole("link", { name: "Try the demo", exact: true });
   await action.focus();
 

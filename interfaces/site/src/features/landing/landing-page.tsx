@@ -1,6 +1,6 @@
 import { useHydrated, useRouteContext } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 import { getExampleRound } from "@merit/grantmaking/examples";
 import { useLocaleSettings } from "@merit/i18n";
@@ -170,6 +170,16 @@ const Invitation = () => {
       <div>
         <h2 id="invitation-title">{t("invitation.title")}</h2>
         <p className={styles.invitationDescription}>{t("invitation.description")}</p>
+        <p className={styles.invitationDescription}>
+          <Trans
+            t={t}
+            i18nKey="invitation.access"
+            components={{
+              reviews: <RoutedLink to="/docs/reviews" />,
+              mcp: <RoutedLink to="/docs/mcp" />,
+            }}
+          />
+        </p>
       </div>
       <div className={styles.invitationActions}>
         <DemoLink />

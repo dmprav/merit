@@ -39,7 +39,7 @@ export const Empty: Story = {
       ),
     ).toBeVisible();
     await expect(args.start).not.toHaveBeenCalled();
-    await userEvent.click(canvas.getByRole("button", { name: "Explore the example" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Start with what changed" }));
     await expect(args.start).toHaveBeenCalledOnce();
     await expect(args.start).toHaveBeenCalledWith(false, true);
   },
@@ -80,7 +80,7 @@ export const Pending: Story = {
 export const BeforeHydration: Story = {
   args: { hydrated: false },
   play: async ({ canvas, userEvent, args }) => {
-    for (const name of ["Explore the example", "Browse the workspace"]) {
+    for (const name of ["Start with what changed", "Browse the workspace"]) {
       const start = canvas.getByRole("button", { name });
       await expect(start).toBeDisabled();
       await userEvent.click(start);

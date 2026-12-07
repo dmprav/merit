@@ -47,6 +47,12 @@ const fill = async (
   );
 };
 
+const minute = 60 * 1000;
+
+/** The refusal's retry time, as milliseconds from now. */
+const retryIn = (refused: { ok: boolean; retryAt?: string }) =>
+  new Date(refused.retryAt ?? Number.NaN).getTime() - Date.now();
+
 it("derives both admission helper identities from the transaction", async ({ database }) => {
   const { rows } = await database.client.query<{ pronargs: number }>(`
     select pronargs from pg_proc where pronamespace = 'public'::regnamespace
@@ -131,14 +137,36 @@ it("admits only one of two concurrent calls for the last workspace slot", async 
   expect(competing).toEqual({ ok: false, reason: "in_flight" });
 });
 
-it("refuses the next call once the hourly cap is reached", async ({ database, runtimeUrl }) => {
-  await fill(database, providerAdmissionLimits.hourly, "0 seconds", true);
-  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "hourly" });
+it("refuses the next call once the hourly cap is reached, until its oldest call ages out", async ({
+  database,
+  runtimeUrl,
+}) => {
+  await fill(database, 1, "50 minutes", true);
+  await fill(database, providerAdmissionLimits.hourly - 1, "5 minutes", true);
+  const refused = await admit(runtimeUrl, actor.userId, "alder");
+  expect(refused).toMatchObject({ ok: false, reason: "hourly" });
+  expect(Math.abs(retryIn(refused) - 10 * minute)).toBeLessThan(minute);
 });
 
 it("refuses the next call once the daily cap is reached", async ({ database, runtimeUrl }) => {
   await fill(database, providerAdmissionLimits.daily, "2 hours", true);
-  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "daily" });
+  const refused = await admit(runtimeUrl, actor.userId, "alder");
+  expect(refused).toMatchObject({ ok: false, reason: "daily" });
+  // Admissions drop a day after they start, and the oldest started two hours ago.
+  expect(Math.abs(retryIn(refused) - 22 * 60 * minute)).toBeLessThan(minute);
+});
+
+it("waits for the day, not the hour, when both caps are full", async ({ database, runtimeUrl }) => {
+  await fill(
+    database,
+    providerAdmissionLimits.daily - providerAdmissionLimits.hourly,
+    "2 hours",
+    true,
+  );
+  await fill(database, providerAdmissionLimits.hourly, "30 minutes", true);
+  const refused = await admit(runtimeUrl, actor.userId, "alder");
+  expect(refused).toMatchObject({ ok: false, reason: "hourly" });
+  expect(Math.abs(retryIn(refused) - 22 * 60 * minute)).toBeLessThan(minute);
 });
 
 it("drops admissions older than a day before counting the budget", async ({
