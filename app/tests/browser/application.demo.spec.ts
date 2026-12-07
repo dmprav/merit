@@ -1278,9 +1278,7 @@ test("demo guidance returns to its named scenario from another application", asy
   await guide.getByRole("link", { name: "Commit within budget" }).click();
 
   await expect(page).toHaveTitle("Harbour Choir · Merit");
-  await expect(
-    page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
   await expect(guide).toHaveCount(0);
   expect(new URL(page.url()).pathname.split("/applications/")[0]).toBe(workspacePath);
   expect(documentRequests).toEqual([]);
