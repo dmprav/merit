@@ -72,6 +72,19 @@ it("shows the private draft while a reviewer is writing", async () => {
   expect(screen.queryByRole("link", { name: "Ask a question by email" })).not.toBeInTheDocument();
 });
 
+it("updates only the criterion note being written", async () => {
+  const { user } = renderReviewer();
+  const notes = within(screen.getByRole("group", { name: "Notes against criteria" }));
+  const [first, second] = notes.getAllByRole("textbox");
+  const firstBefore = (first as HTMLTextAreaElement).value;
+  const secondBefore = (second as HTMLTextAreaElement).value;
+
+  await user.type(first!, "Weekly meals bring neighbours together.");
+
+  expect(first).toHaveValue(`${firstBefore}Weekly meals bring neighbours together.`);
+  expect(second).toHaveValue(secondBefore);
+});
+
 it("keeps the assigned PDF viewer and assessment mounted across reference choices", async () => {
   const page = reviewerPage();
   page.material!.submission!.pdfs = submittedPdfs;
