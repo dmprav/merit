@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterContextProvider,
 } from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -153,6 +153,28 @@ it("closes a decision draft when the round ends and keeps the application readab
   expect(screen.queryByRole("button", { name: /Record decision/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
   expect(data.decision.save).not.toHaveBeenCalled();
+});
+
+it("sets the recommendation, the decision and its budget impact apart while a decision is edited", async () => {
+  const user = userEvent.setup();
+  const data = dataFor("first");
+  const recommendation = data.application.managerRecommendation;
+  expect(recommendation).not.toBeNull();
+  renderApplication(data);
+
+  await user.click(
+    screen.getByRole("button", { name: `Record decision for ${data.application.title}` }),
+  );
+
+  const form = within(screen.getByRole("form", { name: /Record decision for/ }));
+  expect(form.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
+    "Manager recommendation",
+    "Decision",
+    "Budget impact",
+  ]);
+  const section = within(form.getByRole("region", { name: "Manager recommendation" }));
+  expect(section.getByText(recommendation!.reasoning)).toBeVisible();
+  expect(section.getByText(/proposed$/)).toBeVisible();
 });
 
 it.each([

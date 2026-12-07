@@ -22,7 +22,9 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
   `Local Connections <year>`; seeded copies name the funded year) to reach `/app/$workspaceSlug/rounds/$roundRef`.
 - **Seeded round history:** the round's **Budget history** (open **Edit budget**)
   holds one change, €70,000 to €60,000 by Dana Reed with the reason about the winter hardship
-  fund; **Activity** lists **Round budget changed** and **Round criteria changed**. Sam Morgan's
+  fund; **Activity** lists **Round budget changed** and **Round criteria changed**, each
+  recommendation, Neighbour Table's decision and its amendment (credited to Dana Reed), and
+  Tomás Byrne's Workshop Saturdays revision. Sam Morgan's
   Neighbour Table review shows **Criteria changed since this assessment**; Workshop Saturdays'
   application history is credited to Tomás Byrne.
 - **Workspace activity:** open main navigation and click **Activity**
@@ -48,7 +50,8 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
       `textbox[name="Reviewer guidance"]`, `button[name="Save changes"]`
   - Add application inside `Applications` tab: `button[name="Add application"]`
 - **Committee decisions:** in the demo round, open **Neighbour Table**. The saved
-  **Fund** decision commits €24,000. Use `button[name="Change decision for Neighbour Table"]`
+  decision, **Fund with conditions** after an amendment the day after **Fund**, commits €24,000;
+  its history shows both versions with **Why it changed**. Use `button[name="Change decision for Neighbour Table"]`
   to open the editor. On an undecided application use **Record decision**. Choose
   **Fund with conditions** to show the conditions field and inspect **Budget preview**.
   **Save decision** records a version and requires an explanation for an amendment.
@@ -56,7 +59,9 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
   Inspect `dialog[name="End round"]` for unsettled outcomes and outstanding reviews.
   **Confirm conditions met** applies to the current award version. For a closure check,
   create a disposable round and confirm **End round permanently**. Find it under
-  **Funding rounds → Ended** and verify its editing controls have disappeared.
+  **Funding rounds → Ended** and verify its editing controls have disappeared and its
+  overview shows `region[name="How the round closed"]`. The demo's last-year round is
+  already ended.
 - **Navigation & Activity:**
   - Main navigation (desktop sidebar `complementary`, mobile drawer `dialog` via
     `button[name="Open navigation"]`): `link[name="Funding rounds"]`,

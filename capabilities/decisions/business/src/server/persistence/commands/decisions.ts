@@ -7,7 +7,8 @@ import type { Transaction } from "@merit/db";
 import type { Provenance } from "@merit/identity";
 import { decodeMoney } from "@merit/money";
 
-import { parseDecision, type Decision } from "../../../domain/decision";
+import type { Decision, DecisionInput } from "../../../domain/decision";
+import { checkDecisionChange } from "../../../domain/decision-change";
 import {
   decisionDataSchema,
   decodeCommitmentContext,
@@ -16,6 +17,7 @@ import {
 import { encodeDecision } from "../../../domain/encoding";
 import { readDecisionHead, readRoundCommitments } from "../projections";
 import { committeeDecisionVersions } from "../schema";
+import { recordDecisionVersionEvent } from "./audit-events";
 
 export const readDecisionState = async (
   db: Transaction,
@@ -36,6 +38,8 @@ export const readDecisionState = async (
     decisionRevision: head?.revision ?? 0,
     title: row.title,
     roundId: row.roundId,
+    withdrawn: row.withdrawn,
+    roundEnded: row.roundEnded,
     application: {
       version: materialVersionSchema.parse(row.applicationVersion),
       intakeStatus: row.intakeStatus,
@@ -95,24 +99,121 @@ export const writeDecision = async (
   return true;
 };
 
-/** Inserts a trusted, authored first decision; the example author stands in for the recorder. */
+type PreparedDecisionTarget = {
+  organizationId: string;
+  caseId: string;
+  /** The user credited with recording the version and its audit event. */
+  actorUserId: string;
+};
+
+type PreparedDecisionCase = { title: string; roundId: string };
+
+/** Rejects a prepared write to a case whose round has ended or whose application is withdrawn. */
+export const assertPreparedCaseOpen = (
+  state: { roundEnded: boolean; withdrawn: boolean } | null | undefined,
+) => {
+  if (state?.roundEnded) {
+    throw new Error("The prepared round has already ended.");
+  }
+  if (state?.withdrawn) {
+    throw new Error("The prepared application was withdrawn.");
+  }
+};
+
+/** Inserts a prepared version and the audit event a saved version writes, dated when recorded. */
+const insertPreparedDecisionVersion = async (
+  tx: Transaction,
+  target: PreparedDecisionTarget,
+  funding: PreparedDecisionCase,
+  version: { revision: number; decision: Decision },
+) => {
+  const { decision } = version;
+  const provenance = decision.recorder.provenance ?? null;
+  await tx.insert(committeeDecisionVersions).values({
+    caseId: target.caseId,
+    revision: version.revision,
+    ...decisionColumns(decision, { userId: target.actorUserId, provenance }),
+  });
+  await recordDecisionVersionEvent(tx, {
+    organizationId: target.organizationId,
+    actor: { userId: target.actorUserId, provenance },
+    applicationId: target.caseId,
+    title: funding.title,
+    roundId: funding.roundId,
+    revision: version.revision,
+    decision,
+    recordedAt: new Date(decision.recordedAt),
+  });
+};
+
+/**
+ * Inserts a trusted, authored first decision and the audit event recording it; the example
+ * author stands in for the recorder.
+ */
 export const insertDemoDecision = async (
-  db: Transaction,
-  value: { caseId: string; content: unknown; actorUserId?: string },
+  tx: Transaction,
+  value: PreparedDecisionTarget & { content: unknown },
 ) => {
   const decision = decodeDecision(decisionDataSchema.parse(value.content));
+  const row = await readDecisionState(tx, value.organizationId, value.caseId);
+  if (!row) {
+    throw new Error("Prepared decision case not found.");
+  }
+  assertPreparedCaseOpen(row);
   // A seeded decision obeys the rules a saved one does, such as no date after the recording.
   const { outcome, amount, conditions, reason, decidedBy, decisionDate } = decision;
-  const content = { outcome, amount, conditions, reason, decidedBy, decisionDate };
-  if (!parseDecision(content, decision.recordedAt).ok) {
-    throw new Error("The demo decision breaks the decision rules");
+  const checked = checkDecisionChange({
+    current: null,
+    input: { outcome, amount, conditions, reason, decidedBy, decisionDate },
+    recordedAt: decision.recordedAt,
+    recorder: decision.recorder,
+    applicationVersion: decision.applicationVersion,
+    application: row.application,
+    round: { budget: row.round.budget, committed: row.round.totals.committed },
+  });
+  if (checked.status !== "ok") {
+    throw new Error(`The demo decision was rejected: ${checked.status}`);
   }
-  await db.insert(committeeDecisionVersions).values({
-    caseId: value.caseId,
+  await insertPreparedDecisionVersion(tx, value, row, {
     revision: 1,
-    ...decisionColumns(decision, {
-      userId: value.actorUserId ?? null,
-      provenance: decision.recorder.provenance ?? null,
-    }),
+    decision: checked.decision,
+  });
+};
+
+/**
+ * A dated amendment to a prepared decision, replayed through the rules a saved amendment meets:
+ * the change needs its explanation, the application must be ready, and the round must still
+ * cover the commitment. It appends the next version and writes the `decision.amended` event.
+ */
+export const amendPreparedDecision = async (
+  tx: Transaction,
+  value: PreparedDecisionTarget & {
+    /** The amended content with its explanation; the recorder is credited with the version. */
+    amendment: DecisionInput;
+    recorderName: string;
+    recordedAt: Date;
+  },
+) => {
+  const row = await readDecisionState(tx, value.organizationId, value.caseId);
+  if (!row?.current) {
+    throw new Error("The prepared decision to amend was not found.");
+  }
+  assertPreparedCaseOpen(row);
+  const recordedAt = value.recordedAt.toISOString();
+  const checked = checkDecisionChange({
+    current: row.current,
+    input: value.amendment,
+    recordedAt,
+    recorder: { userId: value.actorUserId, name: value.recorderName },
+    applicationVersion: row.application.version,
+    application: row.application,
+    round: { budget: row.round.budget, committed: row.round.totals.committed },
+  });
+  if (checked.status !== "ok") {
+    throw new Error(`The prepared decision amendment was rejected: ${checked.status}`);
+  }
+  await insertPreparedDecisionVersion(tx, value, row, {
+    revision: row.decisionRevision + 1,
+    decision: checked.decision,
   });
 };

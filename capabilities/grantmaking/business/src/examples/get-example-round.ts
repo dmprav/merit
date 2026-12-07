@@ -2,7 +2,7 @@ import { commitmentOf } from "@merit/decisions/domain";
 import { sum } from "@merit/money";
 
 import { roundView } from "../api/queries/round-view";
-import { fundingRoundOverviewSchema } from "../domain/model";
+import { fundingRoundOverviewSchema, type FundingRoundOverview } from "../domain/model";
 import {
   exampleDayOffset,
   exampleYearOffset,
@@ -12,20 +12,28 @@ import {
   shiftYears,
 } from "./dated-example";
 import {
-  exampleDecisions,
+  currentExampleDecision,
+  exampleDecisionHistory,
   exampleMeetingDate,
   exampleProjectsStart,
   exampleRound,
 } from "./example-data";
 
-/** The example dated relative to `seededAt`, with its title and project periods in the funded year. */
-const seededExampleRound = (seededAt: Date) => {
+/** How far a copy seeded at `seededAt` moves the authored examples' dates and year-bearing text. */
+export const exampleDating = (seededAt: Date) => {
   const days = exampleDayOffset(exampleRound.snapshotDate, seededAt);
-  const years = exampleYearOffset(
-    exampleProjectsStart,
-    shiftCalendarDate(exampleMeetingDate, days),
-  );
-  const dated = fundingRoundOverviewSchema.parse(shiftCalendarDates(exampleRound, days));
+  return {
+    days,
+    years: exampleYearOffset(exampleProjectsStart, shiftCalendarDate(exampleMeetingDate, days)),
+  };
+};
+
+/** An authored round dated by `dating`, with its title and project periods in the funded year. */
+export const datedExampleOverview = (
+  overview: FundingRoundOverview,
+  { days, years }: ReturnType<typeof exampleDating>,
+): FundingRoundOverview => {
+  const dated = fundingRoundOverviewSchema.parse(shiftCalendarDates(overview, days));
   return {
     ...dated,
     title: shiftYears(dated.title, years),
@@ -35,9 +43,11 @@ const seededExampleRound = (seededAt: Date) => {
 
 /** The authored example, or with `seededAt` its copy dated relative to that moment. */
 export const getExampleRound = (seededAt?: Date) => {
-  const committed = sum(Object.values(exampleDecisions).map((decision) => commitmentOf(decision)));
+  const committed = sum(
+    Object.keys(exampleDecisionHistory).map((id) => commitmentOf(currentExampleDecision(id))),
+  );
   const authored = fundingRoundOverviewSchema.parse(
-    seededAt ? seededExampleRound(seededAt) : exampleRound,
+    seededAt ? datedExampleOverview(exampleRound, exampleDating(seededAt)) : exampleRound,
   );
   const round = roundView(authored, committed);
   if (round.budget === null || round.meetingDate === null || round.totals.remaining === null) {

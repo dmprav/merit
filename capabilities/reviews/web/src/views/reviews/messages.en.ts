@@ -61,6 +61,7 @@ export const en = {
   reviewerUnavailable: "Reviewer details unavailable",
   reviewerNotSelected: "No reviewer selected",
   selectReviewer: "Select a reviewer",
+  chooseDifferentReviewer: "Choose a different reviewer to save this draft.",
   resume: "Resume editing",
   quickRequestHint: "Choose a reviewer to record a request. No message is sent.",
   requestConflict: "The application or review work changed. Check the request before trying again.",

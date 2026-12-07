@@ -77,12 +77,15 @@ and timestamps automatically. A change note is optional, and the manager does no
 have to classify the correction.
 
 Reviewers amend their own authenticated submissions with an explanation. Managers
-cannot edit those submissions or fulfil an invited assignment on the reviewer’s behalf.
+can request a follow-up from the reviewer. Managers cannot edit or record a
+follow-up assessment on an authenticated submission, or fulfil an invited
+assignment on the reviewer’s behalf.
 
-**Record follow-up assessment** captures a later judgment received from the reviewer,
-optionally fulfilling a follow-up request. Preserve the earlier assessment and its
-basis. Show the latest assessment first with earlier judgments and edit history
-available. Neither action makes the recording manager the author of the judgment.
+Use **Record follow-up assessment** on a manager-recorded assessment to capture
+a later judgment received from the reviewer, optionally fulfilling a follow-up
+request. Preserve the earlier assessment and its basis. Show the latest assessment
+first with earlier judgments and edit history available. Identify the manager who
+records or corrects the assessment separately from the reviewer.
 
 ## Ask Merit AI for another perspective
 
@@ -122,20 +125,23 @@ Runs happen only on request through the web or the `run_ai_review` MCP tool,
 and only when all of these hold. Otherwise the application page explains why and the
 tool returns `not_available` with the reason:
 
-| Reason                  | Meaning                                                                                        |
-| ----------------------- | ---------------------------------------------------------------------------------------------- |
-| `round_ended`           | The funding round has ended.                                                                   |
-| `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace.           |
-| `provider_unconfigured` | The server has no model provider.                                                              |
-| `withdrawn`             | Withdrawn applications are not reviewed.                                                       |
-| `rate_limited`          | The workspace has reached its Merit AI limit. Nothing was sent. A later request can run again. |
-| `too_large`             | The application is too long to review in one pass. Nothing was sent.                           |
+| Reason                  | Meaning                                                                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `round_ended`           | The funding round has ended.                                                                                                                       |
+| `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace.                                                               |
+| `provider_unconfigured` | The server has no model provider.                                                                                                                  |
+| `withdrawn`             | Withdrawn applications are not reviewed.                                                                                                           |
+| `rate_limited`          | The workspace has reached its hourly or daily Merit AI limit. Nothing was sent. The refusal says when the oldest call in the full window ages out. |
+| `too_large`             | The application is too long to review in one pass. Nothing was sent.                                                                               |
 
 The page shows outstanding runs after a reload. Managers can cancel a queued or running review,
-or leave the page and return to its result. A run takes up to about two minutes. The workspace
-shares one Merit AI budget with the assistant: 2 calls in flight, 60 in the last hour, and 300
-in the last 24 hours. An application whose review input is longer than 400,000 characters is
-refused whole. If the provider fails, times out, or returns
+or leave the page and return to its result. The workspace shares two provider slots with the
+assistant. When both slots are busy, a review stays queued until it can take a slot. Once it
+starts, a review can take about two minutes. The workspace can start 60 calls per rolling hour
+and 300 per rolling 24-hour period. If either budget runs out while a review is queued, the review
+fails before sending anything and reports the same time, when the oldest call in the full window
+ages out. An application whose review input is longer than 400,000
+characters is refused whole. If the provider fails, times out, or returns
 output that does not validate, **nothing is saved** and the manager can try again.
 Permission and availability, including round end, are checked again before sending and before saving. The saved review
 records the application and criteria versions selected when the run was accepted, the

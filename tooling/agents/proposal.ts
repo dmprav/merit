@@ -8,7 +8,8 @@ import {
   parseProposalMarker,
   extractLinkedIssueNumbers,
 } from "../verification/agent-policy.ts";
-import { type GitHubIssueClient, createGitHubIssueClient } from "./github.ts";
+import { type GitHubIssueClient, createGitHubIssueClient, resolveRepoIdentity } from "./github.ts";
+import type { RepoIdentity } from "./github/transport.ts";
 import { type ExistingIssueSummary, findDuplicateProposal } from "./proposal/duplicates.ts";
 import {
   type ProposalInput,
@@ -176,7 +177,8 @@ export const fileProposal = (
   {
     dryRun,
     verifyEvidence,
-  }: { dryRun: boolean; verifyEvidence: (evidence: ProposalEvidence) => void },
+    repo,
+  }: { dryRun: boolean; verifyEvidence: (evidence: ProposalEvidence) => void; repo?: RepoIdentity },
 ): ProposalOutcome => {
   proposal.evidence.forEach(verifyEvidence);
   const { depth, issue: parentIssue } = resolveProposalParent(client, proposal);
@@ -187,7 +189,7 @@ export const fileProposal = (
   });
   const { tier, reasons } = classification;
   const targetLabel = targetLabelFor(proposal, depth);
-  const markdown = renderProposalMarkdown(proposal, classification, depth);
+  const markdown = renderProposalMarkdown(proposal, classification, depth, repo);
   const labels = selectProposalLabels(proposal, depth);
 
   if (dryRun) {
@@ -218,9 +220,18 @@ const runCli = () => {
   const rawInput = filePath ? readFileSync(filePath, "utf8") : readFileSync(0, "utf8");
   const proposal = proposalInputSchema.parse(JSON.parse(rawInput));
 
-  const client = createGitHubIssueClient({ repoRoot: REPO_ROOT });
+  let repo: RepoIdentity | undefined;
+  try {
+    repo = resolveRepoIdentity(REPO_ROOT);
+  } catch (error) {
+    if (!dryRun) {
+      throw error;
+    }
+  }
+  const client = createGitHubIssueClient({ repoRoot: REPO_ROOT, repo });
   const outcome = fileProposal(client, proposal, {
     dryRun,
+    repo,
     verifyEvidence: (evidence) => verifyEvidenceBranch(REPO_ROOT, evidence),
   });
   console.log(

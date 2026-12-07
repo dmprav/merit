@@ -1,6 +1,21 @@
 import { expect, it } from "vite-plus/test";
 
-import { normalizeMoneyInput } from "./input";
+import { hasExcessMoneyInputPrecision, moneyInput, normalizeMoneyInput } from "./input";
+
+it.each(["12.345", "12,345", " 1,234.567 ", ".123", `${"9".repeat(28)}.123`])(
+  "identifies %s as rejected only for precision",
+  (input) => {
+    expect(moneyInput(input)).toBeNull();
+    expect(hasExcessMoneyInputPrecision(input)).toBe(true);
+  },
+);
+
+it.each(["12.34", "€12.345", "-12.345", "12,34.567", `${"9".repeat(29)}.123`])(
+  "does not identify %s as rejected only for precision",
+  (input) => {
+    expect(hasExcessMoneyInputPrecision(input)).toBe(false);
+  },
+);
 
 it.each([
   ["28000", "28000.00"],

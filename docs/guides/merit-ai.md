@@ -63,14 +63,14 @@ before checking a message. The resulting message must contain 1 to 16,000 charac
   hourly by default. A replacement worker can resume a step after its lease
   expires. The worker checks permissions and consent during model requests
   and aborts the request when either is lost.
-- Closing a tab detaches its reader. Stop ends further assistant work, while an
-  invitation already handed to delivery can still send. A stopped conversation
-  can report the outcome or retry an eligible failed delivery without starting a
-  new model turn. Retrying another eligible failed write requires fresh approval
-  and returns the conversation to Stopped after recording the outcome. A retry
-  of an email Stop left unconfirmed still only resends the
-  email after a later turn completes. Resending an expired or revoked invitation
-  remains unavailable.
+- Closing a tab detaches its reader. Stop ends further assistant work. An
+  invitation already handed to delivery can still send, and the conversation
+  records the outcome. In a completed or stopped conversation, **Retry** resends
+  an eligible failed email from the latest or any earlier turn and records its
+  outcome without starting a model turn. A running turn or one awaiting approval
+  blocks retry. Retrying another eligible failed write from Stopped requires
+  fresh approval and returns the conversation to Stopped after recording the
+  outcome. Resending an expired or revoked invitation remains unavailable.
   The [email guide](emails.md#ownership-and-delivery) explains delivery states.
 - Withdrawing workspace consent stops running turns and cancels outstanding
   reviews. Restoring consent allows a committed delivery to settle and leaves
@@ -132,6 +132,15 @@ requests. Known usage settles the reservation, and an unknown charge keeps the
 reserved amount through the applicable windows. A demo reset cannot refund the
 shared allowance. Historical conversations and saved reviews remain readable
 when a new request has to wait.
+
+Every refusal that comes from the shared allowance says when it ends. The
+spending limit reports the time its window frees. The hourly and daily call
+limits report when the oldest call in the full window ages out, read from the
+same admission rows under the same lock as the count; if both are full, the
+later time applies. A call refused for a busy slot carries no time. The chat and
+the AI review panel show this time as "Merit AI has reached its shared limit",
+and a demo chat adds that the prepared AI reviews are still available; the AI
+review panel adds that the prepared review is unchanged when one exists.
 
 Set a provider and a priced model for each feature. The initial rate table
 covers Claude Haiku 5.5, Claude Sonnet 5.5, GPT-4.1, GPT-4.1 mini and GPT-5.4.

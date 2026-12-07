@@ -37,6 +37,8 @@ const readPullFiles = (
   return files.length >= MAX_LISTED_PULL_FILES ? null : files;
 };
 
+const mergeResultSchema = z.object({ merged: z.boolean(), message: z.string() });
+
 export const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext) => ({
   getPull: (number: number): RestPull =>
     toRestPull(restPullSchema.parse(api([endpoint(`pulls/${number}`)]))),
@@ -63,12 +65,17 @@ export const restPullOperations = ({ repo, endpoint, api, paginate, send }: Rest
       .parse(api([endpoint(`pulls/${prNumber}/ccr/review_threads`)]))
       .map((thread) => ({ resolved: thread.resolved, commentIds: thread.comment_ids })),
 
-  /** Turns on squash auto-merge, through the cloud session proxy's `ccr` endpoint. */
-  enableAutoMerge: (prNumber: number) => {
-    send("PUT", endpoint(`pulls/${prNumber}/ccr/auto_merge`), ["merge_method=squash"]);
+  /** GitHub rejects the squash merge if the head moved after the dispatcher read it. */
+  squashMerge: (prNumber: number, headSha: string) => {
+    const result = mergeResultSchema.parse(
+      send("PUT", endpoint(`pulls/${prNumber}/merge`), ["merge_method=squash", `sha=${headSha}`]),
+    );
+    if (!result.merged) {
+      throw new Error(result.message);
+    }
   },
 
-  /** Turns auto-merge off, through the same endpoint. */
+  /** Cancels native auto-merge through the cloud session proxy. */
   disableAutoMerge: (prNumber: number) => {
     send("DELETE", endpoint(`pulls/${prNumber}/ccr/auto_merge`));
   },
@@ -144,7 +151,12 @@ export const restCheckOperations = ({ endpoint, api, paginate }: RestContext) =>
       endpoint(`commits/${sha}/check-runs?per_page=${REST_PAGE_SIZE}`),
       restCheckRunsPageSchema,
     ).flatMap((page) =>
-      page.check_runs.map(({ completed_at: completedAt, ...run }) => ({ ...run, completedAt })),
+      page.check_runs.map(({ completed_at: completedAt, started_at: startedAt, app, ...run }) => ({
+        ...run,
+        completedAt,
+        ...(startedAt === undefined ? {} : { startedAt }),
+        ...(app ? { appId: app.id } : {}),
+      })),
     ),
     statuses: paginate(
       endpoint(`commits/${sha}/status?per_page=${REST_PAGE_SIZE}`),

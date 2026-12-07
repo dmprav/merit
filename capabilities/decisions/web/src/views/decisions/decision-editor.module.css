@@ -13,7 +13,3 @@
   gap: var(--space-4);
   align-items: start;
 }
-
-.budgetContext {
-  padding-block-start: var(--space-2);
-}

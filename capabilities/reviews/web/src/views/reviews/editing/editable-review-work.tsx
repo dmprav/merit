@@ -77,6 +77,7 @@ export const EditableReviewWork = ({
     disabled: taskDisabled,
     workspaceSlug: data.workspaceSlug,
     readOnly,
+    reviewHeading: reading.heading,
   });
 
   const content = (inspectVersion = onInspectVersion) => (

@@ -90,3 +90,17 @@ export const readRoundBudgetHistory = async (
     nextCursor,
   };
 };
+
+/**
+ * The name recorded with the round's `round.ended` event, or null when the round never ended or
+ * the event names nobody. Callers authorize the round in the same transaction.
+ */
+export const readRoundEndedBy = async (db: Database, organizationId: string, roundId: string) => {
+  const [row] = await db
+    .select({ name: auditEvents.actorName })
+    .from(auditEvents)
+    .where(and(roundEvents(organizationId, roundId), eq(auditEvents.action, roundAuditActions.end)))
+    .orderBy(...auditOrder)
+    .limit(1);
+  return row?.name ?? null;
+};

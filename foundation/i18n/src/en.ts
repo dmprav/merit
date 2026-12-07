@@ -38,6 +38,7 @@ export const common = {
   demoWorkspace: "{{name}} (demo)",
 
   euros: "Euros",
+  invalidMoneyInput: "Amount unchanged. Enter an amount such as 1234.50.",
   date: {
     choose: "Choose date for {{label}}",
     previousMonth: "Previous month",

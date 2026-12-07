@@ -8,6 +8,14 @@ import {
   type AssistantReceipt,
 } from "./tools";
 
+/** Why a turn failed: the shared allowance ran out (and when it frees up), or one step broke. */
+export const failure = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("limit"), retryAt: z.iso.datetime() }),
+  z.object({ kind: z.literal("step") }),
+]);
+
+export type ConversationFailure = z.infer<typeof failure>;
+
 const fields = z.record(z.string(), z.unknown());
 const source = assistantCitationSchema.extend({ key: z.string() });
 const observation = z.object({ name: z.string(), input: fields, result: fields });
@@ -89,7 +97,7 @@ export const conversationState = z.object({
   lastInteractionAt: z.iso.datetime().optional(),
   steps: z.number().int().nonnegative(),
   error: z.string().optional(),
-  retryAt: z.iso.datetime().optional(),
+  failure: failure.optional(),
   modelAttempt: z
     .object({
       id: z.string(),
@@ -116,6 +124,22 @@ export const turnCount = (state: ConversationState) => {
 };
 
 export type Action = z.infer<typeof action>;
+
+/** Record a failed turn's message and kind together, replacing any earlier failure. */
+export const failTurn = (
+  state: ConversationState,
+  error: string,
+  reason: ConversationFailure = { kind: "step" },
+) => {
+  state.error = error;
+  state.failure = reason;
+};
+
+/** Forget the last failed turn's message and kind together. */
+export const clearFailure = (state: ConversationState) => {
+  delete state.error;
+  delete state.failure;
+};
 
 export const initialState = (): ConversationState => ({
   messages: [],
@@ -251,7 +275,7 @@ export const publicState = (state: ConversationState, allowRetry: boolean) => ({
     .filter((entry) => entry.role === "tool")
     .map(({ name, result, citations }) => ({ name, status: result.status, citations })),
   error: state.error,
-  ...(state.retryAt && { retryAt: state.retryAt }),
+  ...(state.failure && { failure: state.failure }),
 });
 
 /**

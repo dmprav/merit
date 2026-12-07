@@ -20,6 +20,7 @@ export const reviewItemActions = ({
   disabled,
   workspaceSlug,
   readOnly,
+  reviewHeading,
 }: {
   work: ReturnType<typeof useReview>;
   participation: ReturnType<typeof useManagerReviewers>;
@@ -27,6 +28,7 @@ export const reviewItemActions = ({
   disabled: boolean;
   workspaceSlug: string;
   readOnly: boolean;
+  reviewHeading: RefObject<HTMLHeadingElement | null>;
 }) => {
   if (readOnly) {
     return {};
@@ -40,15 +42,17 @@ export const reviewItemActions = ({
       work={work}
       onStart={start}
       disabled={actionsDisabled}
+      reviewHeading={reviewHeading}
     />
   );
 
   const requestActions = (request: ReviewState["requests"][number]) => (
     <RequestActions
       request={request}
-      assigned={Boolean(
-        participation?.assignments.some((assignment) => assignment.requestId === request.id),
-      )}
+      canRecord={
+        !work.reviewerAuthoredContactIds.includes(request.contactId) &&
+        !participation?.assignments.some((assignment) => assignment.requestId === request.id)
+      }
       work={work}
       onStart={start}
       disabled={actionsDisabled || Boolean(participation && !participation.loaded)}
@@ -64,13 +68,40 @@ const AssessmentActions = ({
   work,
   onStart,
   disabled,
+  reviewHeading,
 }: {
   assessment: ReviewState["assessments"][number];
   work: ReturnType<typeof useReview>;
   onStart: ReturnType<typeof useReview>["start"];
   disabled: boolean;
+  reviewHeading: RefObject<HTMLHeadingElement | null>;
 }) => {
   const { t } = useTranslation("reviews");
+  const restoreFocus = useRef(false);
+  const items = assessmentItems(assessment, work.pending, t);
+  const hasActions = items.length > 0;
+  useEffect(() => {
+    if (hasActions || !restoreFocus.current) {
+      return;
+    }
+    restoreFocus.current = false;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body) {
+        reviewHeading.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hasActions, reviewHeading]);
+
+  if (!hasActions) {
+    return null;
+  }
+
+  const requestFollowUp = () => {
+    restoreFocus.current = Boolean(assessment.authorUserId);
+    void work.requestFollowUp(assessment.contactId);
+  };
+
   return (
     <ActionMenu
       label={t("reviewActions", { name: assessment.reviewer })}
@@ -84,12 +115,12 @@ const AssessmentActions = ({
           <Icon name="more" />
         </Button>
       }
-      items={assessmentItems(assessment, work.pending, t)}
+      items={items}
       onAction={(action) =>
         action === "edit"
           ? onStart("edit", assessment.contactId, assessment.id)
           : action === "request"
-            ? void work.requestFollowUp(assessment.contactId)
+            ? requestFollowUp()
             : onStart("record", assessment.contactId)
       }
     />
@@ -210,14 +241,14 @@ const ReviewActions = ({
 
 const RequestActions = ({
   request,
-  assigned,
+  canRecord,
   disabled,
   onStart,
   work,
   workspaceSlug,
 }: {
   request: ReviewState["requests"][number];
-  assigned: boolean;
+  canRecord: boolean;
   onStart: ReturnType<typeof useReview>["start"];
   disabled: boolean;
   work: ReturnType<typeof useReview>;
@@ -259,7 +290,7 @@ const RequestActions = ({
               </Button>
             }
             items={[
-              ...(assigned ? [] : [{ id: "record", label: t("record"), icon: "edit" as const }]),
+              ...(canRecord ? [{ id: "record", label: t("record"), icon: "edit" as const }] : []),
               { id: "replace", label: t("replace"), icon: "people" },
               { id: "cancel", label: t("cancelRequest"), icon: "close" },
             ]}
@@ -284,8 +315,12 @@ const assessmentItems = (
   pending: ReviewState["requests"],
   t: TFunction<"reviews">,
 ) => [
-  ...(!assessment.authorUserId ? [{ id: "edit", label: t("edit") }] : []),
-  { id: "followUp", label: t("followUp") },
+  ...(!assessment.authorUserId
+    ? [
+        { id: "edit", label: t("edit") },
+        { id: "followUp", label: t("followUp") },
+      ]
+    : []),
   ...(!pending.some((request) => request.contactId === assessment.contactId)
     ? [{ id: "request", label: t("requestFollowUp") }]
     : []),

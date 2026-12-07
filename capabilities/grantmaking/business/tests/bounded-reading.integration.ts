@@ -562,5 +562,6 @@ it("removes demo funding rounds only from the given workspace", async ({ db, dat
   const { rows } = await database.client.query<{ organization_id: string; count: string }>(
     "SELECT organization_id, count(*)::text AS count FROM funding_rounds GROUP BY organization_id",
   );
-  expect(rows).toEqual([{ organization_id: "birch", count: "1" }]);
+  // Birch keeps this year's round and last year's ended round.
+  expect(rows).toEqual([{ organization_id: "birch", count: "2" }]);
 });

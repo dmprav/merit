@@ -1,6 +1,7 @@
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
 import { propertyName } from "../lint-test-calls.ts";
+import { featureViewDateFormatting } from "./date-formatting.ts";
 import { cryptoHashImports } from "./restricted-imports.ts";
 
 const businessServerRole = defineRule({
@@ -42,5 +43,9 @@ const subtleDigest = defineRule({
 
 export default definePlugin({
   meta: { name: "merit-architecture" },
-  rules: { "business-server-role": businessServerRole, "subtle-digest": subtleDigest },
+  rules: {
+    "business-server-role": businessServerRole,
+    "feature-view-date-formatting": featureViewDateFormatting,
+    "subtle-digest": subtleDigest,
+  },
 });

@@ -7,6 +7,7 @@ import {
 } from "react-aria-components/Disclosure";
 
 import { Count } from "../count/count";
+import { FrameOutlineContext, nextHeadingLevel, useFrameOutline } from "../dialog/frame";
 import { IconBase } from "../icon/icon-base";
 import styles from "./disclosure.module.css";
 
@@ -17,8 +18,8 @@ import styles from "./disclosure.module.css";
  * `children`. `count` is part of the accessible name, such as "Earlier versions 2". Set
  * `aria-label` when several disclosures repeat the same title and each needs a distinguishable
  * name, such as "Details: Round budget changed"; it replaces the trigger's accessible name.
- * `headingLevel`
- * fits the heading into the page outline. It starts collapsed; set defaultExpanded to start open
+ * `headingLevel` overrides the heading level, which follows the section outline or defaults to h3.
+ * It starts collapsed; set defaultExpanded to start open
  * and onExpandedChange to observe changes. The whole row is the trigger. The panel opens with a
  * height animation, none under reduced motion, and its content lines up with the title; set indent
  * to false for content with its own leading icons. Not for navigation or switching views: use Tabs
@@ -28,7 +29,7 @@ export const Disclosure = ({
   title,
   count,
   "aria-label": ariaLabel,
-  headingLevel = 3,
+  headingLevel,
   indent = true,
   defaultExpanded = false,
   isExpanded,
@@ -53,6 +54,11 @@ export const Disclosure = ({
   children: ReactNode;
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
+  const outline = useFrameOutline();
+  const level = headingLevel ?? (outline.insideSection ? outline.level : 3);
+  const panelOutline = outline.insideSection
+    ? { ...outline, level: nextHeadingLevel[level] }
+    : outline;
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -80,7 +86,7 @@ export const Disclosure = ({
       isExpanded={isExpanded}
       onExpandedChange={onExpandedChange}
     >
-      <Heading level={headingLevel} className={styles.heading}>
+      <Heading level={level} className={styles.heading}>
         <Button slot="trigger" className={styles.trigger} aria-label={ariaLabel}>
           <span>{title}</span>
           {/* The space keeps the title and count separate words in the accessible name. */}
@@ -96,7 +102,7 @@ export const Disclosure = ({
       </Heading>
       <DisclosurePanel ref={panelRef} className={styles.panel}>
         <div className={styles.content} data-indent={indent || undefined}>
-          {children}
+          <FrameOutlineContext value={panelOutline}>{children}</FrameOutlineContext>
         </div>
       </DisclosurePanel>
     </AriaDisclosure>

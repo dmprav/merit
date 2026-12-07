@@ -150,8 +150,8 @@ The `preflight` job runs
 [`verification-record.ts`](../../tooling/verification/verification-record.ts) on
 pull requests. It owns the required record sections, exemptions, and diff rules
 that the [verification guide](verification.md#record-verification) describes, and
-warns without failing about gap entries that leave a check to CI; keep
-the guide's template and the script's sections in step. Run `vp run test:ci`
+fails on gap entries that leave a check to CI. Keep the guide's template and the
+script's sections in step. Run `vp run test:ci`
 after changing either. Change routing treats records as documentation, so a
 record never widens the checks a pull request runs.
 
@@ -324,6 +324,15 @@ and added `pure`, `excludeFiles`, or `ignorePatterns` entries from
 [the architecture config](../../tooling/verification/architecture/config.ts) under
 Verification Integrity. `vp run test:ci` covers this signal.
 
+The `foundation/auth/src` import rule applies to the Clerk session adapter. It
+allows Clerk and rejects `drizzle-orm`, `pg`, React, TanStack packages, i18next,
+and MCP packages.
+
+`merit/no-server-module-let` rejects top-level `let` in production TypeScript
+in app server and worker code, capability business server and AI code, access
+source, the AI, auth, database, storage, and workflows foundations, and
+`.server.ts` modules. The rule excludes tests, fixtures, and mocks.
+
 `merit/no-boolean-flag-params` runs on production TypeScript in app server,
 capability business and AI, access, and non-UI foundation source. It rejects
 unions with a `false` member, optional and defaulted positional booleans, and
@@ -340,6 +349,7 @@ are outside the rule's scope.
 | Rule                                                                                          | Enforcer                                                                                                                                 |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Capability, role, and browser/server seams                                                    | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
+| Public examples and site docs keep draft storage out of their runtime imports                 | `vp run architecture` ([public example import check](../../tooling/verification/architecture/capabilities.ts))                           |
 | Transaction-scoped `grant-work.ts` callbacks use typed `Locked*` handles                      | `vp run architecture` bans `@merit/db`’s `Transaction` ([import rules](../../tooling/verification/architecture/imports.ts))              |
 | Audit writer imports belong in capability `audit-events.ts`                                   | `vp run architecture` ([server imports](../../tooling/verification/architecture/server-imports.ts))                                      |
 | AI tool source builds `/app/` routes with `productLinks`                                      | `vp run check:code` ([route literal rule](../../tooling/verification/lint-app-routes.ts))                                                |

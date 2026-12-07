@@ -185,6 +185,7 @@ export const MeritAi = ({
     children: (
       <MeritAiConversation
         chat={chat}
+        isDemo={isDemo}
         checking={checking}
         recentChats={recentChats}
         attached={panel.applicationAttached}

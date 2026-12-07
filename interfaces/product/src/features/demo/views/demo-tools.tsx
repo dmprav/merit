@@ -126,6 +126,14 @@ const chapterCopy: { [K in DemoGuideChapterId]: ChapterCopy<K> } = {
     link: t("demoGuide.chapters.commitWithinBudget.link"),
     sentence: t("demoGuide.chapters.commitWithinBudget.sentence", facts),
   }),
+  seeTheTrail: (t) => ({
+    link: t("demoGuide.chapters.seeTheTrail.link"),
+    sentence: t("demoGuide.chapters.seeTheTrail.sentence"),
+  }),
+  howLastRoundClosed: (t, facts) => ({
+    link: t("demoGuide.chapters.howLastRoundClosed.link"),
+    sentence: t("demoGuide.chapters.howLastRoundClosed.sentence", facts),
+  }),
 };
 
 /** Each amount a chapter's sentence names, formatted for the locale. */

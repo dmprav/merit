@@ -95,7 +95,12 @@ it("returns 429 when the workspace budget is spent and does not mark the convers
     new AbortController().signal,
   );
   expect(refused.status).toBe(429);
-  expect(await refused.json()).toEqual({ status: "rate_limited", reason: "budget" });
+  const body = (await refused.json()) as { status: string; reason: string; retryAt: string };
+  expect(body).toMatchObject({ status: "rate_limited", reason: "budget" });
+  // The hour frees an hour after its oldest call started, which was just now.
+  expect(Math.abs(new Date(body.retryAt).getTime() - Date.now() - 60 * 60 * 1000)).toBeLessThan(
+    60 * 1000,
+  );
   expect(await store.read(owner, workspace, chat.id)).toMatchObject({ status: "idle" });
   const admitted = await database.client.query<{ count: string }>(
     "select count(*) from provider_admissions where organization_id = 'birch'",
@@ -204,7 +209,7 @@ it("returns 429 when in-flight calls and the hourly cap are both full", async ({
     new AbortController().signal,
   );
   expect(refused.status).toBe(429);
-  expect(await refused.json()).toEqual({ status: "rate_limited", reason: "budget" });
+  expect(await refused.json()).toMatchObject({ status: "rate_limited", reason: "budget" });
   expect(await store.read(owner, workspace, chat.id)).toMatchObject({ status: "idle" });
 });
 
@@ -252,6 +257,8 @@ it("fails the turn when the hourly cap is full and two calls are still in flight
     status: "failed",
     error: "This workspace has reached its Merit AI limit. Ask again later.",
   });
+  expect(open?.failure).toMatchObject({ kind: "limit" });
+  expect(open?.failure).toHaveProperty("retryAt");
 });
 
 it("fails the turn when an assistant step is over the hourly budget", async ({
@@ -273,4 +280,6 @@ it("fails the turn when an assistant step is over the hourly budget", async ({
     status: "failed",
     error: "This workspace has reached its Merit AI limit. Ask again later.",
   });
+  expect(open?.failure).toMatchObject({ kind: "limit" });
+  expect(open?.failure).toHaveProperty("retryAt");
 });

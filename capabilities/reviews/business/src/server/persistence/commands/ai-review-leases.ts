@@ -38,7 +38,7 @@ const readLease = (tx: Transaction, organizationId: string, runId: string) =>
     .from(aiReviewRunLeases)
     .where(runLease(organizationId, runId));
 
-/** The workspace budget, counted without this command taking the admission lock itself. */
+/** Read the workspace's admission limits without taking a slot. */
 export const reviewAdmissionRefusal = (tx: Transaction, organizationId: string) =>
   providerAdmissionRefusal(tx, organizationId);
 
@@ -82,7 +82,9 @@ export const claimAiReviewRun = async (
     kind: "ai_review",
   });
   if (!admitted.ok) {
-    return { status: "rate_limited", reason: admitted.reason } as const;
+    return admitted.reason === "in_flight"
+      ? ({ status: "rate_limited", reason: "in_flight" } as const)
+      : ({ status: "rate_limited", reason: admitted.reason, retryAt: admitted.retryAt } as const);
   }
   const claimedAt = sql`statement_timestamp()`;
   const claim = {

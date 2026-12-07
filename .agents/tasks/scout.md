@@ -2,52 +2,78 @@
 
 Audits Merit when enough has changed, proves each finding with something it ran,
 and files it as an issue a work session can build from. Part of the loop in
-[decision 0017](../../docs/decisions/0017-autonomous-maintenance-loop.md); only
-Claude Code cloud sessions run it. The issues it files are built by
-[work sessions](work-session.md).
+[decision 0017](../../docs/decisions/0017-autonomous-maintenance-loop.md). Any
+scheduled agent provider (for example Antigravity or Claude Code cloud) can run
+it: the scout shares only GitHub issues, pushed evidence branches, and state
+comments on `#219` with the [work sessions](work-session.md) that build its
+findings.
 
-A scout session commits nothing but failing-test evidence, never leaves a
-mutation or any other edit in place, and never opens pull requests or deletes
-`verifications/*.md`. Its outputs are issues filed through
-[proposal.ts](../../tooling/agents/proposal.ts), cursor updates in the state comments on issue #219
-through [scout.ts](../../tooling/agents/scout.ts), and one commit per
-failing-test finding on the session's own branch. Start with
-[AGENTS.md](../../AGENTS.md).
+A scout session commits nothing but failing-test evidence, never commits to or
+pushes `main`, never leaves a mutation or any other edit in place, and never
+opens pull requests or deletes `verifications/*.md`. Its outputs are issues
+filed through [proposal.ts](../../tooling/agents/proposal.ts), cursor updates in
+the state comments on issue `#219` through
+[scout.ts](../../tooling/agents/scout.ts), and one commit per failing-test
+finding on the run's evidence branch. Start with [AGENTS.md](../../AGENTS.md).
 
 ## Start a run
 
-A scheduled task starts a fresh scout session every two hours, on Opus, and the session
-claims its own run. No dispatcher starts scouts: a session a scheduled task starts cannot
-create other sessions, so each scout session finds and audits its work itself.
+A scheduled task starts a fresh scout session every two hours, and the session
+claims its own run. No dispatcher starts scouts: each scout session finds and
+audits its work itself, so any provider with a scheduler can run it.
 
-1. `git checkout main && git pull --ff-only`. If `node_modules/.bin/vpx` is missing, run
-   `corepack enable && pnpm install --frozen-lockfile`.
+1. `git checkout main && git pull --ff-only`. If `./node_modules/.bin/vpx` is
+   missing, run `bash .agents/install-environment.sh` (or
+   `corepack enable && pnpm install --frozen-lockfile` when Node and pnpm are
+   already pinned). If `vpx` or `vp` is not on `PATH`, invoke
+   `./node_modules/.bin/vpx` and `./node_modules/.bin/vp`. If a finding needs
+   database or browser verification and Compose services are not running, run
+   `vp run services:start`.
 2. Run `vpx tooling/agents/scout.ts next`. It prints one JSON object:
    - `{"status": "held", "reason": ...}`: `check.holdAtOpen.ready` `agent:ready` or
      `check.holdAtOpen.proposed` `agent:proposed` issues are open, so a new run would only
      add findings nobody has built or triaged yet. Print the reason and exit.
    - `{"status": "idle", ...}`: no run is due, every due run is in flight, or other sessions
      filled `check.maxRunsInFlight` first. Exit.
-   - `{"status": "started", "run": {...}, "claim": "<claim>"}`: the run is yours. Follow the
-     [run protocol](#run-protocol) with `run.id` and `claim`.
+   - `{"status": "started", "run": {...}, "claim": "<claim>", "evidenceBranch": "scout/<claim>"}`:
+     the run is yours. Follow the [run protocol](#run-protocol) with `run.id`,
+     `claim`, and `evidenceBranch`.
 3. Audit one run per session, then finish with a few lines: the run, the issues filed, the
    findings skipped, and where the cursor moved.
 
 See [Run scheduling and state](#run-scheduling-and-state) for when a run is due and how
 claims stay safe across sessions.
 
+### Switching providers
+
+To run the scout on another provider (such as Antigravity, Claude Code cloud, or
+another scheduled agent runner):
+
+1. Configure a recurring task on `dmprav/merit` with the prompt
+   `Follow .agents/tasks/scout.md`.
+2. Give the runner push access to `dmprav/merit` (for evidence branches),
+   `gh` authenticated as an `OWNER`, `MEMBER`, or `COLLABORATOR` (required for
+   `#219` state comments), and `.agents/install-environment.sh` (or Node, pnpm,
+   Docker, and Playwright) so tests run as executable evidence.
+3. Run one pass to verify `scout.ts next`, evidence-branch push, `proposal.ts`,
+   and `scout.ts advance`, then disable the old provider's schedule. Overlapping
+   schedules during cutover are safe because `#219` claims use compare-and-swap.
+
 ## Run protocol
 
-You hold one run id and its claim id from `next`.
+You hold one run id, its claim id, and its default `evidenceBranch` from `next`.
 
 1. **Load context.** `vpx tooling/agents/scout.ts context --run <id>`. It first fetches
    `origin main`, so `scanTipSha` is the remote tip, and fails if the fetch does. It fails
    unless the checkout is clean at `scanTipSha`; run the
    `git switch --detach <scanTipSha>` it names and retry. If the checkout has
    changes, stop and report them without advancing the cursor. Once `context`
-   passes, move onto your session's assigned branch at the same commit with
-   `git switch -C <session branch> <scanTipSha>` (the branch your session instructions name), so evidence commits land there
-   and the checkout stays at the scan tip until the first one.
+   passes, move onto your evidence branch at the same commit: if your runner
+   assigns a dedicated session branch that it requires you to push to (such as
+   Claude Code cloud's `claude/*` branch), run
+   `git switch -C <assigned branch> <scanTipSha>`; otherwise use the unique
+   `evidenceBranch` returned by `next` (`git switch -C <evidenceBranch> <scanTipSha>`).
+   Never commit to or push `main`, and never reuse an older evidence branch across runs.
    `context` prints `run`, `scanTipSha`, `cursor`, `commits`, `changedFiles`,
    `matchedMechanisms`, `concerns`, `openIssues`, `wontfixIssues` (with each
    maintainer rejection `reason`), `skippedFindings`, and, by run kind, `telemetry` (`area` and
@@ -80,18 +106,21 @@ A finding without executable evidence is not filed. A brief that cites code nobo
 ran is a hypothesis, and the builder pays for testing it.
 
 - **Behavioral bug:** write a failing test at the owning layer (see the testing
-  guide), commit only that test to your session's own branch (see the run protocol), one
-  commit per finding, and push the branch. Put each failing test in its own new test
-  file, so every evidence commit cherry-picks cleanly on its own; the builder may
-  move it into the owning test file. Evidence type `failing-test` with `command` (the
-  test run), `output` (the failure excerpt), `branch`, `commit`, and `citations`
-  to the production code at fault. `proposal.ts` fetches `origin/<branch>` and
-  refuses to file unless `commit` is on it.
+  guide), commit only that test to your evidence branch (see the run protocol),
+  one commit per finding, and push that branch (`git push -u origin <evidence branch>`).
+  Put each failing test in its own new test file, so every evidence commit
+  cherry-picks cleanly on its own; the builder may move it into the owning test
+  file. Evidence type `failing-test` with `command` (the test run), `output`
+  (the failure excerpt), `branch`, `commit`, and `citations` to the production
+  code at fault. `proposal.ts` fetches `origin/<branch>` and refuses to file
+  unless `commit` is on it.
 - **Test gap:** apply a focused mutation to production code (see
   [focused mutation checks](../../docs/guides/testing.md#focused-mutation-checks)),
-  run the owning tests, and confirm they still pass. Revert the mutation; leave no
-  mutation committed. Evidence type `surviving-mutation` with the command, the
-  passing output, and `file:line` of the mutated code.
+  run the owning tests, and confirm they still pass. Revert the mutation with
+  `git checkout -- <path>` (never `git reset --hard` or `git clean -fd`); leave
+  no mutation committed, and never edit applied SQL migrations under
+  `foundation/db/database/migrations/*.sql`. Evidence type `surviving-mutation`
+  with the command, the passing output, and `file:line` of the mutated code.
 - **Anything else** (architecture, duplication, docs drift, security, query
   shape): the output of a command you actually ran, such as `vp run architecture`,
   `vp run code-health`, fallow, or the documented command that shows the problem,
@@ -151,6 +180,29 @@ ran is a hypothesis, and the builder pays for testing it.
 `proposal.ts` labels a `pr` finding `agent:ready` when it is unambiguous, and
 `agent:proposed` otherwise (a design, an ambiguous brief, or a follow-up more than
 two steps from its finding). It records the tier, which does not decide the label.
+
+### Write the issue for a maintainer scanning the queue
+
+- Write a `title` that names the outcome. Use `why` as the opening paragraph.
+  Name the affected person or workflow and the visible consequence at the point
+  it occurs. Fill `impact` for the filing gate and proposal context.
+- Write `change` as the observable behavior or guardrail the maintainer can
+  expect. Put file names, implementation steps, edge cases, and checks in the
+  self-contained `brief`. Use `decision` and `whyNot` to record the material
+  trade-off and the reason for the choice.
+- For a design, write `openQuestions` as the specific choices the maintainer
+  needs to make and lead with the blocking question. State which option you
+  recommend and why in `recommendation`. For an ambiguous `pr`, put the exact
+  question and its options in `decision`, and use `change` for your proposed answer.
+- Put the strongest source citation first in the first evidence entry. The issue
+  links to that file and line, and the evidence section contains every transcript
+  and pickup command. Use `--dry-run` to read the opening as a maintainer would.
+
+For example, use the title “Fix the heading order in decision history”. Write
+“Screen reader users navigating the decision overview hear Current decision and
+each version at the same heading level, so the relationship is lost” in `why`.
+In `change`, ask to nest Version history under Current decision and the versions
+under Version history. Put component names and the story check in `brief`.
 
 ## Concern checklists
 
@@ -345,9 +397,10 @@ Read the [verification guide](../../docs/guides/verification.md) and
 #219, so the checkout need not be at the scan tip, and lists the due runs without claiming
 any; use it to look. `scout.ts next` applies the hold, lists the same runs, and claims the
 first through `start`, which records it as in flight in those comments, so no other session
-claims it while its session works, and gives it a claim id. `scout.ts start --run <id> ...`
-claims named runs by hand and prints them as `{id, claim}` and, as `alreadyStarted`, any it
-found already in flight. A run whose session ended before `advance` stays in flight until
+claims it while its session works, and gives it a claim id and default `evidenceBranch`.
+`scout.ts start --run <id> ...` claims named runs by hand and prints them as
+`{id, claim, evidenceBranch}` and, as `alreadyStarted`, any it found already in flight.
+A run whose session ended before `advance` stays in flight until
 `check.startedRunTimeoutHours` pass, then is due again.
 
 `check.maxRunsInFlight` limits how many runs are in flight at once: `due` lists
@@ -359,13 +412,13 @@ until its session runs `advance` or the timeout passes, which retries a crashed
 session. Both live in `SCOUT_RUN_POLICY`.
 
 The state is a chain of comments on the pinned state issue, #219. Each comment ends with
-the agent footer, is posted by a trusted author (`OWNER`, `MEMBER`, or `COLLABORATOR`), and
+a recognized agent footer, is posted by a trusted author (`OWNER`, `MEMBER`, or `COLLABORATOR`), and
 carries one marker,
 `<!-- merit-scout-state-v2: {"seq": <n>, "parent": <id>, "state": { "<run id>": cursor }} -->`:
 the whole state after the write, the id of the comment it was computed from (`null` for the
-first), and a count. Only [scout.ts](../../tooling/agents/scout.ts) writes it, through issue
-comments, because Claude Code cloud sessions cannot write through the Git Data API (their proxy
-refuses it); a session never posts, edits, or deletes a state comment by hand.
+first), and a count. Only [scout.ts](../../tooling/agents/scout.ts) writes it, through REST issue
+comments, so every provider (including cloud runners whose proxies block the Git Data API) shares
+the same state store; a session never posts, edits, or deletes a state comment by hand.
 
 The current state is the head of the winning chain. The chain starts at the earliest trusted
 comment with `parent: null`, and each next link is the earliest trusted comment whose `parent`

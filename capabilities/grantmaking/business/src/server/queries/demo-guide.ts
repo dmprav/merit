@@ -18,19 +18,45 @@ const demoGuideInput = z.strictObject({ workspaceSlug: workspaceSlugSchema });
 
 const confirmedGuide = (
   candidates: DemoGuideCandidates,
-  records: { roundId: string | null; meetingDate: string | null; applicationIds: string[] } | null,
+  records: {
+    roundId: string | null;
+    meetingDate: string | null;
+    roundIds: string[];
+    applicationIds: string[];
+  } | null,
 ): DemoGuide => {
-  const exists = (destination: DemoGuideDestination) =>
-    destination.kind === "round"
-      ? records?.roundId === destination.roundRef
-      : (records?.applicationIds.includes(destination.applicationRef) ?? false);
+  // Activity needs no seeded record: it opens for anyone who can read the workspace.
+  const exists = (destination: DemoGuideDestination) => {
+    switch (destination.kind) {
+      case "application":
+        return records?.applicationIds.includes(destination.applicationRef) ?? false;
+      case "round":
+        return records?.roundIds.includes(destination.roundRef) ?? false;
+      case "activity":
+        return records !== null;
+    }
+  };
 
   return {
+    roundRef: records?.roundId ?? null,
     meetingDate: records?.meetingDate ?? null,
     chapters: mapDemoGuideChapters<"chapter">((id) => {
       const { candidate, facts } = candidates.chapters[id];
       return { destination: exists(candidate) ? candidate : null, facts };
     }),
+  };
+};
+
+/** The rounds and applications the chapters would open, for one bounded read. */
+const candidateRecords = (candidates: DemoGuideCandidates) => {
+  const destinations = demoGuideChapterIds.map((id) => candidates.chapters[id].candidate);
+  return {
+    roundIds: destinations.flatMap((candidate) =>
+      candidate.kind === "round" ? [candidate.roundRef] : [],
+    ),
+    applicationIds: destinations.flatMap((candidate) =>
+      candidate.kind === "application" ? [candidate.applicationRef] : [],
+    ),
   };
 };
 
@@ -55,10 +81,7 @@ export const readDemoGuide = (
           (await readDemoGuideRecords(tx, actor.userId, {
             workspaceSlug: request.workspaceSlug,
             roundId: candidates.roundId,
-            applicationIds: demoGuideChapterIds.flatMap((id) => {
-              const { candidate } = candidates.chapters[id];
-              return candidate.kind === "application" ? [candidate.applicationRef] : [];
-            }),
+            ...candidateRecords(candidates),
           })) ?? null,
         ),
       onInvalid: () => confirmedGuide(candidates, null),

@@ -1,5 +1,6 @@
 import { lockApplicationCase } from "@merit/applications/locks";
 import type { DatabaseRunner, Transaction } from "@merit/db";
+import { walkKeysetPages } from "@merit/db/paging";
 import { actorProvenance, type Actor } from "@merit/identity";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { writeWorkspace } from "@merit/organizations/transactions";
@@ -35,18 +36,12 @@ export const reconcileAiReviewRuns = async ({
   database: DatabaseRunner;
   start: WorkSignal;
 }): Promise<void> => {
-  const pageSize = 100;
-  let after: AiReviewRunWork | undefined;
-  for (;;) {
-    const page = await database((db) => listPendingAiReviewRuns(db, after, pageSize));
-    for (const { organizationId, runId } of page) {
-      await start({ organizationId, runId });
-    }
-    after = page.at(-1);
-    if (page.length < pageSize || !after) {
-      return;
-    }
-  }
+  await walkKeysetPages<AiReviewRunWork>(
+    (limit, after) => database((db) => listPendingAiReviewRuns(db, after, limit)),
+    async (work) => {
+      await start(work);
+    },
+  );
 };
 
 const missing = { status: "not_found" } as const;
@@ -61,11 +56,12 @@ const reviewBudget = async (
     review &&
     JSON.stringify(review.input).length > providerAdmissionLimits.reviewInputCharacters
   ) {
-    return "too_large" as const;
+    return { availability: "too_large" } as const;
   }
   // The size check takes no admission lock. An oversized review waits on nothing but its case.
-  if (await reviewAdmissionRefusal(tx, organizationId)) {
-    return "rate_limited" as const;
+  const refusal = await reviewAdmissionRefusal(tx, organizationId);
+  if (refusal?.reason === "hourly" || refusal?.reason === "daily") {
+    return { availability: "rate_limited", retryAt: refusal.retryAt } as const;
   }
   return null;
 };
@@ -118,7 +114,7 @@ export const acceptAiReviewRun = async (
         ...basis,
       });
       if (budget) {
-        return { result: { status: "not_available", availability: budget } as const };
+        return { result: { status: "not_available", ...budget } as const };
       }
       const row = await insertRun(tx, {
         ...work,

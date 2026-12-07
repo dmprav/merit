@@ -29,7 +29,7 @@ export const AiReviewOverview = ({
   readOnly?: boolean;
 }) => {
   const { t } = useTranslation("aiReview");
-  const { calendarDate } = useFormat();
+  const { timestamp } = useFormat();
   const latest = work.reviews[0];
 
   return (
@@ -42,7 +42,7 @@ export const AiReviewOverview = ({
             author={t("author")}
             authorIcon="assistant"
             meta={t("entryMeta", {
-              date: calendarDate(latest.recordedAt.slice(0, 10)),
+              date: timestamp(latest.recordedAt),
               model: latest.model,
             })}
             summary={<AiReviewSummary review={latest} />}
@@ -63,7 +63,7 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
   // Held here because the button and the explanation never exist together: whether the button had
   // focus as it left decides whether the explanation that replaces it takes it.
   const buttonHadFocus = useRef(false);
-  return work.availability === "available" || work.canEnable || work.cancel ? (
+  return !work.refusal || work.canEnable || work.cancel ? (
     <RunControl
       work={work}
       onLeave={(hadFocus) => {
@@ -72,7 +72,8 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
     />
   ) : (
     <RunUnavailable
-      availability={work.availability}
+      refusal={work.refusal}
+      prepared={work.reviews.length > 0}
       takesFocus={() => {
         const takes = buttonHadFocus.current;
         buttonHadFocus.current = false;
@@ -84,10 +85,13 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
 
 /** Why a run is not offered, in visible text. Focus follows the run button it replaced, if it held focus. */
 const RunUnavailable = ({
-  availability,
+  refusal,
+  prepared,
   takesFocus,
 }: {
-  availability: Exclude<AiReviewWork["availability"], "available">;
+  refusal: NonNullable<AiReviewWork["refusal"]>;
+  /** Whether a saved review stays on the page. */
+  prepared: boolean;
   /** Whether the run button held focus when it left; asking resets it. */
   takesFocus: () => boolean;
 }) => {
@@ -101,9 +105,25 @@ const RunUnavailable = ({
   return (
     <div role="status" tabIndex={-1} ref={explanation}>
       <Text as="p" variant="supporting">
-        {t(`availability.${availability}`)}
+        {refusal.availability === "rate_limited" ? (
+          <SharedLimit retryAt={refusal.retryAt} prepared={prepared} />
+        ) : (
+          t(`availability.${refusal.availability}`)
+        )}
       </Text>
     </div>
+  );
+};
+
+/** The shared Merit AI allowance is used up: when live reviews can resume, and what is still here. */
+const SharedLimit = ({ retryAt, prepared }: { retryAt: string; prepared: boolean }) => {
+  const { t } = useTranslation("aiReview");
+  const { timestamp } = useFormat();
+  return (
+    <>
+      {t("limit.resumeAt", { time: timestamp(retryAt) })}
+      {prepared && ` ${t("limit.prepared")}`}
+    </>
   );
 };
 
@@ -133,9 +153,11 @@ const RunFailure = ({ work }: { work: AiReviewWork }) => {
         ) : undefined
       }
     >
-      {failure.kind === "spendLimit"
-        ? t("spendLimit", { time: new Date(failure.retryAt).toLocaleString() })
-        : t(failure.kind)}
+      {failure.kind === "sharedLimit" ? (
+        <SharedLimit retryAt={failure.retryAt} prepared={work.reviews.length > 0} />
+      ) : (
+        t(failure.kind)
+      )}
     </Notice>
   );
 };

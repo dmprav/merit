@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -17,8 +18,9 @@ import {
   useTranslatedSchema,
 } from "@merit/forms";
 import { useFormat } from "@merit/i18n/format";
-import { Reading, Stack } from "@merit/ui/layout";
-import { Panel } from "@merit/ui/panel";
+import type { Recommendation } from "@merit/recommendations/domain";
+import { Stack } from "@merit/ui/layout";
+import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 import { useToastWhile } from "@merit/ui/toast";
 
@@ -31,19 +33,17 @@ import type {
 import type { DecisionConflict } from "../../controllers/decisions/use-decision";
 import { DecisionBudget } from "./decision-budget";
 import localStyles from "./decision-editor.module.css";
+import { DecisionSummary } from "./decision-summary";
 import { decisionFormSchema } from "./form-schema";
-import {
-  decisionError,
-  decisionOutcomeKeys,
-  decisionSaveError,
-  recommendationPositionKeys,
-} from "./messages";
+import { decisionError, decisionOutcomeKeys, decisionSaveError } from "./messages";
 
 export type DecisionFormProps = {
   application: DecisionApplication;
   round: DecisionRound;
   versions: readonly DecisionVersion[];
   initialDraft: DecisionDraft;
+  /** How the manager recommendation is presented; the caller owns it. */
+  renderRecommendation: (recommendation: Recommendation) => ReactNode;
   conflict?: DecisionConflict | null;
   onDraftChange: (draft: DecisionDraft) => void;
 
@@ -71,6 +71,7 @@ export const DecisionForm = ({
   round,
   versions,
   initialDraft,
+  renderRecommendation,
   conflict = null,
   onDraftChange,
   onSave,
@@ -121,25 +122,66 @@ export const DecisionForm = ({
         />
       }
     >
-      <Stack gap={5}>
-        {application.intakeStatus === "in_preparation" && (
-          <p>{t("validation.applicationNotReady")}</p>
-        )}
-        <RecommendationComparison application={application} />
-        <OutcomeFields form={form} />
-        <JustificationFields form={form} amending={amending} />
-        <DecisionBudget
-          form={form}
-          round={round}
+      <Sections>
+        <ReferenceSections
+          recommendation={application.managerRecommendation}
+          renderRecommendation={renderRecommendation}
           versions={versions}
-          // The save error already says the round has no budget; say it once.
-          isBudgetErrorShown={submission.error === decisionError(t, "budget_required")}
         />
-        <Text as="p" variant="caption">
-          {t("editor.recordedByNote")}
-        </Text>
-      </Stack>
+        <Section title={t("editor.decisionSection")}>
+          <Stack gap={5}>
+            {application.intakeStatus === "in_preparation" && (
+              <p>{t("validation.applicationNotReady")}</p>
+            )}
+            <OutcomeFields form={form} />
+            <JustificationFields form={form} amending={amending} />
+            <Text as="p" variant="caption">
+              {t("editor.recordedByNote")}
+            </Text>
+          </Stack>
+        </Section>
+        <Section title={t("editor.budgetImpact")}>
+          <DecisionBudget
+            form={form}
+            round={round}
+            versions={versions}
+            // The save error already says the round has no budget; say it once.
+            isBudgetErrorShown={submission.error === decisionError(t, "budget_required")}
+          />
+        </Section>
+      </Sections>
     </Form>
+  );
+};
+
+/** The records the decision answers to: the manager recommendation, and the decision being amended. */
+const ReferenceSections = ({
+  recommendation,
+  renderRecommendation,
+  versions,
+}: {
+  recommendation: Recommendation | null;
+  renderRecommendation: (recommendation: Recommendation) => ReactNode;
+  versions: readonly DecisionVersion[];
+}) => {
+  const { t } = useTranslation("committeeDecisions");
+  return (
+    <>
+      <Section title={t("comparison.title")}>
+        {recommendation ? (
+          renderRecommendation(recommendation)
+        ) : (
+          <Text as="p" variant="missing">
+            {t("comparison.none")}
+          </Text>
+        )}
+      </Section>
+      {versions.length > 0 && (
+        <Section title={t("editor.currentDecision")}>
+          <DecisionSummary versions={versions} />
+        </Section>
+      )}
+    </>
   );
 };
 
@@ -197,37 +239,6 @@ const JustificationFields = ({
         </form.Field>
       )}
     </>
-  );
-};
-
-const RecommendationComparison = ({ application }: { application: DecisionApplication }) => {
-  const { t } = useTranslation("committeeDecisions");
-  const { money } = useFormat();
-  const recommendation = application.managerRecommendation;
-  return (
-    <Panel as="section" aria-label={t("comparison.title")}>
-      <Stack gap={2}>
-        <Text as="p" variant="caption">
-          {t("comparison.title")}
-        </Text>
-        {recommendation ? (
-          <>
-            <Text as="p" variant="emphasis">
-              {t(recommendationPositionKeys[recommendation.position])}
-              {recommendation.position !== "Defer" &&
-                ` · ${t("comparison.amount", { amount: money(recommendation.allocation) })}`}
-            </Text>
-            <Reading prose={false} as="p">
-              {recommendation.reasoning}
-            </Reading>
-          </>
-        ) : (
-          <Text as="p" variant="missing">
-            {t("comparison.none")}
-          </Text>
-        )}
-      </Stack>
-    </Panel>
   );
 };
 

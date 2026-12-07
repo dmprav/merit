@@ -6,11 +6,9 @@ import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { writeObservedWorkspace } from "@merit/organizations/transactions";
 
 import { recordDecisionRequestSchema, type RecordDecisionRequest } from "../../api/commands";
-import { decisionAuditAction } from "../../domain/audit-actions";
-import { previewCommitment, readyForFunding } from "../../domain/commitment";
-import { prepareDecision, type Decision } from "../../domain/decision";
-import { commitsFunding } from "../../domain/decision-outcome";
-import { recordDecisionAuditEvent } from "../persistence/commands/audit-events";
+import { type Decision } from "../../domain/decision";
+import { checkDecisionChange } from "../../domain/decision-change";
+import { recordDecisionVersionEvent } from "../persistence/commands/audit-events";
 import { readDecisionState, writeDecision } from "../persistence/commands/decisions";
 
 type DecisionState = NonNullable<Awaited<ReturnType<typeof readDecisionState>>>;
@@ -57,35 +55,40 @@ export const recordCommitteeDecision = async (
     }
 
     const recordedAt = new Date().toISOString();
-    const prepared = prepareDecision(row.current, { ...request.decision, amount }, recordedAt);
-    if (!prepared.ok) {
-      return { status: "invalid", error: prepared.issues[0]?.code ?? "invalid_decision" } as const;
-    }
-
     const { round } = row;
-    if (prepared.unchanged) {
-      return unchanged(row, prepared.current);
-    }
-
-    const next = prepared.decision;
-    if (commitsFunding(next.outcome) && !readyForFunding(row.application)) {
-      return { status: "invalid", error: "application_not_ready" } as const;
-    }
-    const preview = previewCommitment(
-      { budget: round.budget, committed: round.totals.committed },
-      row.current,
-      next,
-    );
-    if (!preview.ok) {
-      return preview.error === "committed_total_too_large"
-        ? ({ status: "invalid", error: preview.error } as const)
-        : ({
-            status: "invalid",
-            error: preview.error,
-            budget: preview.budget,
-            committed: preview.committed,
-            excess: preview.excess,
-          } as const);
+    const checked = checkDecisionChange({
+      current: row.current,
+      input: { ...request.decision, amount },
+      recordedAt,
+      recorder: recorderOf(identity, actor),
+      applicationVersion: row.application.version,
+      application: row.application,
+      round: { budget: round.budget, committed: round.totals.committed },
+    });
+    switch (checked.status) {
+      case "invalid":
+        return {
+          status: "invalid",
+          error: checked.issues[0]?.code ?? "invalid_decision",
+        } as const;
+      case "unchanged":
+        return unchanged(row, checked.current);
+      case "application_not_ready":
+        return { status: "invalid", error: "application_not_ready" } as const;
+      case "commitment_rejected": {
+        const { rejection } = checked;
+        return rejection.error === "committed_total_too_large"
+          ? ({ status: "invalid", error: rejection.error } as const)
+          : ({
+              status: "invalid",
+              error: rejection.error,
+              budget: rejection.budget,
+              committed: rejection.committed,
+              excess: rejection.excess,
+            } as const);
+      }
+      case "ok":
+        break;
     }
 
     const saved = await appendDecision(tx, {
@@ -93,9 +96,8 @@ export const recordCommitteeDecision = async (
       actor,
       row,
       request,
-      next,
-      totals: preview.totals,
-      recordedAt,
+      decision: checked.decision,
+      totals: checked.totals,
     });
     if (saved.status === "ok") {
       changed(identity.organizationId, identity.organizationKind);
@@ -106,6 +108,12 @@ export const recordCommitteeDecision = async (
 
 type Identity = NonNullable<Awaited<ReturnType<typeof lockApplicationCase>>>;
 
+const recorderOf = (identity: Identity, actor: Actor): Decision["recorder"] => ({
+  userId: identity.actor.userId,
+  name: identity.actor.name ?? "",
+  provenance: actorProvenance(actor),
+});
+
 /** Appends the next version and its audit event in the caller's transaction. */
 const appendDecision = async (
   tx: Transaction,
@@ -114,29 +122,17 @@ const appendDecision = async (
     actor,
     row,
     request,
-    next,
+    decision,
     totals,
-    recordedAt,
   }: {
     identity: Identity;
     actor: Actor;
     row: DecisionState;
     request: RecordDecisionRequest;
-    next: Omit<Decision, "recorder" | "recordedAt" | "applicationVersion">;
+    decision: Decision;
     totals: { committed: Money; available: Money | null };
-    recordedAt: string;
   },
 ) => {
-  const decision: Decision = {
-    ...next,
-    recorder: {
-      userId: identity.actor.userId,
-      name: identity.actor.name ?? "",
-      provenance: actorProvenance(actor),
-    },
-    recordedAt,
-    applicationVersion: row.application.version,
-  };
   const revision = row.decisionRevision + 1;
   const written = await writeDecision(tx, {
     publicId: request.publicId,
@@ -186,21 +182,17 @@ const recordDecisionEvent = async (
     decision: Decision;
   },
 ) => {
-  await recordDecisionAuditEvent(tx, {
+  await recordDecisionVersionEvent(tx, {
     organizationId: identity.organizationId,
     actor: {
       userId: identity.actor.userId,
       name: identity.actor.name,
       provenance: actorProvenance(actor),
     },
-    action: decisionAuditAction(revision),
-    target: { type: "decision", id: request.publicId, revision, name: row.title },
-    context: { roundId: row.roundId, applicationId: request.publicId },
-    details: {
-      outcome: decision.outcome,
-      applicationVersion: decision.applicationVersion,
-      // Activity shows an amendment's explanation where it shows other reasons.
-      ...(decision.changeExplanation === undefined ? {} : { reason: decision.changeExplanation }),
-    },
+    applicationId: request.publicId,
+    title: row.title,
+    roundId: row.roundId,
+    revision,
+    decision,
   });
 };

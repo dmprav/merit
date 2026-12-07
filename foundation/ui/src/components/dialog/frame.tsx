@@ -25,28 +25,38 @@ export type FramePlacement = "center" | "end" | "popover" | "companion" | "pane"
  * What the surrounding frame decides for the sections inside it. `kind` sets their emphasis and
  * boundary: a page and a reference pane keep the scale of their material, a compact frame body
  * caps and quiets its headings, and a reading body keeps them no smaller than its text. `level` is
- * the heading level of a top-level section here, and `regions` whether sections are named regions
- * (pages, panes and companions) or unnamed groups (dialogs and popovers).
+ * the next heading level, `insideSection` whether it comes from a section, and `regions` whether
+ * sections are named regions (pages, panes and companions) or unnamed groups (dialogs and popovers).
  */
 export type FrameOutline = {
   kind: "page" | "compact" | "reference" | "reading";
   level: 2 | 3 | 4 | 5;
+  insideSection: boolean;
   regions: boolean;
 };
 
 /**
  * The outline of the frame around its descendants: a page's outside any frame. A frame root
  * starts it afresh, a frame body sets its kind, and a section provides the next heading level to
- * its content through it.
+ * its content. A disclosure inside a section advances the level for its panel.
  */
 export const FrameOutlineContext = createContext<FrameOutline>({
   kind: "page",
   level: 2,
+  insideSection: false,
   regions: true,
 });
 
 /** The outline of the frame around the caller. */
 export const useFrameOutline = () => use(FrameOutlineContext);
+
+/** The heading level below the given one, capped at h5. */
+export const nextHeadingLevel: Record<FrameOutline["level"], FrameOutline["level"]> = {
+  2: 3,
+  3: 4,
+  4: 5,
+  5: 5,
+};
 
 type FrameElementProps =
   | ({ as: "dialog" } & Omit<ComponentProps<typeof Dialog>, "className" | "style">)
@@ -70,6 +80,7 @@ export const FrameRoot = ({
   const outline: FrameOutline = {
     kind: "compact",
     level: 3,
+    insideSection: false,
     regions: outlinePlacement === "pane" || outlinePlacement === "companion",
   };
   const rootProps = {
@@ -224,9 +235,9 @@ export const FrameBody = ({
 }) => {
   const outer = useFrameOutline();
   const outline: FrameOutline = {
+    ...outer,
     kind: reference ? "reference" : reading ? "reading" : "compact",
     level: outer.level === 2 ? 3 : outer.level,
-    regions: outer.regions,
   };
 
   return (

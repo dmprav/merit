@@ -137,8 +137,9 @@ Run demo and workspace targets separately when both modes matter.
 After a redirect, check the final URL in the report to confirm the intended page was reached.
 
 An audit checks WCAG 2 A/AA and 2.1 AA violations, horizontal overflow, browser
-errors, and visible focus as Tab moves between controls. An incomplete traversal
-counts as a focus failure. If a target fails before the audit starts, the report marks
+errors, and visible focus as Tab moves between controls. The host keyboard audit
+checks up to 40 tab stops by default. For a dense story, pass a higher
+`--max-tab-stops` value. An incomplete traversal counts as a focus failure. If a target fails before the audit starts, the report marks
 those checks as unchecked. Consult the [result schema](../../tooling/storybook/ui-verify/results.ts)
 when consuming the JSON.
 

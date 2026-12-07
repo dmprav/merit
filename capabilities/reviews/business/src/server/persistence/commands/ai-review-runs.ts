@@ -13,7 +13,16 @@ import { runAddressFilter, type StoredRun } from "../ai-review-runs";
 import { aiReviewRuns } from "../schema";
 
 export const lockRun = async (tx: Transaction, work: AiReviewRunWork) =>
-  (await tx.select().from(aiReviewRuns).where(runAddressFilter(work)).for("update"))[0];
+  (
+    await tx
+      .select({
+        ...getTableColumns(aiReviewRuns),
+        ageMs: sql<number>`extract(epoch from (clock_timestamp() - ${aiReviewRuns.recordedAt}))::float8 * 1000`,
+      })
+      .from(aiReviewRuns)
+      .where(runAddressFilter(work))
+      .for("update")
+  )[0];
 
 export const insertRun = async (
   tx: Transaction,
@@ -42,23 +51,17 @@ export const insertRun = async (
   )[0];
 };
 
-export const transitionRun = async (
+export const transitionRun = (
   tx: Transaction,
   work: AiReviewRunWork,
   from: StoredRun["state"][],
   to: StoredRun["state"],
   retryAt?: string,
 ) =>
-  (
-    await tx
-      .update(aiReviewRuns)
-      .set({ state: to, retryAt: retryAt ? new Date(retryAt) : null })
-      .where(and(runAddressFilter(work), inArray(aiReviewRuns.state, from)))
-      .returning({
-        ...getTableColumns(aiReviewRuns),
-        ageMs: sql<number>`extract(epoch from (clock_timestamp() - ${aiReviewRuns.recordedAt}))::float8 * 1000`,
-      })
-  )[0];
+  tx
+    .update(aiReviewRuns)
+    .set({ state: to, retryAt: retryAt ? new Date(retryAt) : null })
+    .where(and(runAddressFilter(work), inArray(aiReviewRuns.state, from)));
 
 export const reviewRunAddress = async (db: Database, work: AiReviewRunWork) =>
   (

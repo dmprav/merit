@@ -14,6 +14,13 @@ first. `DecisionEditor` supplies the section action, the in-panel form, and the 
 action as slots, so the application view decides where each goes. The application view
 shows the decision editor in place of the recommendation editor while one is open.
 
+The editor body is headed sections in the work pane: `Manager recommendation`, `Current
+decision` (only when amending), `Decision`, and `Budget impact`. `DecisionEditor` and
+`ApplicationDecision` take a required `renderRecommendation` render prop, which the composer fills
+with `RecommendationJudgment` from `@merit/recommendations-web/judgment`, so this package stays
+independent of recommendations. The sections show the record as last loaded; a refreshed record
+replaces them while the draft stays.
+
 The first decision starts from the manager recommendation's position and amount; a change
 starts from the current decision. Keep the change explanation visible only once a decision
 exists, and keep amount errors beside the field. The preview uses the domain's

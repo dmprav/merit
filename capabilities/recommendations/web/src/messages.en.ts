@@ -22,12 +22,6 @@ export const en = {
     notRecommended: "Not yet recommended",
     proposedAmount: "{{amount}} proposed",
     recommendation: "Manager recommendation",
-    noAllocation: "No funding proposed",
-  },
-  assessments: {
-    amountNotStated: "Proposed amount: Not stated",
-    positionNotStated: "Funding position: Not stated",
-    version: "{{date}}, v{{version}}",
   },
   validation: {
     amountRequired: "Enter an amount.",

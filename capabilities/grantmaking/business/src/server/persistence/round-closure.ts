@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, max, sql } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
 import { sha256Hex } from "@merit/crypto";
@@ -87,4 +87,29 @@ export const visibleClosureRound = async (
     .innerJoin(workspace, eq(workspace.id, fundingRounds.organizationId))
     .where(eq(fundingRounds.id, request.publicId));
   return row?.round;
+};
+
+/** When the newest decision version or condition confirmation in the round was recorded. */
+export const readLatestClosureActivity = async (
+  db: Database,
+  round: { id: string; organizationId: string },
+) => {
+  const scope = and(
+    eq(applicationCases.organizationId, round.organizationId),
+    eq(applicationCases.roundId, round.id),
+  );
+  const [[decided], [confirmed]] = await Promise.all([
+    db
+      .select({ at: max(committeeDecisionVersions.recordedAt) })
+      .from(committeeDecisionVersions)
+      .innerJoin(applicationCases, eq(applicationCases.id, committeeDecisionVersions.caseId))
+      .where(scope),
+    db
+      .select({ at: max(decisionConditionConfirmations.confirmedAt) })
+      .from(decisionConditionConfirmations)
+      .innerJoin(applicationCases, eq(applicationCases.id, decisionConditionConfirmations.caseId))
+      .where(scope),
+  ]);
+  const times = [decided?.at, confirmed?.at].filter((at): at is Date => at != null);
+  return times.length > 0 ? new Date(Math.max(...times.map((at) => at.getTime()))) : null;
 };

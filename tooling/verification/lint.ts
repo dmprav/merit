@@ -135,8 +135,10 @@ export const lint = defineConfig({
       },
       {
         files: [
-          "**/app/src/server/**/*.ts",
+          "**/app/src/{server,worker}/**/*.ts",
           "**/capabilities/*/business/src/server/**/*.ts",
+          "**/capabilities/*/ai/src/**/*.ts",
+          "**/capabilities/access/src/**/*.ts",
           "**/foundation/{ai,auth,db,storage,workflows}/src/**/*.ts",
           "**/*.server.ts",
         ],

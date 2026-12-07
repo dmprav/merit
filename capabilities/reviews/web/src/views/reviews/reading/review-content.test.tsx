@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { formatTimestamp } from "@merit/i18n/format";
 import { makeAssessment, makeReviewRequest } from "@merit/reviews/testing/fixtures";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
@@ -200,6 +201,9 @@ it("keeps unknown review facts explicit without inventing recording details or a
 });
 
 it("shows the assessment date separately from recording time, attribution, and correction note", async () => {
+  const resolved = new Intl.DateTimeFormat().resolvedOptions();
+  using zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+  zone.mockReturnValue({ ...resolved, timeZone: "America/New_York" });
   const version = assessment.versions[0]!;
   render(
     <ReviewContent
@@ -234,8 +238,8 @@ it("shows the assessment date separately from recording time, attribution, and c
   await userEvent.setup().click(screen.getByRole("button", { name: "Review details" }));
 
   const details = within(screen.getByRole("region", { name: "Review details" }));
-  expect(details.getByText("15 January 2027")).toBeVisible();
-  expect(details.getByText("18 Jan 2027, 14:30 UTC")).toHaveAttribute(
+  expect(details.getByText("15 January 2027")).toHaveAttribute("datetime", "2027-01-15");
+  expect(details.getByText("18 Jan 2027, 09:30")).toHaveAttribute(
     "datetime",
     "2027-01-18T14:30:00Z",
   );
@@ -399,10 +403,12 @@ it("keeps request basis, actors, and event times readable in the history", async
   expect(screen.getByText("Submission v2, Criteria v1")).toBeVisible();
   expect(screen.getByText("Added by Dana Reed")).toBeVisible();
   expect(screen.getByText("Cancelled by Leah Morris")).toBeVisible();
-  expect(screen.getByText("18 Jan 2027, 14:30 UTC")).toHaveAttribute(
-    "datetime",
-    "2027-01-18T14:30:00Z",
-  );
+  for (const recordedAt of ["2027-01-16T10:00:00Z", "2027-01-18T14:30:00Z"]) {
+    expect(screen.getByText(formatTimestamp(recordedAt, "en-GB"))).toHaveAttribute(
+      "datetime",
+      recordedAt,
+    );
+  }
 });
 
 it("separates a request closed by the application's withdrawal from a manager's cancellation", async () => {

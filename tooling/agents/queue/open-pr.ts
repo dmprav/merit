@@ -3,7 +3,7 @@ import {
   extractLinkedIssueNumbers,
   findAppliedMigrationEdits,
 } from "../../verification/agent-policy.ts";
-import type { ChangedFile } from "../../verification/verification-record.ts";
+import { recordPath, type ChangedFile } from "../../verification/verification-record.ts";
 import type { GitHubRestClient } from "../github.ts";
 import { classifyProposalTier } from "../proposal.ts";
 import { readIssue } from "./dispatch-state.ts";
@@ -110,7 +110,7 @@ export const openAgentPr = (
   }
   const existingPr = client.findOpenPull(pull);
   // The pull request's own required verification record does not change how it is reviewed.
-  const ownRecord = existingPr ? `verifications/${existingPr.number}.md` : null;
+  const ownRecord = existingPr ? recordPath(existingPr.number) : null;
   const reviewLabel = reviewLabelFor(
     changedFiles.map((file) => file.path).filter((path) => path !== ownRecord),
   );

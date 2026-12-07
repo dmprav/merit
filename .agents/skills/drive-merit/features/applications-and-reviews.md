@@ -19,7 +19,7 @@ Reference workflows: [Record applications](../../../../docs/workflows/record-app
 - **All workspace applications:** open main navigation -> **Applications**
   (`/app/$workspaceSlug/applications`), or open a round's **Applications** tab.
 - **Application detail:** click an application link (e.g. `Workshop Saturdays`,
-  `Neighbour Table`, `Ride Together`) -> `/app/$workspaceSlug/applications/$applicationRef`
+  `Neighbour Table`, `Ride Together`, `Harbour Choir`) -> `/app/$workspaceSlug/applications/$applicationRef`
   (append `?tab=reviews` to open with reviewer assessments selected).
 - **Independent reviewer (`workspace` mode as Robin Ellis):** switch local persona to
   **Robin Ellis** (`merit-local-person=reviewer`) and open `/app/alder/work`, then open an
@@ -28,7 +28,7 @@ Reference workflows: [Record applications](../../../../docs/workflows/record-app
 ## Driving handles / selectors
 
 - **Applications list (`/app/$workspaceSlug/applications`):**
-  - Heading: `heading[name="Applications"]`, status count: `status` (e.g. `3 of 3 applications`)
+  - Heading: `heading[name="Applications"]`, status count: `status` (e.g. `4 of 4 applications`)
   - Filtering/sorting: `button[name="Filter"]` -> `button[name="Round All rounds"]` ->
     `option[name=/^Local Connections \d{4}$/]`; desktop column sort `button[name="Application"]`
     (mobile `button[name=/Sort applications/]`)

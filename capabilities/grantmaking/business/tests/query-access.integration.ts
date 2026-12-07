@@ -60,13 +60,19 @@ const guideCandidates = ({ roundId, applicationId }: Records): DemoGuideCandidat
       facts: {},
     },
     commitWithinBudget: {
-      candidate: { kind: "round", roundRef: roundId, section: "applications" },
-      facts: { committed: euros("2400000") },
+      candidate: { kind: "application", applicationRef: applicationId, tab: "reviews" },
+      facts: { requested: euros("3000000"), committed: euros("2400000") },
+    },
+    seeTheTrail: { candidate: { kind: "activity" }, facts: {} },
+    howLastRoundClosed: {
+      candidate: { kind: "round", roundRef: roundId },
+      facts: { committed: euros("2600000"), budget: euros("4000000") },
     },
   },
 });
 
 const unresolvedGuide = (candidates: DemoGuideCandidates) => ({
+  roundRef: null,
   meetingDate: null,
   chapters: Object.fromEntries(
     demoGuideChapterIds.map((id) => [
@@ -302,7 +308,15 @@ it("never confirms demo guide records through another workspace", async ({ db })
   expect(
     await readDemoGuide(db, { userId: "birch-manager" }, { workspaceSlug, candidates }),
   ).toEqual(unresolvedGuide(candidates));
-  expect(
-    await readDemoGuide(db, { userId: "birch-manager" }, { workspaceSlug: "birch", candidates }),
-  ).toEqual(unresolvedGuide(candidates));
+  // Another workspace's manager can read their own Activity, but none of the seeded records.
+  const own = await readDemoGuide(
+    db,
+    { userId: "birch-manager" },
+    { workspaceSlug: "birch", candidates },
+  );
+  expect(own.chapters.seeTheTrail.destination).toEqual({ kind: "activity" });
+  expect({
+    ...own,
+    chapters: { ...own.chapters, seeTheTrail: unresolvedGuide(candidates).chapters.seeTheTrail },
+  }).toEqual(unresolvedGuide(candidates));
 });

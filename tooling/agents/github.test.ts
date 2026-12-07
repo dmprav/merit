@@ -196,6 +196,7 @@ const respondLikeGitHub = (args: readonly string[]): unknown => {
           body: "first",
           author_association: "MEMBER",
           created_at: "2026-01-01T04:00:00Z",
+          updated_at: "2026-01-01T04:01:00Z",
           user: { login: "dmprav", type: "User" },
         },
       ],
@@ -261,8 +262,17 @@ describe("GitHub REST client", () => {
         authorAssociation: "MEMBER",
         createdAt: "2026-01-01T04:00:00Z",
         isBot: false,
+        authorLogin: "dmprav",
+        updatedAt: "2026-01-01T04:01:00Z",
       },
-      { id: 12, body: "", authorAssociation: "", createdAt: "2026-01-01T05:00:00Z", isBot: true },
+      {
+        id: 12,
+        body: "",
+        authorAssociation: "",
+        createdAt: "2026-01-01T05:00:00Z",
+        isBot: true,
+        authorLogin: "coderabbitai[bot]",
+      },
     ]);
     expect(calls.at(-1)).toEqual([
       "api",
@@ -419,16 +429,17 @@ describe("GitHub REST client", () => {
     ]);
   });
 
-  test("turns squash auto-merge on and off through the ccr endpoint and reads whether it is on", () => {
-    const { calls, exec } = fakeGh((args) =>
-      endpointOf(args).endsWith("/pulls/221")
-        ? { ...restPull, auto_merge: { merge_method: "squash" } }
-        : null,
-    );
+  test("squash-merges only the evaluated head and can turn off native auto-merge", () => {
+    const { calls, exec } = fakeGh((args) => {
+      if (endpointOf(args).endsWith("/pulls/221")) {
+        return { ...restPull, auto_merge: { merge_method: "squash" } };
+      }
+      return endpointOf(args).endsWith("/merge") ? { merged: true, message: "Merged" } : null;
+    });
     const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
 
     expect(client.getPull(221).autoMerge).toBe(true);
-    client.enableAutoMerge(221);
+    client.squashMerge(221, "abc1234");
     client.disableAutoMerge(221);
 
     expect(calls.slice(-2)).toEqual([
@@ -436,11 +447,13 @@ describe("GitHub REST client", () => {
         "api",
         "--hostname",
         "github.com",
-        "repos/dmprav/merit/pulls/221/ccr/auto_merge",
+        "repos/dmprav/merit/pulls/221/merge",
         "-X",
         "PUT",
         "-f",
         "merge_method=squash",
+        "-f",
+        "sha=abc1234",
       ],
       [
         "api",

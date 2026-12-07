@@ -2,9 +2,11 @@ import type { Decision } from "@merit/decisions/domain";
 import { fromMinorUnits, encodeMoney } from "@merit/money";
 
 import { fundingRoundOverviewSchema } from "../domain/model";
+import { exampleHarbourChoir } from "./applications/example-harbour-choir";
+import { exampleWorkshopSaturdays } from "./applications/example-workshop-saturdays";
 import { criteria, criteriaVersion1 } from "./example-criteria";
-import { exampleApplications } from "./example-labels";
-import { exampleWorkshopSaturdays } from "./example-workshop-saturdays";
+import type { ExampleDecisionAmendment, ExampleDecisionHistory } from "./example-decision-history";
+import { exampleApplications, exampleReviewers } from "./example-labels";
 
 /** The committee meeting the authored example leads up to. */
 export const exampleMeetingDate = "2027-01-26";
@@ -90,8 +92,8 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
         requests: [
           {
             id: "865d9499-383d-51ad-b77c-443d996cfc1f",
-            contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
-            reviewer: "Sam Morgan",
+            contactId: exampleReviewers.sam.contactId,
+            reviewer: exampleReviewers.sam.reviewer,
             applicationVersion: 1,
             criteriaVersion: 1,
             criteria: criteriaVersion1,
@@ -101,8 +103,8 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           },
           {
             id: "d5c9141b-2628-50c7-9748-e066a8403b1d",
-            contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
-            reviewer: "Jules Patel",
+            contactId: exampleReviewers.jules.contactId,
+            reviewer: exampleReviewers.jules.reviewer,
             applicationVersion: 1,
             criteriaVersion: 2,
             criteria: criteria,
@@ -114,8 +116,8 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
         assessments: [
           {
             id: "c58ea4b5-f34c-5419-a79d-a4cb24d69c35",
-            contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
-            reviewer: "Sam Morgan",
+            contactId: exampleReviewers.sam.contactId,
+            reviewer: exampleReviewers.sam.reviewer,
             requestId: "865d9499-383d-51ad-b77c-443d996cfc1f",
             previousId: null,
             versions: [
@@ -138,8 +140,8 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           },
           {
             id: "4cf223f0-93e0-5fb4-8fcf-85395283057b",
-            contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
-            reviewer: "Jules Patel",
+            contactId: exampleReviewers.jules.contactId,
+            reviewer: exampleReviewers.jules.reviewer,
             requestId: "d5c9141b-2628-50c7-9748-e066a8403b1d",
             previousId: null,
             versions: [
@@ -231,8 +233,8 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
         requests: [
           {
             id: "0a93f345-b11a-5cb9-ae94-34fb191330bf",
-            contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
-            reviewer: "Sam Morgan",
+            contactId: exampleReviewers.sam.contactId,
+            reviewer: exampleReviewers.sam.reviewer,
             applicationVersion: 1,
             criteriaVersion: 2,
             criteria: criteria,
@@ -242,8 +244,8 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           },
           {
             id: "531f58d2-e4d6-5a8c-ad7f-872ec2157226",
-            contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
-            reviewer: "Jules Patel",
+            contactId: exampleReviewers.jules.contactId,
+            reviewer: exampleReviewers.jules.reviewer,
             applicationVersion: 1,
             criteriaVersion: 2,
             criteria: criteria,
@@ -255,8 +257,8 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
         assessments: [
           {
             id: "0bfbed25-17c1-58ea-ba16-f50bc05c120a",
-            contactId: "35a69acf-adc5-5755-bc82-64726ae3e83c",
-            reviewer: "Sam Morgan",
+            contactId: exampleReviewers.sam.contactId,
+            reviewer: exampleReviewers.sam.reviewer,
             requestId: "0a93f345-b11a-5cb9-ae94-34fb191330bf",
             previousId: null,
             versions: [
@@ -279,8 +281,8 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
           },
           {
             id: "63bd950f-49e5-505f-9b64-ff74e1979d43",
-            contactId: "fcb9c38a-72df-5845-bfb7-2060022f1beb",
-            reviewer: "Jules Patel",
+            contactId: exampleReviewers.jules.contactId,
+            reviewer: exampleReviewers.jules.reviewer,
             requestId: "531f58d2-e4d6-5a8c-ad7f-872ec2157226",
             previousId: null,
             versions: [
@@ -305,6 +307,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
       },
     },
     exampleWorkshopSaturdays,
+    exampleHarbourChoir,
   ],
   criteriaVersion: 2,
   criteriaHistory: [
@@ -340,7 +343,7 @@ export const exampleProjectsStart = "2027-03-01";
  * The chair funded Neighbour Table in full from ready material under delegated authority, which
  * commits €24,000 of the €60,000 budget.
  */
-export const exampleNeighbourTableDecision: Omit<Decision, "recordedAt"> = {
+const exampleNeighbourTableDecision: Omit<Decision, "recordedAt"> = {
   outcome: "Fund",
   amount: fromMinorUnits(2400000n),
   conditions: "",
@@ -353,10 +356,41 @@ export const exampleNeighbourTableDecision: Omit<Decision, "recordedAt"> = {
 };
 
 /**
- * Decisions recorded before the committee meets, by application. A seeded copy moves the decision
- * date with the rest of the example and records it that afternoon, so the seeded decision is one
- * the form accepts.
+ * The chair added a condition to Neighbour Table's funding the next day. The amount is unchanged,
+ * so the round still commits €24,000. A seeded copy replays it as an amendment, recorded that
+ * afternoon by Dana Reed.
  */
-export const exampleDecisions: Record<string, Omit<Decision, "recordedAt">> = {
-  [exampleApplications.neighbourTable]: exampleNeighbourTableDecision,
+export const exampleNeighbourTableAmendment: ExampleDecisionAmendment = {
+  outcome: "Fund with conditions",
+  amount: exampleNeighbourTableDecision.amount,
+  reason: exampleNeighbourTableDecision.reason,
+  decidedBy: exampleNeighbourTableDecision.decidedBy,
+  recorder: exampleNeighbourTableDecision.recorder,
+  conditions: "Confirm the venue's food hygiene rating before the first session.",
+  decisionDate: "2027-01-17",
+  changeExplanation:
+    "The chair added a condition after the hall's food hygiene inspection was rescheduled.",
+};
+
+/**
+ * Decisions recorded before the committee meets. A seeded copy moves the decision dates with the
+ * rest of the example and records each that afternoon, so they are ones the form accepts.
+ */
+export const exampleDecisionHistory: ExampleDecisionHistory = {
+  [exampleApplications.neighbourTable]: [
+    exampleNeighbourTableDecision,
+    exampleNeighbourTableAmendment,
+  ],
+};
+
+/** The decision in force for an application: the last version in its round's history. */
+export const currentExampleDecision = (
+  applicationId: string,
+  history: ExampleDecisionHistory = exampleDecisionHistory,
+) => {
+  const current = history[applicationId]?.at(-1);
+  if (!current) {
+    throw new Error(`The example has no decision for application ${applicationId}`);
+  }
+  return current;
 };

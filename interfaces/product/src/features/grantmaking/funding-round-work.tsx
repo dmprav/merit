@@ -53,6 +53,7 @@ const FundingRoundContent = ({ data, roundsLocation, ...props }: FundingRoundWor
       {...props}
       round={data.round}
       closure={data.closure}
+      endedClosure={data.endedClosure}
       preparation={
         data.preparation
           ? { data: data.preparation, onDeleted: () => navigate(roundsLocation) }

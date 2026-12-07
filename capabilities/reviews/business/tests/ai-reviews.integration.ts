@@ -950,8 +950,52 @@ it.for(["queued", "running"] as const)(
   },
 );
 
-it.for(["in_flight", "hourly", "daily"] as const)(
-  "reports the age and %s refusal of a queued review at claim",
+it("accepts a review while provider slots are full and runs it once a slot opens", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup();
+  const work = { organizationId: "alder", runId: randomUUID() };
+  const request = { ...address, runId: work.runId };
+  const { reviewer, calls } = stub();
+  const startReviewWork = vi.fn(async () => {});
+  const service = createReviewService({ database: runtime, reviewer, startReviewWork });
+  await database.client.query(
+    `insert into provider_admissions (organization_id, user_id, kind, started_at)
+     select $1, $2, 'assistant_step', statement_timestamp() from generate_series(1, $3::int)`,
+    [work.organizationId, actor.userId, providerAdmissionLimits.inFlight],
+  );
+  expect(await service.startAiReviewRun(actor, request)).toEqual({
+    status: "ok",
+    run: { runId: work.runId, state: "queued" },
+  });
+  expect(startReviewWork).toHaveBeenCalledExactlyOnceWith(work);
+
+  const execute = () => executeAiReviewRun(runtime, work, { reviewer });
+
+  expect(await execute()).toBe("waiting");
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "queued" },
+  });
+  expect(calls).toHaveLength(0);
+  expect(
+    (await database.client.query("select id from provider_admissions where kind = 'ai_review'"))
+      .rows,
+  ).toEqual([]);
+
+  await database.client.query(
+    `update provider_admissions set finished_at = statement_timestamp()
+     where id = (select id from provider_admissions where kind = 'assistant_step' limit 1)`,
+  );
+  await execute();
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "saved" },
+  });
+  expect(calls).toHaveLength(1);
+});
+
+it.for(["hourly", "daily"] as const)(
+  "refuses new runs and reports the age and %s refusal of a queued review at claim",
   async (reason, { aiReviewSetup, database }) => {
     const { address, runtime } = await aiReviewSetup();
     const work = { organizationId: "alder", runId: randomUUID() };
@@ -964,16 +1008,25 @@ it.for(["in_flight", "hourly", "daily"] as const)(
       [work.runId],
     );
     const caps = providerAdmissionLimits;
-    const count = reason === "in_flight" ? caps.inFlight : caps[reason];
     const age = reason === "daily" ? "2 hours" : "0 seconds";
     await database.client.query(
       `insert into provider_admissions (organization_id, user_id, kind, started_at, finished_at)
-       select $1, $2, 'ai_review', statement_timestamp() - $3::interval,
-         case when $4 then null else statement_timestamp() end
-       from generate_series(1, $5::int)`,
-      [work.organizationId, actor.userId, age, reason === "in_flight", count],
+       select $1, $2, 'assistant_step',
+         statement_timestamp() - case when slot <= $4::int then interval '0 seconds' else $3::interval end,
+         case when slot > $4::int then statement_timestamp() end
+       from generate_series(1, $5::int) as admission(slot)`,
+      [work.organizationId, actor.userId, age, caps.inFlight, caps[reason]],
     );
 
+    const refused = await service.startAiReviewRun(actor, { ...request, runId: randomUUID() });
+    expect(refused).toMatchObject({ status: "not_available", availability: "rate_limited" });
+    // The window frees an hour (or, for the day, a day) after its oldest call started.
+    const freesIn = reason === "daily" ? 22 * 60 : 60;
+    const retryAt =
+      refused.status === "not_available" && refused.availability === "rate_limited"
+        ? new Date(refused.retryAt).getTime()
+        : Number.NaN;
+    expect(Math.abs(retryAt - Date.now() - freesIn * 60_000)).toBeLessThan(60_000);
     using observed = vi.spyOn(telemetry, "setSpanAttributes");
     await executeAiReviewRun(runtime, work, { reviewer });
     const claims = observed.mock.calls
@@ -981,9 +1034,9 @@ it.for(["in_flight", "hourly", "daily"] as const)(
       .filter((attributes) => "merit.review.admission" in attributes);
     expect(claims.map((attributes) => attributes["merit.review.admission"])).toEqual([reason]);
     expect(claims[0]?.["merit.review.queue_age_ms"]).toBeGreaterThanOrEqual(30_000);
-    expect(await service.getAiReviewRun(actor, request)).toMatchObject({
-      run: { state: "failed" },
-    });
+    const failed = await service.getAiReviewRun(actor, request);
+    expect(failed).toMatchObject({ run: { state: "failed" } });
+    expect(failed.status === "ok" && "retryAt" in failed.run && failed.run.retryAt).toBeTruthy();
     expect(calls).toHaveLength(0);
   },
 );

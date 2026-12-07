@@ -193,6 +193,9 @@ const recordAssessment = (
   if (latestId !== change.previousId || (previous && previous.contactId !== contact.id)) {
     return invalid("follow_up_required");
   }
+  if (previous?.authorUserId && previous.authorUserId !== context.authorUserId) {
+    return invalid("reviewer_authored");
+  }
 
   if (change.requestId) {
     const linked = state.requests.find((value) => value.id === change.requestId);

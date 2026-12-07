@@ -9,6 +9,7 @@ import { GrantmakingDrafts } from "@merit/grantmaking-web/drafts";
 import { ApplicationContainedPreview } from "@merit/grantmaking-web/testing";
 import { roundView } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
+import { formatTimestamp } from "@merit/i18n/format";
 import { encodeMoney, fromMinorUnits } from "@merit/money";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import { type ReviewState } from "@merit/reviews/domain";
@@ -410,7 +411,10 @@ export const RequestHistory: Story = {
     );
 
     await waitFor(() => expect(details.getByText("Added by Dana Reed")).toBeVisible());
-    await expect(details.getByText("16 Jan 2027, 10:00 UTC")).toBeVisible();
+    await expect(details.getByText(formatTimestamp(recorder.recordedAt, "en-GB"))).toHaveAttribute(
+      "datetime",
+      recorder.recordedAt,
+    );
   },
 };
 

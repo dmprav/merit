@@ -15,6 +15,12 @@ the effect of the draft on the round budget. The application view composes the
 summary and editor with the selected reference material. Saving, closing, and
 discarding return to the overview with that material still available.
 
+`RecommendationJudgment` (`@merit/recommendations-web/judgment`) presents a saved recommendation
+for the overview, the decision editor's `Manager recommendation` section and the editor's `Saved
+recommendation` section. Each caller keeps its own `Section` and title. The editor body is
+headed sections: `Saved recommendation` (only when revising), `Your recommendation`, and `Budget
+impact`.
+
 Keep amount errors beside the field and distinguish a missing allocation from
 excess precision.
 

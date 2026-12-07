@@ -351,10 +351,6 @@ export const imports = {
       rules: forbidImports(webImports, allowImports(clerkImports)),
     },
     {
-      files: ["**/foundation/auth/src/session.ts"],
-      rules: importRules(allowImports(clerkImports)),
-    },
-    {
       files: [
         "**/foundation/analytics/src/posthog.ts",
         "**/foundation/analytics/src/posthog.test.ts",

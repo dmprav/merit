@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from "react";
 
+import { EditorClose } from "@merit/ui/editor-loading";
 import { SectionHeader } from "@merit/ui/section-header";
 
 export type DraftEditorSlots = {
@@ -33,3 +34,20 @@ export const DraftEditorLayout = ({
       {slots.editor}
     </>
   );
+
+export const draftEditorCloseActions = (
+  label: string,
+  editor: { close: () => Promise<void>; isSaving: boolean },
+  { loading, composed }: { loading: boolean; composed: boolean },
+) => {
+  const closeAction = (
+    <EditorClose
+      label={label}
+      onClose={() => void editor.close()}
+      autoFocus={loading}
+      isDisabled={editor.isSaving}
+      iconOnly
+    />
+  );
+  return { closeAction, inlineCloseAction: composed ? null : closeAction };
+};

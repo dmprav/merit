@@ -88,6 +88,32 @@ describe("recording reviews", () => {
     expect(recordedBy("sam").assessments[0]?.authorUserId).toBe("sam");
   });
 
+  it.each([undefined, "other"])(
+    "keeps a reviewer-authored judgment from being replaced by %s",
+    (authorUserId) => {
+      const source = recordedBy("sam");
+      const before = structuredClone(source);
+      const followUp = { ...record, id: laterId, previousId: record.id };
+
+      expect(prepareReviewChange(source, followUp, { ...context, authorUserId })).toEqual({
+        ok: false,
+        error: "reviewer_authored",
+      });
+      expect(source).toEqual(before);
+      expect(
+        prepareReviewChange(source, followUp, { ...context, authorUserId: "sam" }),
+      ).toMatchObject({
+        ok: true,
+        state: {
+          assessments: [
+            expect.objectContaining({ id: record.id }),
+            expect.objectContaining({ id: laterId, previousId: record.id, authorUserId: "sam" }),
+          ],
+        },
+      });
+    },
+  );
+
   it.each([
     { editor: "a manager", authorUserId: undefined, note: "" },
     { editor: "another reviewer", authorUserId: "other", note: "Attempt" },

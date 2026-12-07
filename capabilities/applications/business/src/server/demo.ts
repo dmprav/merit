@@ -4,3 +4,4 @@ export {
   insertDemoMaterialVersion,
   deleteDemoApplications,
 } from "./persistence/commands/intake";
+export { insertDemoApplicationPdf } from "./persistence/commands/pdfs";

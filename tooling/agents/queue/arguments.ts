@@ -9,6 +9,7 @@ type QueueCommandOptions = {
   stale: Record<never, never>;
   desk: { apply: boolean };
   check: { apply: boolean };
+  "auto-merge": { apply: boolean; prNumber?: number; mergeOnly: boolean };
   "open-pr": {
     title: string;
     head: string;
@@ -34,6 +35,7 @@ const SWEEP_USAGE = "Usage: queue.ts sweep [--apply]";
 const STALE_USAGE = "Usage: queue.ts stale";
 const DESK_USAGE = "Usage: queue.ts desk [--apply]";
 const CHECK_USAGE = "Usage: queue.ts check [--apply]";
+const AUTO_MERGE_USAGE = "Usage: queue.ts auto-merge [--pr <pr-number>] [--merge-only] [--apply]";
 const OPEN_PR_USAGE =
   "Usage: queue.ts open-pr --title <title> --head <branch> [--base main] (--body-file <path> | --body <text>) [--dispatched-at <time>]";
 const ESCALATE_USAGE = "Usage: queue.ts escalate <issue-or-pr-number> --reason <text>";
@@ -106,6 +108,23 @@ const parseEscalateArgs = (args: readonly string[]): QueueCommand => {
   return { command: "escalate", targetNumber, reason };
 };
 
+const parseAutoMergeArgs = (args: readonly string[]): QueueCommandOf<"auto-merge"> => {
+  const { values } = parseCliArgs(args, {
+    options: {
+      apply: { type: "boolean" },
+      pr: { type: "string" },
+      "merge-only": { type: "boolean" },
+    },
+    usage: AUTO_MERGE_USAGE,
+  });
+  return {
+    command: "auto-merge",
+    apply: values.apply ?? false,
+    mergeOnly: values["merge-only"] ?? false,
+    ...(values.pr === undefined ? {} : { prNumber: parseWholeNumber(values.pr, "<pr-number>") }),
+  };
+};
+
 /** Validates a queue command line before any GitHub call, so a typo acts on nothing. */
 export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
   const [command, ...rest] = stripLeadingSeparator(args);
@@ -161,13 +180,15 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
       });
       return { command, apply: values.apply ?? false };
     }
+    case "auto-merge":
+      return parseAutoMergeArgs(rest);
     case "open-pr":
       return parseOpenPrArgs(rest);
     case "escalate":
       return parseEscalateArgs(rest);
     default:
       throw new Error(
-        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "take-pr", "sweep", "stale", "desk", "check", "open-pr", or "escalate".`,
+        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "take-pr", "sweep", "stale", "desk", "check", "auto-merge", "open-pr", or "escalate".`,
       );
   }
 };

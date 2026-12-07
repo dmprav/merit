@@ -2,11 +2,17 @@ import { useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { canChangeDecision, type DecisionVersion } from "@merit/decisions/domain";
-import { DraftEditorLayout, RetainedDraftNotice, type DraftEditorSlots } from "@merit/forms";
+import {
+  draftEditorCloseActions,
+  DraftEditorLayout,
+  RetainedDraftNotice,
+  type DraftEditorSlots,
+} from "@merit/forms";
+import type { Recommendation } from "@merit/recommendations/domain";
 import { Button } from "@merit/ui/button";
 import { DialogContent } from "@merit/ui/dialog";
 import { useEditorFocusRestore } from "@merit/ui/editor-focus";
-import { EditorClose, EditorLoading } from "@merit/ui/editor-loading";
+import { EditorLoading } from "@merit/ui/editor-loading";
 import { Icon } from "@merit/ui/icon";
 import { Tooltip } from "@merit/ui/tooltip";
 
@@ -24,6 +30,8 @@ import { DecisionSummary } from "./decision-summary";
 
 type ReadOnlyReason = "validation.roundEnded" | "editor.withdrawn";
 
+type Denial = ReadOnlyReason | "editor.accessLost" | "editor.signedOut";
+
 const readOnlyReason = (
   application: DecisionApplication,
   round: DecisionRound,
@@ -34,10 +42,48 @@ const readOnlyReason = (
   return canChangeDecision(application) ? null : "editor.withdrawn";
 };
 
+/** The save failures that deny saving for good, so the draft is kept to copy rather than edited. */
+const denialFor = (failure: Awaited<ReturnType<SaveDecision>>): Denial | null => {
+  switch (failure?.status) {
+    case "signed_out":
+      return "editor.signedOut";
+    case "not_found":
+      return "editor.accessLost";
+    case "invalid":
+      return failure.error === "round_ended"
+        ? "validation.roundEnded"
+        : failure.error === "application_withdrawn"
+          ? "editor.withdrawn"
+          : failure.error === "application_not_found"
+            ? "editor.accessLost"
+            : null;
+    default:
+      return null;
+  }
+};
+
+/** A denial belongs to one opening, however the editor closes (another tab can clear the draft). */
+const useDenial = (editor: { isOpen: boolean; save: SaveDecision }) => {
+  const [denied, setDenied] = useState<Denial | null>(null);
+  if (!editor.isOpen && denied) {
+    setDenied(null);
+  }
+
+  const save: SaveDecision = async (value) => {
+    const failure = await editor.save(value);
+    setDenied((current) => denialFor(failure) ?? current);
+    return failure;
+  };
+
+  return { denied, save };
+};
+
 type DecisionEditorProps = {
   application: DecisionApplication;
   round: DecisionRound;
   versions: readonly DecisionVersion[];
+  /** How the composer presents the manager recommendation in the form's reference section. */
+  renderRecommendation: (recommendation: Recommendation) => ReactNode;
   disabled?: boolean;
   ready?: boolean;
   onClose?: () => void | Promise<void>;
@@ -49,19 +95,9 @@ type DecisionEditorProps = {
 };
 
 export const DecisionEditor = (props: DecisionEditorProps) => {
-  const {
-    application,
-    round,
-    versions,
-    disabled = false,
-    ready = true,
-    draft,
-    conflict = null,
-    onDraftChange,
-    onSave,
-    onClose,
-    children,
-  } = props;
+  // The rest (record, round, draft, conflict, recommendation) passes through to the writing frame.
+  const { disabled = false, ready = true, onSave, onClose, children, ...shared } = props;
+  const { application, round, versions } = shared;
   const { t } = useTranslation("committeeDecisions");
   const unavailable = readOnlyReason(application, round);
   const { editButton, headingRef, markRestoreFocus, withDiscardFocus } = useEditorFocusRestore();
@@ -69,8 +105,8 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     application,
     current: versions[0],
     ready,
-    draft,
-    onDraftChange,
+    draft: shared.draft,
+    onDraftChange: shared.onDraftChange,
     onSave,
     onClose: async () => {
       markRestoreFocus();
@@ -78,40 +114,39 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     },
   });
 
+  const { denied, save: saveUnlessDenied } = useDenial(editor);
+  const reason = unavailable ?? denied;
+  const loading = !ready || !editor.draft;
+  const recoveringDraft = Boolean(unavailable) && editor.canResume;
+
+  const hasDecision = versions.length > 0;
   const action = (
     <DecisionAction
       application={application}
-      hasDecision={versions.length > 0}
+      hasDecision={hasDecision}
       disabled={disabled || (!!unavailable && !editor.canResume)}
-      recovering={!!unavailable && editor.canResume}
+      recovering={recoveringDraft}
       canResume={editor.canResume}
       isOpen={editor.isOpen}
       ref={editButton}
       onOpen={editor.open}
     />
   );
-  const summary = <DecisionSummary versions={versions} />;
-  const closeAction = (
-    <EditorClose
-      label={t("editor.close")}
-      onClose={() => void editor.close()}
-      autoFocus={!ready || !editor.draft}
-      isDisabled={editor.isSaving}
-      iconOnly
-    />
-  );
+  // The open form shows the saved decision in its own section; nothing else does.
+  const summary =
+    editor.isOpen && !loading && !reason ? null : <DecisionSummary versions={versions} />;
+  const { closeAction, inlineCloseAction } = draftEditorCloseActions(t("editor.close"), editor, {
+    loading,
+    composed: Boolean(children),
+  });
   const writing = editor.isOpen ? (
     <DecisionWriting
-      application={application}
-      round={round}
-      versions={versions}
-      unavailable={unavailable}
+      {...shared}
+      reason={reason}
       ready={ready}
       draft={editor.draft}
-      conflict={conflict}
-      closeAction={children ? null : closeAction}
-      onDraftChange={onDraftChange}
-      onSave={editor.save}
+      closeAction={inlineCloseAction}
+      onSave={saveUnlessDenied}
       close={withDiscardFocus(editor.close, disabled || Boolean(unavailable))}
     />
   ) : null;
@@ -124,7 +159,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
       headingRef={headingRef}
       action={action}
       closeAction={closeAction}
-      recoveryAction={!!unavailable && editor.canResume ? action : null}
+      recoveryAction={recoveringDraft ? action : null}
       editor={writing}
     >
       {children}
@@ -134,20 +169,17 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
 
 const DecisionWriting = ({
   ready,
-  unavailable,
+  reason,
   draft,
   closeAction,
   ...props
 }: Omit<DecisionFormProps, "initialDraft"> & {
   ready: boolean;
-  unavailable: ReadOnlyReason | null;
+  reason: Denial | null;
   draft?: DecisionDraft;
   closeAction: ReactNode;
 }) => {
   const { t } = useTranslation("committeeDecisions");
-  const [denied, setDenied] = useState<
-    ReadOnlyReason | "editor.accessLost" | "editor.signedOut" | null
-  >(null);
   if (!ready || !draft) {
     return (
       <DialogContent label={t("section.recordFor", { title: props.application.title })}>
@@ -156,7 +188,6 @@ const DecisionWriting = ({
       </DialogContent>
     );
   }
-  const reason = unavailable ?? denied;
   if (reason) {
     const text = [
       [t("editor.outcome"), draft.outcome],
@@ -182,25 +213,7 @@ const DecisionWriting = ({
       </DialogContent>
     );
   }
-
-  const save: SaveDecision = async (value) => {
-    const failure = await props.onSave(value);
-    if (failure?.status === "invalid" && failure.error === "round_ended") {
-      setDenied("validation.roundEnded");
-    } else if (failure?.status === "invalid" && failure.error === "application_withdrawn") {
-      setDenied("editor.withdrawn");
-    } else if (
-      failure?.status === "not_found" ||
-      (failure?.status === "invalid" && failure.error === "application_not_found")
-    ) {
-      setDenied("editor.accessLost");
-    } else if (failure?.status === "signed_out") {
-      setDenied("editor.signedOut");
-    }
-    return failure;
-  };
-
-  return <DecisionForm {...props} initialDraft={draft} onSave={save} />;
+  return <DecisionForm {...props} initialDraft={draft} />;
 };
 
 const DecisionAction = ({

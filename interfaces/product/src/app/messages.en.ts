@@ -33,13 +33,13 @@ export const en = {
   demoWorkspace: {
     introduction: {
       title: "Step into a program manager’s workspace",
-      role: "You’re preparing funding recommendations for a fictional foundation. Explore applications, compare reviewers’ assessments, and see how proposed funding fits the round’s budget. Fictional colleagues prepared the earlier work. Your changes appear as Demo visitor, or under your account name when you’re signed in.",
-      scenarioTitle: "A place to start",
+      role: "You’re preparing funding recommendations for a fictional foundation. Your changes appear as Demo visitor or under your account name if you’re signed in.",
+      scenarioTitle: "Before the committee meets",
       scenario:
-        "Workshop Saturdays has lost its free venue. The application now requests more funding, while an earlier review still assumes the venue is free. Explore what that means for your recommendation.",
+        "Dana Reed prepared this funding round and is now on leave. You’re taking it to the committee: see what changed, make the open budget call, and check the trail behind each decision.",
       lifetime:
         "This is your own demo workspace. You can make changes and reset it; it remains available for seven days.",
-      exploreExample: "Explore the example",
+      exploreExample: "Start with what changed",
       browseWorkspace: "Browse the workspace",
     },
     loadingTasks: "Loading suggested tasks…",

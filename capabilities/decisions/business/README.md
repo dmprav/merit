@@ -26,7 +26,8 @@ implements Decisions' part of two contracts it does not own: the
 application with any decision and withdrawing one whose current decision commits funding,
 and the [round work](../../rounds/business/src/server/grant-work.ts) that stops a budget change
 below the committed total. `/schema` and `/scope` expose the table and read projections to
-approved compositions, and `/server/demo` inserts the authored example decision.
+approved compositions, and `/server/demo` inserts the authored example decision, amends it, and
+confirms its conditions on the dates the example gives.
 
 The [web package](../web/package.json) owns the section, editor, history, and draft recovery.
 Run `vp run @merit/decisions#test`, `vp run @merit/decisions-web#test`, and the

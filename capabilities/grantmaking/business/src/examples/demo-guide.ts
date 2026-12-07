@@ -3,21 +3,28 @@ import { encodeMoney } from "@merit/money";
 
 import {
   mapDemoGuideChapters,
+  type ActivityDestination,
   type ApplicationDestination,
   type DemoGuideCandidate,
   type DemoGuideCandidates,
   type DemoGuideChapterId,
   type RoundDestination,
 } from "../api/demo-guide";
-import { exampleNeighbourTableDecision } from "./example-data";
-import { exampleApplications, type ExampleApplicationLabel } from "./example-labels";
+import { exampleHarbourChoirRequest } from "./applications/example-harbour-choir";
 import {
   exampleWorkshopOriginalRequest,
   exampleWorkshopSaturdays,
-} from "./example-workshop-saturdays";
+} from "./applications/example-workshop-saturdays";
+import { exampleEndedBudget, exampleEndedCommitted } from "./ended-round/example-ended-round";
+import { currentExampleDecision } from "./example-data";
+import { exampleApplications, type ExampleApplicationLabel } from "./example-labels";
 
-/** A workspace's stored IDs for the example round and its applications, by example label. */
-export type ExampleRecordIds = { roundId: string; applications: Record<string, string> };
+/** A workspace's stored IDs for the example rounds and their applications, by example label. */
+export type ExampleRecordIds = {
+  roundId: string;
+  endedRoundId: string;
+  applications: Record<string, string>;
+};
 
 type CatalogueEntry<K extends DemoGuideChapterId> = {
   candidate: (ids: ExampleRecordIds) => DemoGuideCandidate<K>["candidate"];
@@ -34,10 +41,11 @@ const applicationReviews =
     return { kind: "application", applicationRef, tab: "reviews" };
   };
 
-const roundApplications = (ids: ExampleRecordIds): RoundDestination => ({
+const workspaceActivity = (): ActivityDestination => ({ kind: "activity" });
+
+const endedRoundOverview = (ids: ExampleRecordIds): RoundDestination => ({
   kind: "round",
-  roundRef: ids.roundId,
-  section: "applications",
+  roundRef: ids.endedRoundId,
 });
 
 /** Where each chapter of the guided demo leads, and the example amounts its sentence names. */
@@ -54,8 +62,21 @@ const demoGuideCatalogue: { [K in DemoGuideChapterId]: CatalogueEntry<K> } = {
     facts: {},
   },
   commitWithinBudget: {
-    candidate: roundApplications,
-    facts: { committed: encodeMoney(commitmentOf(exampleNeighbourTableDecision)) },
+    candidate: applicationReviews(exampleApplications.harbourChoir),
+    facts: {
+      requested: encodeMoney(exampleHarbourChoirRequest),
+      committed: encodeMoney(
+        commitmentOf(currentExampleDecision(exampleApplications.neighbourTable)),
+      ),
+    },
+  },
+  seeTheTrail: { candidate: workspaceActivity, facts: {} },
+  howLastRoundClosed: {
+    candidate: endedRoundOverview,
+    facts: {
+      committed: encodeMoney(exampleEndedCommitted),
+      budget: encodeMoney(exampleEndedBudget),
+    },
   },
 };
 

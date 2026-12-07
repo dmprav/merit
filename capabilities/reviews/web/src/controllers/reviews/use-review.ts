@@ -18,7 +18,7 @@ import {
   type ReviewDraft,
   type ReviewFormValues,
 } from "./drafts";
-import { reviewCommand } from "./review-command";
+import { reviewCommand, reviewerAuthoredContacts } from "./review-command";
 import { valuesFromContent } from "./values";
 
 const applicationVersionsForReview = (
@@ -83,7 +83,6 @@ export const useReview = ({
   const state = application.reviews;
   const criteriaVersion = round.criteriaVersion;
   const pending = state.requests.filter((request) => request.status === "outstanding");
-  const versions = applicationVersionsForReview(application, availableApplicationVersions);
 
   const currentBaseline = {
     revision: state.revision,
@@ -136,7 +135,8 @@ export const useReview = ({
     saved,
     state,
     pending,
-    versions,
+    reviewerAuthoredContactIds: reviewerAuthoredContacts(state),
+    versions: applicationVersionsForReview(application, availableApplicationVersions),
     conflict,
     conflictIdentity,
     missingTarget,
