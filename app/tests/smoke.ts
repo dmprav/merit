@@ -28,7 +28,7 @@ const landing = await fetch(new URL("/", baseUrl));
 assert.equal(landing.status, 200);
 assertHeaders(landing);
 const landingPage = await landing.text();
-assert.ok(landingPage.includes("Bring your grantmaking together."));
+assert.ok(landingPage.includes("Grant decisions you can trace back to the evidence."));
 if (publicHttps) {
   const enforced = landing.headers.get("content-security-policy") ?? "";
   const nonce = enforced.match(/'nonce-([A-Za-z0-9+/]+=*)'/)?.[1];
@@ -58,7 +58,7 @@ for (const path of ["/demo", "/demo/workshop-saturdays"]) {
   assert.equal(response.status, 200);
   assert.match(response.headers.get("cache-control") ?? "", /no-store/);
   const introduction = await response.text();
-  assert.ok(introduction.includes("Explore the example"));
+  assert.ok(introduction.includes("Start with what changed"));
   assert.ok(introduction.includes("Browse the workspace"));
   assert.equal(
     response.headers.get("set-cookie"),

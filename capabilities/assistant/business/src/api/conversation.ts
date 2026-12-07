@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { assistantStatuses } from "../domain/checkpoint";
-import { actionStatuses, savedEvidenceSchema } from "../domain/state";
+import { actionStatuses, failure, savedEvidenceSchema } from "../domain/state";
 import { assistantCitationSchema, assistantPreviewSchema } from "../domain/tools";
 
 const status = z.enum(assistantStatuses);
@@ -37,7 +37,7 @@ export const conversationSnapshot = z.object({
     z.object({ name: z.string(), status: z.unknown(), citations: z.array(citation) }),
   ),
   error: z.string().optional(),
-  retryAt: z.iso.datetime().optional(),
+  failure: failure.optional(),
 });
 const conversationSummary = z.object({
   id: z.string(),

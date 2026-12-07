@@ -3,12 +3,12 @@ import { docs } from "../features/docs/messages.en";
 export const en = {
   docs,
   hero: {
-    title: "Bring your grantmaking together.",
+    title: "Grant decisions you can trace back to the evidence.",
     projectLabel: "Demo project",
     projectDescription:
       "Merit is a personal project built to demonstrate product design and development. It isn’t offered as a live grant-management service.",
     description:
-      "A shared workspace for funding rounds, applications, reviews, and recommendations.",
+      "Funding rounds, applications, reviews and committee decisions in one shared workspace, with the history behind every call.",
     demoNote: "Fictional workspace, no account needed",
   },
   overview: {
@@ -64,7 +64,9 @@ export const en = {
   },
   invitation: {
     title: "See how the pieces fit together.",
-    description: "Get a fictional funding round ready for committee.",
+    description: "Cover for a program manager on leave and take a fictional round to committee.",
+    access:
+      "<reviews>Reviewers join by invitation</reviews>, and AI assistants can work in Merit <mcp>through MCP</mcp>.",
     request: "Want to explore the prototype further?",
   },
   navigation: { demo: "Try the demo", login: "Log in", docs: "Docs", privacy: "Privacy" },
@@ -102,5 +104,5 @@ export const en = {
       body: "Contact the project owner to ask to access, correct, or delete your information, or to object to or restrict its use. You can also complain to your local data protection authority.",
     },
   },
-  page: { home: "Merit · Bring your grantmaking together." },
+  page: { home: "Merit · Grant decisions you can trace back to the evidence." },
 } as const;

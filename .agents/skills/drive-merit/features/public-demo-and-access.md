@@ -22,14 +22,14 @@ Reference workflow: [Public demo and access](../../../../docs/workflows/public-d
 - **Docs:** open `/docs` (or click **Documentation (opens in a new tab)** inside any workspace
   navigation).
 - **Demo workspace:** visit `/demo` and click **Browse the workspace**, or visit
-  `/demo/workshop-saturdays` and click **Explore the example**.
+  `/demo/workshop-saturdays` and click **Start with what changed**.
 - **Sign-in:** visit `/app/sign-in` (or `/app` when running `demo` mode without local workspace
   fixtures).
 
 ## Driving handles / selectors
 
 - **Marketing page (`/`):**
-  - Hero heading: `heading[level=1]` (`Bring your grantmaking together.`)
+  - Hero heading: `heading[level=1]` (`Grant decisions you can trace back to the evidence.`)
   - Example table: `table[name="Applications"]`
   - Evidence section: `region[name="Keep evidence and judgments connected."]`
   - Invitation flow: `region[name="See how the pieces fit together."]` ->
@@ -41,7 +41,7 @@ Reference workflow: [Public demo and access](../../../../docs/workflows/public-d
 - **Demo entry & workspace:**
   - Free entry (`/demo`): `button[name="Browse the workspace"]` -> redirects to
     `/app/demo-<id>/rounds`
-  - Guided entry (`/demo/workshop-saturdays`): `button[name="Explore the example"]` -> opens
+  - Guided entry (`/demo/workshop-saturdays`): `button[name="Start with what changed"]` -> opens
     `Workshop Saturdays · Merit`
   - Active demo indicator & controls: `button[name="Demo guide"]` (enabled once demo workspace
     is hydrated; includes **Reset demo**). Its four chapter links are **What changed**,

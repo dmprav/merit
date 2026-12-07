@@ -19,4 +19,7 @@ export const providerAdmissionLimits = {
   watchLifetimeMs: 10 * 60 * 1000,
 } as const;
 
-export type ProviderAdmissionRefusal = "in_flight" | "hourly" | "daily";
+/** A refused admission and, for the hourly and daily caps, when the oldest counted call ages out. */
+export type ProviderAdmissionBlock =
+  | { reason: "in_flight" }
+  | { reason: "hourly" | "daily"; retryAt: string };

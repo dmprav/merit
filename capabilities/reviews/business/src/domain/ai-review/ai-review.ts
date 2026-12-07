@@ -43,6 +43,9 @@ export const aiReviewAvailabilitySchema = z.enum([
 
 export type AiReviewAvailability = z.infer<typeof aiReviewAvailabilitySchema>;
 
+/** What a page can know up front: the shared limit and the input size only surface once a run is accepted. */
+export type AiReviewPageAvailability = Exclude<AiReviewAvailability, "rate_limited" | "too_large">;
+
 /** Web, MCP and chat share the same workspace opt-in for every live review. */
 export const aiReviewAvailability = (facts: {
   workspaceKind: "standard" | "demo";
@@ -50,7 +53,8 @@ export const aiReviewAvailability = (facts: {
   roundEnded?: boolean;
   providerConfigured: boolean;
   consent: boolean;
-}): AiReviewAvailability => {
+  /** The shared limit and the input size are checked later, once the run is accepted. */
+}): AiReviewPageAvailability => {
   if (facts.roundEnded) {
     return "round_ended";
   }

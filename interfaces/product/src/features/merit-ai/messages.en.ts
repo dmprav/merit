@@ -34,8 +34,11 @@ export const en = {
   disabled: "Ask a workspace administrator to enable Merit AI in settings.",
   unconfigured: "Merit AI is unavailable until a provider is configured.",
   concurrent: "Another conversation is running. Stop it or wait for it to finish.",
-  limited: "The workspace has reached its AI limit.",
-  retryAt: "Live requests can resume at {{time}}.",
+  limit: {
+    resumeAt:
+      "Merit AI has reached its shared limit. Live requests can resume from {{time}} onward.",
+    demo: "The prepared AI reviews on each application are still available.",
+  },
   reopen: "Reopen chat",
   evidence: "Evidence",
   version: "Version {{version}}",

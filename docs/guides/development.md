@@ -55,7 +55,7 @@ vp run dev
 ```
 
 Open [localhost:3000](http://localhost:3000). The public website needs no database. The demo uses PostgreSQL, but needs no
-Clerk account or keys. Choosing **Explore the example** or **Browse the workspace**
+Clerk account or keys. Choosing **Start with what changed** or **Browse the workspace**
 from the introduction provisions a personal fictional workspace;
 regular workspace routes and server operations carry out its work. Development
 runs on Node.js. MCP requires an authenticated account.
