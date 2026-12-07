@@ -39,10 +39,35 @@ test("headings step down by level and stay larger than the prose they introduce"
   );
   const entries = page.getByRole("region", { name: "Assessment criteria" });
   expect(await entries.getByRole("heading").count()).toBe(1);
-  const criterion = await fontSize(entries.locator("dt"));
-  const description = await fontSize(entries.locator("dd"));
+  const criterion = await fontSize(entries.locator("dt > *").first());
+  const description = await fontSize(entries.locator("dd > *").first());
+  const purposeText = await fontSize(
+    page.getByRole("region", { name: "Purpose", exact: true }).getByRole("paragraph"),
+  );
   expect(criteria).toBeGreaterThan(criterion);
-  expect(criterion).toBeGreaterThanOrEqual(description);
+  // Entries read at the size of the Purpose text, with a medium-weight title.
+  expect(criterion).toBe(purposeText);
+  expect(description).toBe(purposeText);
+  const spacing = await entries.evaluate((region) => {
+    const [firstTitle, secondTitle] = [...region.querySelectorAll("dt")] as [
+      HTMLElement,
+      HTMLElement,
+    ];
+    const first = firstTitle.getBoundingClientRect();
+    const description = region.querySelector("dd")!.getBoundingClientRect();
+    const second = secondTitle.getBoundingClientRect();
+    const firstEntry = firstTitle.parentElement!.getBoundingClientRect();
+    return {
+      weight: Number.parseInt(
+        getComputedStyle(firstTitle.firstElementChild!.firstElementChild!).fontWeight,
+      ),
+      titleToDescription: description.top - first.bottom,
+      between: second.top - firstEntry.bottom,
+    };
+  });
+  expect(spacing.weight).toBeGreaterThanOrEqual(500);
+  expect(spacing.titleToDescription).toBe(4);
+  expect(spacing.between).toBe(12);
 });
 
 test("quiet pane headings read in the foreground colour", async ({ page }) => {

@@ -573,7 +573,7 @@ it("shows criteria as title and description entries under the Assessment criteri
   expect(within(criteria).queryByRole("heading", { name: "Community need" })).toBeNull();
   const need = within(criteria).getByText("Community need");
   expect(need.closest("dt")).not.toBeNull();
-  expect(within(criteria).getByText("Who it serves.").tagName).toBe("DD");
+  expect(within(criteria).getByText("Who it serves.").closest("dd")).not.toBeNull();
   expect(within(criteria).getByText("Deliverability").closest("dt")?.nextElementSibling).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "Edit purpose" }));

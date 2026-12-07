@@ -95,18 +95,26 @@ export const SectionHeaders: Story = {
         </Section>
         <Section title="Assessment criteria">
           <Stack as="dl" gap={3}>
-            <div>
+            <Stack gap={1}>
               <dt>
-                <Text variant="emphasis">Community need</Text>
+                <Reading>
+                  <Text variant="emphasis">Community need</Text>
+                </Reading>
               </dt>
-              <dd>How clearly the proposal shows who it serves.</dd>
-            </div>
-            <div>
+              <dd>
+                <Reading as="p">How clearly the proposal shows who it serves.</Reading>
+              </dd>
+            </Stack>
+            <Stack gap={1}>
               <dt>
-                <Text variant="emphasis">Deliverability</Text>
+                <Reading>
+                  <Text variant="emphasis">Deliverability</Text>
+                </Reading>
               </dt>
-              <dd>Whether the plan, people and budget can deliver the work.</dd>
-            </div>
+              <dd>
+                <Reading as="p">Whether the plan, people and budget can deliver the work.</Reading>
+              </dd>
+            </Stack>
           </Stack>
         </Section>
         <Section

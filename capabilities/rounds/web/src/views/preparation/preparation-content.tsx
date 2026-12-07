@@ -204,12 +204,18 @@ const RoundOverview = ({ round, preparation, retainedDraft }: SectionPresentatio
           ) : round.criteria.length ? (
             <Stack as="dl" gap={3}>
               {round.criteria.map((criterion, index) => (
-                <div key={index}>
+                <Stack key={index} gap={1}>
                   <dt>
-                    <Text variant="emphasis">{criterion.title}</Text>
+                    <Reading>
+                      <Text variant="emphasis">{criterion.title}</Text>
+                    </Reading>
                   </dt>
-                  {criterion.description && <dd>{criterion.description}</dd>}
-                </div>
+                  {criterion.description && (
+                    <dd>
+                      <Reading as="p">{criterion.description}</Reading>
+                    </dd>
+                  )}
+                </Stack>
               ))}
             </Stack>
           ) : (
