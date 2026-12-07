@@ -54,6 +54,9 @@ export const ApplicationWorkPane = (props: ApplicationLayoutProps) => {
   } = props;
   const { t } = useTranslation(["fundingRounds", "reviews"]);
   const { changeReference } = state;
+  // Until a recommendation exists, an application in preparation offers to start one last.
+  const preparing =
+    application.intakeStatus === "in_preparation" && !application.managerRecommendation;
   const active = Boolean(editor) || review.active;
   const title = workTitle(
     active,
@@ -66,6 +69,7 @@ export const ApplicationWorkPane = (props: ApplicationLayoutProps) => {
       label={t("workspace.title")}
       fill={Boolean(editor) || review.fill}
       title={title}
+      titleRef={preparing ? props.recommendationHeadingRef : undefined}
       titleActions={editor ? editorCloseAction : review.editorCloseAction}
     >
       <ApplicationTaskContent editor={editor} review={review} />
@@ -75,6 +79,9 @@ export const ApplicationWorkPane = (props: ApplicationLayoutProps) => {
           manager={round.manager}
           onInspectVersion={state.inspectHistory}
           overview={content.overview}
+          preparing={preparing}
+          decisionHeadingRef={props.decisionHeadingRef}
+          recommendationHeadingRef={props.recommendationHeadingRef}
           readOnly={locked}
           {...overviewActions(props)}
           decisionVersions={decisionVersions}
@@ -125,10 +132,13 @@ type WorkOverviewProps = Omit<ComponentProps<typeof ReviewOverview>, "applicatio
   onSelectAiReview: (id: string) => void;
   manager: ApplicationRoundContext["manager"];
   overview: ReactNode;
+  preparing: boolean;
   readOnly: boolean;
   recommendationAction?: ReactNode;
   decisionVersions?: readonly DecisionVersion[];
   decisionAction?: ReactNode;
+  decisionHeadingRef?: ApplicationLayoutProps["decisionHeadingRef"];
+  recommendationHeadingRef?: ApplicationLayoutProps["recommendationHeadingRef"];
   onInspectVersion: (version: number) => void;
 };
 
@@ -139,6 +149,8 @@ const ApplicationJudgments = ({
   recommendationAction,
   decisionVersions,
   decisionAction,
+  decisionHeadingRef,
+  recommendationHeadingRef,
   onInspectVersion,
   preparing,
 }: Pick<
@@ -148,17 +160,24 @@ const ApplicationJudgments = ({
   | "recommendationAction"
   | "decisionVersions"
   | "decisionAction"
+  | "decisionHeadingRef"
+  | "recommendationHeadingRef"
   | "onInspectVersion"
 > & { preparing: boolean }) => (
   <>
     {decisionVersions && (
-      <ApplicationDecisionSummary versions={decisionVersions} action={decisionAction} />
+      <ApplicationDecisionSummary
+        versions={decisionVersions}
+        action={decisionAction}
+        headingRef={decisionHeadingRef}
+      />
     )}
     {!preparing && (
       <ApplicationRecommendationSummary
         application={application}
         manager={manager}
         action={recommendationAction}
+        headingRef={recommendationHeadingRef}
         onInspectVersion={onInspectVersion}
       />
     )}
@@ -168,6 +187,7 @@ const ApplicationJudgments = ({
 const ApplicationWorkOverview = ({
   application,
   overview,
+  preparing,
   readOnly,
   recommendationAction,
   onShowAll,
@@ -178,9 +198,6 @@ const ApplicationWorkOverview = ({
   onSelectAiReview,
   ...judgments
 }: WorkOverviewProps) => {
-  // Until a recommendation exists, an application in preparation offers to start one last.
-  const preparing =
-    application.intakeStatus === "in_preparation" && !application.managerRecommendation;
   return (
     <Sections footer={preparing && recommendationAction}>
       {overview}

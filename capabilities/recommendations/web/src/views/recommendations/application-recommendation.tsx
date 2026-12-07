@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode } from "react";
+import { type ComponentProps, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Judgment } from "@merit/ui/judgment";
@@ -63,12 +63,14 @@ export const ApplicationRecommendationSummary = ({
   application,
   manager,
   action,
+  headingRef,
   onInspectVersion,
 }: {
   onInspectVersion?: (version: number) => void;
   application: RecommendationApplication;
   manager: RecommendationRound["manager"];
   action?: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) => {
   const { t } = useTranslation("fundingRecommendations");
   const recommendation = application.managerRecommendation;
@@ -77,7 +79,7 @@ export const ApplicationRecommendationSummary = ({
   }
 
   return (
-    <Section title={t("applications.recommendation")}>
+    <Section title={t("applications.recommendation")} headingRef={headingRef}>
       {recommendation ? (
         <RecommendationJudgment
           recommendation={recommendation}
