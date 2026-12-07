@@ -116,12 +116,17 @@ export const ReferencePane = ({
   }, []);
   return (
     <ReadingViewportContext value={viewport}>
-      <FrameRoot as="div" placement="pane" className={styles.reference} id={`${id}-reference`}>
+      <FrameRoot
+        as="div"
+        placement="pane"
+        barTitled={!toolbar}
+        className={styles.reference}
+        id={`${id}-reference`}
+      >
         <FrameBar>{toolbar || <FrameTitle plain title={label} />}</FrameBar>
         <FrameBody
           ref={viewport}
           reference
-          startsAtH2={Boolean(toolbar)}
           data-reading-viewport
           tabIndex={0}
           role="group"

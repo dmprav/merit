@@ -322,6 +322,20 @@ export const ChangedApplication: Story = {
   },
 };
 
+/** Requests with no assessment yet show only the awaiting section; no empty assessments section. */
+export const AwaitingFirstAssessment: Story = {
+  args: { initialReviews: { ...submittedReviews, assessments: [] } },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("heading", { level: 2, name: /Awaiting assessments/ }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("heading", { name: /Reviewer assessments/ }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: /Request history/ })).toBeVisible();
+  },
+};
+
 /** Lets browser checks release the contact response after the search has taken focus. */
 export const LoadingReviewContacts: Story = {
   beforeEach: () => {

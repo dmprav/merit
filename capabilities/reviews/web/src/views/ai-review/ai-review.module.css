@@ -4,11 +4,6 @@
   min-width: 0;
 }
 
-.header {
-  display: grid;
-  gap: var(--space-3);
-}
-
 .criterion {
   display: grid;
   gap: var(--space-3);

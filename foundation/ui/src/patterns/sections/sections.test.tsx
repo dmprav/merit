@@ -96,7 +96,7 @@ type Frame = {
   heading: 2 | 3 | 4 | 5;
   emphasis: "default" | "quiet";
   named: boolean;
-  boundary: "rule" | "space" | null;
+  boundary: "rule" | "space" | "wide" | null;
   capped: boolean;
   reading: boolean;
 };
@@ -111,8 +111,9 @@ const page: Frame = {
 };
 const pane: Frame = { ...page, heading: 3, emphasis: "quiet", boundary: "rule", capped: true };
 const dialog: Frame = { ...pane, named: false };
-const reference: Frame = { ...page, heading: 3 };
-const readingDialog: Frame = { ...reference, named: false, reading: true };
+const reference: Frame = { ...page, heading: 3, boundary: "wide" };
+const toolbarReference: Frame = { ...reference, heading: 2 };
+const readingDialog: Frame = { ...page, heading: 3, named: false, reading: true };
 
 /** The section holding `title`, read from the heading the person finds. */
 const sectionOf = (title: string) =>
@@ -164,7 +165,7 @@ const agreementOf = (title: string) => {
     body: {
       reading,
       capped: compact,
-      boundary: sections ? (compact ? "rule" : "space") : undefined,
+      boundary: sections ? (compact ? "rule" : referenceBody ? "wide" : "space") : undefined,
     },
   };
 };
@@ -203,6 +204,20 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
         </ReferenceWorkspace>
       ),
       frame: reference,
+    },
+    {
+      name: "a reference pane with a toolbar, whose bar holds no heading",
+      ui: () => (
+        <ReferenceWorkspace>
+          <ReferencePane label="Submission" toolbar={<span>Reference</span>}>
+            <Pair />
+          </ReferencePane>
+          <WorkPane label="Application work">
+            <p>Notes</p>
+          </WorkPane>
+        </ReferenceWorkspace>
+      ),
+      frame: toolbarReference,
     },
     // Opened from deep in a page's outline, so only the companion's own reset gives it h3.
     {
@@ -319,54 +334,37 @@ describe("the frame decides each section's heading, emphasis, naming and boundar
   );
 });
 
-describe("the boundary between sections", () => {
-  const pair = (
-    <Sections>
-      <Section title="First">
-        <p>One</p>
-      </Section>
-      <Section title="Second">
-        <p>Two</p>
-      </Section>
-    </Sections>
-  );
-
-  const sectionsIn = (ui: ReactElement) => {
-    render(ui);
-    return screen.getByRole("heading", { name: "First" }).closest("[data-sections]")!;
-  };
-
-  it("widens a reference pane's space without a rule, so ruled entries read as closer than sections", () => {
-    const sections = sectionsIn(
+describe("nesting", () => {
+  it("keeps the section spacing between sections nested in a reference pane's section", () => {
+    render(
       <ReferenceWorkspace>
-        <ReferencePane label="Submission">{pair}</ReferencePane>
+        <ReferencePane label="Submission" toolbar={<span>Reference</span>}>
+          <Sections>
+            <Section title="Outer">
+              <Sections>
+                <Section title="First inner">
+                  <p>One</p>
+                </Section>
+                <Section title="Second inner">
+                  <p>Two</p>
+                </Section>
+              </Sections>
+            </Section>
+          </Sections>
+        </ReferencePane>
         <WorkPane label="Application work">
           <p>Notes</p>
         </WorkPane>
       </ReferenceWorkspace>,
     );
 
-    expect(sections).toHaveAttribute("data-boundary", "space");
-    expect(sections).toHaveAttribute("data-wide");
+    const boundary = (title: string) =>
+      screen.getByRole("heading", { name: title }).closest("[data-sections]");
+
+    expect(boundary("Outer")).toHaveAttribute("data-boundary", "wide");
+    expect(boundary("First inner")).toHaveAttribute("data-boundary", "space");
   });
 
-  it.each([
-    { name: "a page", ui: pair, boundary: "space" },
-    {
-      name: "a reading dialog",
-      ui: modal(<DialogContent reading>{pair}</DialogContent>),
-      boundary: "space",
-    },
-    { name: "a dialog", ui: modal(<DialogContent>{pair}</DialogContent>), boundary: "rule" },
-  ])("keeps the frame's own spacing in $name", ({ ui, boundary }) => {
-    const sections = sectionsIn(ui);
-
-    expect(sections).toHaveAttribute("data-boundary", boundary);
-    expect(sections).not.toHaveAttribute("data-wide");
-  });
-});
-
-describe("nesting", () => {
   it("steps a nested section's heading down one level, to h5 at most, with the frame's rules", () => {
     render(
       <Section title="Assessment criteria">

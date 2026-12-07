@@ -39,14 +39,16 @@ export type SectionProps = {
  * the last section with the frame's spacing and is never ruled or a section.
  */
 export const Sections = ({ children, footer }: SectionsProps) => {
-  const treatment = frameTreatment(useFrameOutline().kind);
+  const { kind, insideSection } = useFrameOutline();
+  // Only a reference pane's own sections are set wide apart; sections nested in one keep the
+  // section spacing, like the entries and subsections inside it.
+  const { boundary } = frameTreatment(kind);
 
   return (
     <div
       className={styles.sections}
       data-sections
-      data-boundary={treatment.boundary}
-      data-wide={treatment.wide || undefined}
+      data-boundary={boundary === "wide" && insideSection ? "space" : boundary}
     >
       {children}
       {footer != null && typeof footer !== "boolean" && (
@@ -59,8 +61,8 @@ export const Sections = ({ children, footer }: SectionsProps) => {
 };
 
 /**
- * One titled section. The frame decides its heading level (h2 on a page, h3 in a pane, dialog or
- * popover, one lower inside another Section, h5 at most), its emphasis (quiet in compact frames),
+ * One titled section. The frame decides its heading level (h2 on a page and in a reference pane whose bar
+ * holds a toolbar, h3 in other panes, dialogs and popovers, one lower inside another Section, h5 at most), its emphasis (quiet in compact frames),
  * and its naming: a region named by its heading on a page and in panes, an unnamed group in a
  * dialog or popover. Supply `title`, optional `count`, one supporting `meta` line, and quiet or
  * secondary `actions` at the end of the header row; keep content flush with the heading.

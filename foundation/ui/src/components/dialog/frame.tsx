@@ -33,6 +33,11 @@ export type FrameOutline = {
   level: 2 | 3 | 4 | 5;
   insideSection: boolean;
   regions: boolean;
+  /**
+   * Whether the frame's header bar carries a title heading. Without one, such as a reference pane
+   * whose bar holds only a toolbar, the body's sections start at h2.
+   */
+  barTitled: boolean;
 };
 
 /**
@@ -45,6 +50,7 @@ export const FrameOutlineContext = createContext<FrameOutline>({
   level: 2,
   insideSection: false,
   regions: true,
+  barTitled: true,
 });
 
 /** The outline of the frame around the caller. */
@@ -63,25 +69,29 @@ type FrameElementProps =
   | ({ as: "div" | "aside" | "section" } & Omit<ComponentProps<"aside">, "className" | "style">);
 
 /**
- * Renders the frame's element and starts a fresh outline at h3 beneath its title. Panes and
+ * Renders the frame's element and starts a fresh outline at h3 beneath its title (h2 when `barTitled` is false). Panes and
  * companions name their regions. Without a layout placement, an overlay only gets the outline.
  * A companion sheet uses the end layout with the companion outline.
  */
 export const FrameRoot = ({
   placement,
   outlinePlacement = placement ?? "center",
+  barTitled = true,
   className,
   ...element
 }: FrameElementProps & {
   placement?: FramePlacement;
   outlinePlacement?: FramePlacement;
+  /** False when the bar holds no title heading, so the body's outline starts at h2. */
+  barTitled?: boolean;
   className?: string;
 }) => {
   const outline: FrameOutline = {
     kind: "compact",
-    level: 3,
+    level: barTitled ? 3 : 2,
     insideSection: false,
     regions: outlinePlacement === "pane" || outlinePlacement === "companion",
+    barTitled,
   };
   const rootProps = {
     className: [placement && styles.frame, className].filter(Boolean).join(" "),
@@ -221,26 +231,23 @@ export const FrameHeader = ({
  * gives it the frame's gutters; nested content leaves them to its surroundings. `reading` sets
  * reading typography and `reference` marks a reference pane's material; together they decide the
  * outline the body gives its sections, which start at h3, or below a section the body sits in.
- * `startsAtH2` is for a reference body whose bar carries no heading, so its sections start at h2.
  */
 export const FrameBody = ({
   framed = true,
   reading = false,
   reference = false,
-  startsAtH2 = false,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className"> & {
   framed?: boolean;
   reading?: boolean;
   reference?: boolean;
-  startsAtH2?: boolean;
 }) => {
   const outer = useFrameOutline();
   const outline: FrameOutline = {
     ...outer,
     kind: reference ? "reference" : reading ? "reading" : "compact",
-    level: startsAtH2 ? 2 : outer.level === 2 ? 3 : outer.level,
+    level: outer.barTitled && outer.level === 2 ? 3 : outer.level,
   };
 
   return (

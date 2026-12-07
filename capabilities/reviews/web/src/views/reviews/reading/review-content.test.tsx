@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { formatTimestamp } from "@merit/i18n/format";
+import type { ReviewState } from "@merit/reviews/domain";
 import { makeAssessment, makeReviewRequest } from "@merit/reviews/testing/fixtures";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { ReferencePane, ReferenceWorkspace, WorkPane } from "@merit/ui/reference-workspace";
@@ -379,18 +380,20 @@ describe("selected review", () => {
 });
 
 describe("the reference pane's sections", () => {
-  const renderInReference = () =>
-    render(
-      <ReferenceWorkspace>
-        <ReferencePane label="Reviews" toolbar={<span>Reviews</span>}>
-          <ReviewWork application={application} round={round} />
-        </ReferencePane>
-        <WorkPane label="Application work">
-          <p>Notes</p>
-        </WorkPane>
-      </ReferenceWorkspace>,
-      { wrapper: GrantmakingMessagesProvider },
-    );
+  /** A pane whose bar holds a toolbar, as beside an application, or one titled in its bar. */
+  const inReference = (reviews: ReviewState, titled: boolean) => (
+    <ReferenceWorkspace>
+      <ReferencePane label="Reviews" toolbar={titled ? undefined : <span>Reviews</span>}>
+        <ReviewWork application={makeApplication({ reviews })} round={round} />
+      </ReferencePane>
+      <WorkPane label="Application work">
+        <p>Notes</p>
+      </WorkPane>
+    </ReferenceWorkspace>
+  );
+
+  const renderInReference = (reviews: ReviewState = application.reviews, titled = false) =>
+    render(inReference(reviews, titled), { wrapper: GrantmakingMessagesProvider });
 
   it("groups assessments and awaiting requests in h2 sections named with their counts", () => {
     renderInReference();
@@ -410,6 +413,18 @@ describe("the reference pane's sections", () => {
     expect(screen.getAllByRole("region", { name: /^Reviewer assessments/ })).toHaveLength(1);
   });
 
+  it("puts reviewer names one level below their section when the pane's bar is titled", () => {
+    renderInReference(application.reviews, true);
+
+    const assessments = screen.getByRole("region", { name: "Reviewer assessments 1" });
+    expect(within(assessments).getByRole("heading", { level: 3 })).toHaveTextContent(
+      /^Reviewer assessments/,
+    );
+    expect(
+      within(assessments).getByRole("heading", { level: 4, name: "Sam Morgan" }),
+    ).toBeVisible();
+  });
+
   it("puts request history in the footer of the sections, after the last of them", () => {
     renderInReference();
 
@@ -424,30 +439,27 @@ describe("the reference pane's sections", () => {
     ).toBeTruthy();
   });
 
-  it("leaves out the awaiting section when nothing is awaited", () => {
-    render(
-      <ReferenceWorkspace>
-        <ReferencePane label="Reviews" toolbar={<span>Reviews</span>}>
-          <ReviewWork
-            application={makeApplication({
-              reviews: { revision: 1, assessments: [assessment], requests: [] },
-            })}
-            round={round}
-          />
-        </ReferencePane>
-        <WorkPane label="Application work">
-          <p>Notes</p>
-        </WorkPane>
-      </ReferenceWorkspace>,
-      { wrapper: GrantmakingMessagesProvider },
-    );
+  it("shows only the assessments section when nothing is awaited", () => {
+    renderInReference({ ...application.reviews, requests: [] });
 
-    expect(screen.queryByRole("region", { name: /Awaiting assessments/ })).not.toBeInTheDocument();
+    const sections = [...document.querySelectorAll("[data-section]")];
+    expect(sections).toHaveLength(1);
+    expect(sections[0]).toBe(screen.getByRole("region", { name: "Reviewer assessments 1" }));
     expect(screen.queryByRole("button", { name: /Request history/ })).not.toBeInTheDocument();
+  });
+
+  it("shows only the awaiting section, as the first, when requests have no assessment yet", () => {
+    renderInReference({ ...application.reviews, assessments: [] });
+
+    expect(screen.queryByRole("region", { name: /^Reviewer assessments/ })).not.toBeInTheDocument();
+    const sections = [...document.querySelectorAll("[data-section]")];
+    expect(sections).toEqual([screen.getByRole("region", { name: "Awaiting assessments 1" })]);
+    expect(screen.getByRole("button", { name: /Request history/ })).toBeVisible();
   });
 
   it("keeps the request history view outside the sections", async () => {
     renderInReference();
+    expect(document.querySelector("[data-sections]")).not.toBeNull();
 
     await userEvent.setup().click(screen.getByRole("button", { name: /Request history/ }));
 

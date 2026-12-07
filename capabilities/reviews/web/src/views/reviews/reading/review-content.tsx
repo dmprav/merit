@@ -1,7 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useFormat } from "@merit/i18n/format";
 import { currentReviewEntries, type ReviewState } from "@merit/reviews/domain";
 import { Button } from "@merit/ui/button";
 import { Count } from "@merit/ui/count";
@@ -10,11 +9,11 @@ import { Stack } from "@merit/ui/layout";
 import { PersonIdentity } from "@merit/ui/person-identity";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Section, Sections } from "@merit/ui/sections";
-import { Text } from "@merit/ui/text";
 
 import type { ReviewApplication, ReviewRound } from "../../../contracts/reviews";
 import styles from "../review-work.module.css";
-import { AssessmentCriteria, RecordedAssessment } from "./recorded-assessment";
+import { AssessmentEntry } from "./assessment-entry";
+import { AssessmentCriteria } from "./recorded-assessment";
 import { ReviewRequestHistory, PendingRequests } from "./review-request-reading";
 import type { ReviewReading, ReviewInspection } from "./use-review-reading";
 
@@ -60,27 +59,26 @@ export const ReviewContent = ({
           back={back}
         />
       )}
-      {inspection?.kind === "requests" ? (
-        <ReviewRequestHistory requests={state.requests} />
-      ) : inspection?.kind === "criteria" ? (
-        <>
-          {latest[0] && <PersonIdentity name={latest[0].reviewer} nameAs="h3" />}
-          <AssessmentCriteria
-            version={inspection.version}
-            criteria={round.criteria}
-            criteriaVersion={round.criteriaVersion}
-          />
-        </>
+      {inspection ? (
+        <InspectedView
+          application={application}
+          round={round}
+          entries={{ latest, pending }}
+          focusedId={focusedId}
+          inspection={inspection}
+          inspect={inspect}
+          assessmentActions={assessmentActions}
+          requestActions={requestActions}
+          onInspectVersion={onInspectVersion}
+        />
       ) : (
-        <AssessmentList
+        <AssessmentOverview
           application={application}
           round={round}
           title={title}
           heading={heading}
           headerActions={headerActions}
           entries={{ latest, pending }}
-          focusedId={focusedId}
-          inspection={inspection}
           inspect={inspect}
           assessmentActions={assessmentActions}
           requestActions={requestActions}
@@ -91,25 +89,32 @@ export const ReviewContent = ({
   );
 };
 
-type AssessmentListProps = Pick<
+type Entries = ReturnType<typeof reviewEntries>;
+
+type EntriesProps = Pick<
   ReviewContentProps,
   "application" | "round" | "assessmentActions" | "requestActions" | "onInspectVersion"
 > & {
-  entries: ReturnType<typeof reviewEntries>;
-  inspection: ReviewInspection | null;
+  entries: Entries;
   inspect: (inspection: ReviewInspection) => void;
 };
 
-/** The assessments, ruled apart; each name is an h3 below the view's h2 heading. */
+/** The recorded assessments, ruled apart; `nameAs` sets the level of each reviewer's name. */
 const AssessmentEntries = ({
   application,
   round,
-  entries: { latest },
+  latest,
   inspection,
+  nameAs,
   inspect,
   assessmentActions,
   onInspectVersion,
-}: AssessmentListProps) => (
+}: Pick<EntriesProps, "application" | "round" | "assessmentActions" | "onInspectVersion"> & {
+  latest: Entries["latest"];
+  inspection: ReviewInspection | null;
+  nameAs: "h3" | "outline";
+  inspect: EntriesProps["inspect"];
+}) => (
   <Stack gap={3} divided="between">
     {latest.map((assessment) => (
       <AssessmentEntry
@@ -120,6 +125,7 @@ const AssessmentEntries = ({
         assessmentActions={assessmentActions}
         detailed={Boolean(inspection)}
         showHistory={inspection?.kind === "history"}
+        nameAs={nameAs}
         onDetails={() => inspect({ kind: "assessment", id: assessment.id })}
         onHistory={() => inspect({ kind: "history", id: assessment.id })}
         onInspectCriteria={(version) => inspect({ kind: "criteria", id: assessment.id, version })}
@@ -129,40 +135,96 @@ const AssessmentEntries = ({
   </Stack>
 );
 
-const AssessmentList = ({
-  focusedId,
-  headerActions,
-  heading,
-  title,
-  ...list
-}: AssessmentListProps &
-  Pick<ReviewContentProps, "title" | "headerActions"> & {
-    focusedId?: string;
-    heading: Ref<HTMLHeadingElement>;
-  }) => {
-  const { t } = useTranslation("reviews");
-  const { application, round, requestActions, inspect } = list;
-  const { latest, pending } = list.entries;
-  const state = application.reviews;
-  const requests = (
-    <PendingRequests
-      pending={pending}
-      application={application}
-      round={round}
-      requestActions={requestActions}
-      showDetails={Boolean(focusedId)}
-    />
-  );
+const Requests = ({
+  application,
+  round,
+  requestActions,
+  pending,
+  showDetails,
+}: Pick<EntriesProps, "application" | "round" | "requestActions"> & {
+  pending: Entries["pending"];
+  showDetails: boolean;
+}) => (
+  <PendingRequests
+    pending={pending}
+    application={application}
+    round={round}
+    requestActions={requestActions}
+    showDetails={showDetails}
+  />
+);
 
-  if (list.inspection) {
+/** An inspected request history, original criteria, assessment or request, below the view's title. */
+const InspectedView = ({
+  focusedId,
+  inspection,
+  entries,
+  ...list
+}: EntriesProps & { focusedId?: string; inspection: ReviewInspection }) => {
+  const { application, round } = list;
+  if (inspection.kind === "requests") {
+    return <ReviewRequestHistory requests={application.reviews.requests} />;
+  }
+  if (inspection.kind === "criteria") {
     return (
       <>
-        {focusedId && !latest.length && !pending.length && <p>{t("selectedUnavailable")}</p>}
-        {latest.length > 0 && <AssessmentEntries {...list} />}
-        {pending.length > 0 && <section aria-label={t("awaitingTitle")}>{requests}</section>}
+        {entries.latest[0] && <PersonIdentity name={entries.latest[0].reviewer} nameAs="h3" />}
+        <AssessmentCriteria
+          version={inspection.version}
+          criteria={round.criteria}
+          criteriaVersion={round.criteriaVersion}
+        />
       </>
     );
   }
+  return (
+    <InspectedEntries {...list} entries={entries} focusedId={focusedId} inspection={inspection} />
+  );
+};
+
+/** One inspected assessment or request: its entries below the view's own heading, outside sections. */
+const InspectedEntries = ({
+  focusedId,
+  inspection,
+  entries: { latest, pending },
+  ...list
+}: EntriesProps & { focusedId?: string; inspection: ReviewInspection }) => {
+  const { t } = useTranslation("reviews");
+  return (
+    <>
+      {focusedId && !latest.length && !pending.length && <p>{t("selectedUnavailable")}</p>}
+      {latest.length > 0 && (
+        <AssessmentEntries {...list} latest={latest} inspection={inspection} nameAs="h3" />
+      )}
+      {pending.length > 0 && (
+        <section aria-label={t("awaitingTitle")}>
+          <Requests {...list} pending={pending} showDetails={Boolean(focusedId)} />
+        </section>
+      )}
+    </>
+  );
+};
+
+/**
+ * The reviews overview: assessments and awaiting requests as sections. Requests without any
+ * assessment yet leave out the empty assessments section, so the reading heading and its actions
+ * move to the first section shown.
+ */
+const AssessmentOverview = ({
+  title,
+  heading,
+  headerActions,
+  entries: { latest, pending },
+  ...list
+}: EntriesProps &
+  Pick<ReviewContentProps, "title" | "headerActions"> & {
+    heading: Ref<HTMLHeadingElement>;
+  }) => {
+  const { t } = useTranslation("reviews");
+  const { inspect, application } = list;
+  const state = application.reviews;
+  const showAssessments = latest.length > 0 || pending.length === 0;
+  const lead = { headingRef: heading, actions: headerActions };
 
   return (
     <Sections
@@ -179,18 +241,25 @@ const AssessmentList = ({
         )
       }
     >
-      <Section
-        title={title ?? t("title")}
-        headingRef={heading}
-        count={latest.length > 0 ? latest.length : undefined}
-        actions={headerActions}
-      >
-        {!state.assessments.length && !state.requests.length && <p>{t("noReviews")}</p>}
-        {latest.length > 0 && <AssessmentEntries {...list} />}
-      </Section>
+      {showAssessments && (
+        <Section
+          title={title ?? t("title")}
+          count={latest.length > 0 ? latest.length : undefined}
+          {...lead}
+        >
+          {!state.assessments.length && !state.requests.length && <p>{t("noReviews")}</p>}
+          {latest.length > 0 && (
+            <AssessmentEntries {...list} latest={latest} inspection={null} nameAs="outline" />
+          )}
+        </Section>
+      )}
       {pending.length > 0 && (
-        <Section title={t("awaitingTitle")} count={pending.length}>
-          {requests}
+        <Section
+          title={t("awaitingTitle")}
+          count={pending.length}
+          {...(showAssessments ? {} : lead)}
+        >
+          <Requests {...list} pending={pending} showDetails={false} />
         </Section>
       )}
     </Sections>
@@ -249,145 +318,4 @@ const reviewEntries = (state: ReviewState, focusedId: string | undefined) => {
     latest: entries.latest.filter((assessment) => assessment.id === focusedId),
     pending: entries.pending.filter((request) => request.id === focusedId),
   };
-};
-
-const AssessmentEntry = ({
-  assessment,
-  application,
-  round,
-  assessmentActions,
-  onInspectVersion,
-  detailed,
-  showHistory,
-  onDetails,
-  onHistory,
-  onInspectCriteria,
-}: Pick<ReviewContentProps, "application" | "round" | "assessmentActions" | "onInspectVersion"> & {
-  assessment: ReviewState["assessments"][number];
-  detailed: boolean;
-  showHistory: boolean;
-  onDetails: () => void;
-  onHistory: () => void;
-  onInspectCriteria: (version: ReviewState["assessments"][number]["versions"][number]) => void;
-}) => {
-  const { t } = useTranslation("reviews");
-  const criteria = round.criteria;
-  const latest = assessment.versions.at(-1);
-  if (!latest) {
-    return null;
-  }
-  return (
-    <article aria-label={t("by", { name: assessment.reviewer })}>
-      <div>
-        <div className={styles.assessmentHeader}>
-          <span className={styles.assessmentAuthor}>
-            <PersonIdentity name={assessment.reviewer} nameAs="h3" />
-            {!detailed && !showHistory && (
-              <Text variant="caption">
-                {latest.content.date ? (
-                  <AssessmentDate date={latest.content.date} />
-                ) : (
-                  t("dateUnknown")
-                )}
-              </Text>
-            )}
-          </span>
-          {assessmentActions?.(assessment)}
-        </div>
-        <Stack gap={3}>
-          {showHistory ? (
-            <AssessmentHistory
-              assessment={assessment}
-              application={application}
-              round={round}
-              onInspectVersion={onInspectVersion}
-              onInspectCriteria={onInspectCriteria}
-            />
-          ) : (
-            <RecordedAssessment
-              version={latest}
-              applicationVersion={application.version}
-              criteriaVersion={round.criteriaVersion}
-              criteria={criteria}
-              detailed={detailed}
-              onInspectVersion={onInspectVersion}
-              onInspectCriteria={() => onInspectCriteria(latest)}
-              criteriaAction={`${assessment.id}:criteria`}
-            />
-          )}
-          {!detailed && (
-            <Button
-              variant="quiet"
-              alignment="start"
-              data-review-action={`${assessment.id}:details`}
-              onPress={onDetails}
-            >
-              {t("inspectBasis")}
-              <Icon name="right" />
-            </Button>
-          )}
-          {!showHistory && (assessment.previousId || assessment.versions.length > 1) && (
-            <Button
-              variant="quiet"
-              alignment="start"
-              data-review-action={`${assessment.id}:history`}
-              onPress={onHistory}
-            >
-              {t("assessmentHistory")}
-              <Icon name="right" />
-            </Button>
-          )}
-        </Stack>
-      </div>
-    </article>
-  );
-};
-
-const AssessmentHistory = ({
-  assessment,
-  application,
-  round,
-  onInspectVersion,
-  onInspectCriteria,
-}: Pick<ReviewContentProps, "application" | "round" | "onInspectVersion"> & {
-  assessment: ReviewState["assessments"][number];
-  onInspectCriteria: (version: ReviewState["assessments"][number]["versions"][number]) => void;
-}) => {
-  const { t } = useTranslation("reviews");
-  const state = application.reviews;
-  const criteria = round.criteria;
-  return (
-    <div className={styles.history}>
-      <Stack gap={4} divided="between">
-        {state.assessments
-          .filter((item) => item.contactId === assessment.contactId)
-          .flatMap((item) =>
-            (item.id === assessment.id ? item.versions.slice(0, -1) : item.versions).map(
-              (version, index) => (
-                <section key={`${item.id}/${index}`}>
-                  <div className={styles.card}>
-                    <SectionHeader level={3} title={t("editCount", { version: index + 1 })} />
-                    <RecordedAssessment
-                      version={version}
-                      detailed
-                      applicationVersion={application.version}
-                      criteriaVersion={round.criteriaVersion}
-                      criteria={criteria}
-                      onInspectVersion={onInspectVersion}
-                      onInspectCriteria={() => onInspectCriteria(version)}
-                      criteriaAction={`${item.id}:${index}:criteria`}
-                    />
-                  </div>
-                </section>
-              ),
-            ),
-          )}
-      </Stack>
-    </div>
-  );
-};
-
-const AssessmentDate = ({ date }: { date: string }) => {
-  const { calendarDate } = useFormat();
-  return calendarDate(date);
 };

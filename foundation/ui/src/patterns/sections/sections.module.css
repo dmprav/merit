@@ -13,7 +13,7 @@
   min-width: 0;
 }
 
-.sections[data-wide] {
+.sections[data-boundary="wide"] {
   gap: calc(var(--space-6) * 2);
 }
 

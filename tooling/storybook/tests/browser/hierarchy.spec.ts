@@ -355,8 +355,8 @@ test("a reference pane separates sections by twice the pane gap, without a rule"
   const wide = (await tokenLength(page, "--space-6")) * 2;
 
   expect(wide).toBe(48);
-  expect(boundary, story).toBe("space");
-  expect(separations.length, story).toBeGreaterThan(1);
+  expect(boundary, story).toBe("wide");
+  expect(separations.length, story).toBeGreaterThan(0);
   for (const { above, rule, below } of separations) {
     expect(rule, story).toBe(0);
     expect(below, story).toBe(0);

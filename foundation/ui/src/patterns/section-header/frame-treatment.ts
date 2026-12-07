@@ -11,10 +11,9 @@ export const frameTreatment = (kind: FrameOutline["kind"]) => {
   const compact = kind === "compact";
 
   return {
-    boundary: compact ? "rule" : "space",
+    boundary: compact ? "rule" : kind === "reference" ? "wide" : "space",
     emphasis: compact ? "quiet" : "default",
     capped: compact,
-    wide: kind === "reference",
     readingScale: kind === "reading",
   } as const;
 };
