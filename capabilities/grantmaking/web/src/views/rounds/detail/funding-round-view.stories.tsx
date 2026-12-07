@@ -6,6 +6,7 @@ import { encodeRoundOverview, decodeRoundView } from "@merit/grantmaking/api";
 import type { FundingRoundOverviewData } from "@merit/grantmaking/api";
 import { roundView, updateRecommendation } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
+import { exampleEndedCommitted, exampleEndedRound } from "@merit/grantmaking/examples/ended-round";
 import { fromMinorUnits, subtract } from "@merit/money";
 import { emptyReviews } from "@merit/reviews/domain";
 
@@ -135,6 +136,8 @@ export const EndRound: Story = {
         summary: {
           token: "preview",
           endedAt: null,
+          endedBy: null,
+          conditionsConfirmed: [],
           funded: 2,
           committed: { minorUnits: "5200000", currency: "EUR" },
           declined: 1,
@@ -154,6 +157,55 @@ export const EndRound: Story = {
         within(document.body).getByRole("button", { name: "End round permanently" }),
       ).toBeVisible(),
     );
+  },
+};
+
+const endedAt = "2026-07-08T15:00:00.000Z";
+
+/**
+ * Last year's ended round: its overview says how it closed, with the award whose conditions were
+ * confirmed linked to its application. The round has no End round action.
+ */
+export const EndedRound: Story = {
+  args: {
+    round: encodeRoundOverview({
+      ...roundView(exampleEndedRound, exampleEndedCommitted),
+      endedAt,
+    }),
+    decisions: {
+      B1: { outcome: "Fund with conditions" },
+      B2: { outcome: "Decline" },
+      B3: { outcome: "Fund" },
+    },
+    committedEuros: 26000,
+    renderApplicationLink: (application) => (
+      <a href={`/app/example/applications/${application.id}`}>{application.title}</a>
+    ),
+    endedClosure: {
+      state: "ok",
+      summary: {
+        token: "ended",
+        endedAt,
+        endedBy: "Dana Reed",
+        funded: 2,
+        committed: { minorUnits: "2600000", currency: "EUR" },
+        declined: 1,
+        outstandingReviews: 0,
+        conditionsConfirmed: [{ publicId: "B1", title: "Walking Football" }],
+        unresolved: [],
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    const closed = within(await canvas.findByRole("region", { name: "How the round closed" }));
+    await expect(closed.getByText("€26,000 of €40,000")).toBeVisible();
+    await expect(closed.getByRole("link", { name: "Walking Football" })).toHaveAttribute(
+      "href",
+      "/app/example/applications/B1",
+    );
+    await expect(closed.getByText("Conditions confirmed")).toBeVisible();
+    await expect(closed.getByText("Recorded by Dana Reed")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "End round" })).not.toBeInTheDocument();
   },
 };
 

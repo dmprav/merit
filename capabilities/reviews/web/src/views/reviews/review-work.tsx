@@ -9,9 +9,9 @@ export { ReviewOverview } from "./reading/review-overview";
 
 export type ReviewWorkspace = {
   content: (onInspectVersion?: (version: ReviewApplication["version"]) => void) => ReactNode;
-  reading: Pick<ReviewReading, "openReview" | "showAll" | "registerTrigger">;
+  reading: Pick<ReviewReading, "openReview" | "showAll" | "registerTrigger" | "heading">;
   editor: ReactNode;
-  feedback?: ReactNode;
+  feedback?: (focusReading?: () => void) => ReactNode;
   active: boolean;
   fill?: boolean;
   editorTitle?: string;

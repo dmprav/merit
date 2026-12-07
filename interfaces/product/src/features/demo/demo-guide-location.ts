@@ -15,7 +15,6 @@ const applicationLocation = (workspaceSlug: string, destination: ApplicationDest
 const roundLocation = (workspaceSlug: string, destination: RoundDestination) => ({
   to: "/app/$workspaceSlug/rounds/$roundRef" as const,
   params: { workspaceSlug, roundRef: destination.roundRef },
-  search: { section: destination.section },
 });
 
 const activityLocation = (workspaceSlug: string) => ({

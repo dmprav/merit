@@ -11,7 +11,7 @@ describe("landing preview", () => {
     const round = getExampleRound();
     const preview = createLandingPreview(round);
 
-    expect(preview.round.applications).toHaveLength(3);
+    expect(preview.round.applications).toHaveLength(4);
     expect(preview.round.totals).toEqual({
       requested: round.totals.requested,
       proposed: round.totals.proposed,
@@ -82,15 +82,14 @@ describe("landing preview", () => {
     ).toThrow("requires a round budget");
   });
 
-  it("requires a recommendation for every displayed application", () => {
-    const round = getExampleRound();
-    const application = round.applications[0];
-    assert.isDefined(application);
-    application.managerRecommendation = null;
+  it("lists an application without a recommendation, leaving it empty", () => {
+    const preview = createLandingPreview(getExampleRound());
 
-    expect(() => createLandingPreview(round)).toThrow(
-      `requires a recommendation for ${application.id}`,
-    );
+    expect(preview.round.applications.find((item) => item.id === "A4")).toMatchObject({
+      title: "Harbour Choir",
+      reviews: { current: 2, outdated: 0, outstanding: 0, unknown: 0 },
+      recommendation: null,
+    });
   });
 
   it("requires the featured application", () => {

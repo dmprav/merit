@@ -97,8 +97,7 @@ export const RoundEditor = ({
     return section === "budget" ? (
       <DialogContent label={t("preparation.edit.budget")}>{loading}</DialogContent>
     ) : (
-      <div>
-        <h3>{t(`preparation.edit.${section}`)}</h3>
+      <div role="group" aria-label={t(`preparation.edit.${section}`)}>
         {loading}
         <EditorClose label={t("preparation.close")} onClose={() => preparation.close()} />
       </div>

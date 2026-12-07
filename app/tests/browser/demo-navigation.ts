@@ -8,7 +8,7 @@ export const exampleRoundTitle = getExampleRound(new Date()).title;
 export const continueDemoEntry = async (page: Page) => {
   const guided = new URL(page.url()).pathname === "/demo/workshop-saturdays";
   const start = page.getByRole("button", {
-    name: guided ? "Explore the example" : "Browse the workspace",
+    name: guided ? "Start with what changed" : "Browse the workspace",
     exact: true,
   });
   await expect

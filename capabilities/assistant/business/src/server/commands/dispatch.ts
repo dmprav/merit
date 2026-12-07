@@ -3,6 +3,7 @@ import { pushGroups, recoverablePreview } from "../../domain/approval";
 import { observationTool, readObservation } from "../../domain/observation";
 import { noteRead, readGate, readLimitReceipt, readPreview } from "../../domain/scope";
 import {
+  clearFailure,
   newAction,
   recordAnswer,
   recordReceipt,
@@ -235,7 +236,7 @@ export const applyDecision = async (
 ) => {
   const sent = state.modelAttempt?.sent;
   delete state.modelAttempt;
-  delete state.error;
+  clearFailure(state);
   if (decision.kind !== "calls") {
     if (
       recordAnswer(state, decision.text, { clarification: decision.kind === "clarification", sent })

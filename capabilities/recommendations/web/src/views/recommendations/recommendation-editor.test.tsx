@@ -495,6 +495,10 @@ it("focuses the retained draft when access ends during a save", async () => {
   expect(await screen.findByRole("region", { name: "Recommendation draft" })).toHaveFocus();
   // With the form gone, the saved recommendation is back as the summary.
   expect(screen.getByText(application.managerRecommendation!.reasoning)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: /Edit recommendation for/ })).toHaveFocus(),
+  );
 });
 
 it("keeps the saved recommendation visible while the editor is loading", async () => {
@@ -569,6 +573,27 @@ it("recovers a withdrawn application's retained recommendation without offering 
   await user.click(screen.getByRole("button", { name: "Copy draft" }));
   expect(await navigator.clipboard.readText()).toContain("Reasoning\nUnsaved");
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
+});
+
+it("focuses the recommendation heading after discarding a draft in an ended round", async () => {
+  const user = userEvent.setup();
+  render(
+    <EditableRecommendation
+      round={{ ...round, endedAt: "2027-02-01T00:00:00.000Z" }}
+      draft={{ position: "Fund", amount: "24000", reasoning: "Unsaved recommendation." }}
+      onSave={vi.fn()}
+    />,
+    { wrapper: GrantmakingMessagesProvider },
+  );
+
+  await user.click(screen.getByRole("button", { name: /Recover recommendation draft for/ }));
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+
+  expect(screen.queryByRole("region", { name: "Recommendation draft" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Edit recommendation for/ })).toBeDisabled();
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Manager recommendation" })).toHaveFocus(),
+  );
 });
 
 it("keeps an invalid recovered amount until corrected without rounding or saving it", async () => {

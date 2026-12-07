@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { IntakeState } from "@merit/applications/api";
 import type { DecisionStateData } from "@merit/decisions/api";
 import type { Actor } from "@merit/identity";
-import type { AiReviewAvailability, AiReviewEntry, ReviewState } from "@merit/reviews/domain";
+import type { AiReviewPageAvailability, AiReviewEntry, ReviewState } from "@merit/reviews/domain";
 import type { PreparationState } from "@merit/rounds/api";
 
 import type { ApplicationRequest, PublicRoundRequest } from "./queries";
@@ -136,7 +136,7 @@ export interface GrantmakingPageQueries {
       state: "failed" | "unconfirmed" | "cancelled";
       retryAt?: string;
     } | null;
-    aiReviewAvailability: AiReviewAvailability;
+    aiReviewAvailability: AiReviewPageAvailability;
     /** The provider and model a new run would use; null when the server has none. */
     aiReviewProvider: { provider: string; model: string } | null;
     decision: DecisionStateData;

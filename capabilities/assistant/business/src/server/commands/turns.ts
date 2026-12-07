@@ -2,6 +2,7 @@ import type { Actor } from "@merit/identity";
 
 import { seedIds } from "../../domain/scope";
 import {
+  clearFailure,
   initialState,
   leaveUnconfirmed,
   stopActions,
@@ -96,16 +97,15 @@ const beginTurn =
       throw new AssistantRateLimited("conversation");
     }
     const refusal = await admission.refusal();
-    if (refusal === "hourly" || refusal === "daily") {
-      throw new AssistantRateLimited("budget");
+    if (refusal?.reason === "hourly" || refusal?.reason === "daily") {
+      throw new AssistantRateLimited("budget", refusal.retryAt);
     }
     state.lastInteractionAt = new Date().toISOString();
     state.steps = 0;
     state.bodyReads = 0;
     state.partialFailure = false;
     state.deferred = [];
-    delete state.error;
-    delete state.retryAt;
+    clearFailure(state);
     delete state.modelAttempt;
     for (const id of seedIds(input.message, input.page)) {
       if (!state.scope.includes(id)) {
@@ -155,6 +155,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
         // A separate delivery retry uses the current turn's disposition.
         delete action.returnToStopped;
         action.status = "delivering";
+        clearFailure(state);
         return change(state, "running");
       }
       if (!action.retry) {
@@ -173,6 +174,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
         replacement.returnToStopped = true;
       }
       state.groups.push({ id: crypto.randomUUID(), actions: [replacement] });
+      clearFailure(state);
       return change(state, "awaiting_approval");
     });
 

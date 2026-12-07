@@ -19,10 +19,14 @@ const example: DemoGuideCandidates = {
       facts: {},
     },
     commitWithinBudget: {
-      candidate: { kind: "round", roundRef: "local-connections-example", section: "applications" },
-      facts: { committed: euros("2400000") },
+      candidate: { kind: "application", applicationRef: "choir-example", tab: "reviews" },
+      facts: { requested: euros("3000000"), committed: euros("2400000") },
     },
     seeTheTrail: { candidate: { kind: "activity" }, facts: {} },
+    howLastRoundClosed: {
+      candidate: { kind: "round", roundRef: "ended-round-example" },
+      facts: { committed: euros("2600000"), budget: euros("4000000") },
+    },
   },
 };
 
@@ -31,6 +35,7 @@ export const demoGuide = ({
   missing = [],
   meetingDate = "2027-01-26",
 }: { missing?: readonly DemoGuideChapterId[]; meetingDate?: string | null } = {}): DemoGuide => ({
+  roundRef: "round-1",
   meetingDate,
   chapters: mapDemoGuideChapters<"chapter">((id) => ({
     destination: missing.includes(id) ? null : example.chapters[id].candidate,

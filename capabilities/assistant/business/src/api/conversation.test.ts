@@ -13,7 +13,7 @@ it("decodes the public checkpoint and preserves when a spending refusal can be r
       {
         ...initialState(),
         error: "Merit AI has reached its spending limit.",
-        retryAt,
+        failure: { kind: "limit" as const, retryAt },
       },
       true,
     ),

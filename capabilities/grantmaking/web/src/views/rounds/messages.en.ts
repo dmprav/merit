@@ -39,6 +39,10 @@ export const roundsMessages = {
     closingReviews_other: "Ending the round will close {{count}} outstanding review requests.",
     retry: "Reload summary",
     cancel: "Cancel",
+    howItClosed: "How the round closed",
+    committedOfBudget: "{{committed}} of {{budget}}",
+    fundedWithConditions: "Funded with conditions",
+    conditionsConfirmed: "Conditions confirmed",
   },
   rounds: {
     inProgress: "In progress",

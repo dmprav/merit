@@ -161,8 +161,10 @@ export const ApplicationWork = ({
                 tab={tab}
                 onTabChange={onTabChange}
                 recommendationAction={recommendation.action}
+                recommendationHeadingRef={recommendation.headingRef}
                 decisionVersions={data.decision.versions}
                 decisionAction={decision.action}
+                decisionHeadingRef={decision.headingRef}
                 recoveryActions={{
                   decision: decision.recoveryAction,
                   recommendation: recommendation.recoveryAction,

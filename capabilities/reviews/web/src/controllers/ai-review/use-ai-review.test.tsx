@@ -141,7 +141,7 @@ it("shows the reason a run was refused at save time and reloads the page", async
   await act(() => result.current!.run());
 
   // The reloaded page now says the same, so the reason stands on its own.
-  expect(result.current?.availability).toBe("consent_required");
+  expect(result.current?.refusal).toMatchObject({ availability: "consent_required" });
   expect(result.current?.failure).toBeNull();
   // The reason ends the offer, so a further call cannot run.
   await act(() => result.current!.run());
@@ -161,16 +161,16 @@ it("holds the save-time reason until the page has been read again", async () => 
 
   act(() => void result.current?.run());
   await waitFor(() => expect(refresh).toHaveBeenCalled());
-  expect(result.current?.availability).toBe("consent_required");
+  expect(result.current?.refusal).toMatchObject({ availability: "consent_required" });
   expect(result.current?.failure).toEqual({
     kind: "not_available",
-    availability: "consent_required",
+    refusal: { availability: "consent_required" },
   });
 
   await act(async () => finish());
 
   // The page read says it is available again, with the same reviews as before.
-  expect(result.current?.availability).toBe("available");
+  expect(result.current?.refusal).toBeNull();
   expect(result.current?.failure).toBeNull();
 });
 
@@ -179,34 +179,50 @@ it("offers the run again when the page read after a refusal is unchanged", async
 
   await act(() => result.current!.run());
 
-  expect(result.current?.availability).toBe("available");
+  expect(result.current?.refusal).toBeNull();
   await act(() => result.current!.run());
   expect(page.run).toHaveBeenCalledTimes(2);
 });
 
-it.each(["rate_limited", "too_large"] as const)(
-  "keeps %s until the page is read again",
-  async (availability) => {
-    const { result, page } = setupPage({ status: "not_available", availability });
+it("keeps too_large until the page is read again", async () => {
+  const { result, page } = setupPage({ status: "not_available", availability: "too_large" });
 
-    await act(() => result.current!.run());
+  await act(() => result.current!.run());
 
-    expect(result.current?.availability).toBe(availability);
-    expect(page.refresh).not.toHaveBeenCalled();
+  expect(result.current?.refusal).toEqual({ availability: "too_large" });
+  expect(page.refresh).not.toHaveBeenCalled();
 
-    await act(() => result.current!.refresh());
+  await act(() => result.current!.refresh());
 
-    expect(result.current?.availability).toBe("available");
-    expect(page.refresh).toHaveBeenCalledOnce();
-  },
-);
+  expect(result.current?.refusal).toBeNull();
+  expect(page.refresh).toHaveBeenCalledOnce();
+});
+
+it("keeps the shared limit, with when it frees, until the page is read again", async () => {
+  const retryAt = "2027-01-19T02:30:00Z";
+  const { result, page } = setupPage({
+    status: "not_available",
+    availability: "rate_limited",
+    retryAt,
+  });
+
+  await act(() => result.current!.run());
+
+  expect(result.current?.refusal).toEqual({ availability: "rate_limited", retryAt });
+  expect(page.refresh).not.toHaveBeenCalled();
+
+  await act(() => result.current!.refresh());
+
+  expect(result.current?.refusal).toBeNull();
+  expect(page.refresh).toHaveBeenCalledOnce();
+});
 
 it("does not offer a run that the page already refuses", async () => {
   const { result, data } = setup({ availability: "withdrawn" });
 
   await act(() => result.current!.run());
 
-  expect(result.current?.availability).toBe("withdrawn");
+  expect(result.current?.refusal).toMatchObject({ availability: "withdrawn" });
   expect(data.run).not.toHaveBeenCalled();
 });
 

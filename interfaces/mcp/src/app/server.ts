@@ -8,6 +8,7 @@ import { createMcpCatalog, type McpTool, type McpToolName } from "./tools";
 
 type CaptureToolOutcome = (toolName: string, outcome: string) => void;
 
+// oxlint-disable-next-line merit/max-contract-members -- The request handler assembles the full MCP catalog with one outcome observer for every published tool.
 export type McpDependencies = McpOperations & { captureMcpToolFinished?: CaptureToolOutcome };
 
 // The SDK validates arguments before calling the executor. Keep its advertised

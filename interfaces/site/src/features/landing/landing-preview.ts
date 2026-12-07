@@ -7,15 +7,11 @@ export const createLandingPreview = (round: RoundView) => {
   }
 
   const applications = round.applications.map((application) => {
-    const recommendation = application.managerRecommendation;
-    if (!recommendation) {
-      throw new Error(`The landing preview requires a recommendation for ${application.id}`);
-    }
     return {
       id: application.id,
       title: application.title,
       reviews: summarizeAssessments(application.assessments),
-      recommendation,
+      recommendation: application.managerRecommendation,
     };
   });
 
