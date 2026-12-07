@@ -20,10 +20,12 @@ it("preserves unresolved applications and the review count the manager is confir
   const summary = {
     token,
     endedAt: null,
+    endedBy: null,
     funded: 1,
     declined: 0,
     committed: { currency: "EUR", minorUnits: "100" },
     outstandingReviews: 2,
+    conditionsConfirmed: [{ publicId: "000000000003", title: "Walking football" }],
     unresolved: [
       {
         publicId: "000000000002",

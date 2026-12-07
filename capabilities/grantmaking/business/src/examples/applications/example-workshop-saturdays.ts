@@ -1,8 +1,8 @@
 import type { PdfSample } from "@merit/applications/domain";
 import { fromMinorUnits, encodeMoney } from "@merit/money";
 
-import { criteria } from "./example-criteria";
-import { exampleApplications } from "./example-labels";
+import { criteria } from "../example-criteria";
+import { exampleApplications } from "../example-labels";
 
 /** The request before the free venue fell through. */
 export const exampleWorkshopOriginalRequest = fromMinorUnits(1800000n);

@@ -7,9 +7,14 @@ current demo lifecycle, access requests, and entry into invited workspaces.
 ## Enter and explore the demo
 
 The public website leads with **Try the demo**, with **Request an invitation**
-for deeper access. Before creating a workspace, a short introduction explains the
-visitor’s program-manager role, the fictional foundation, and the seven-day
-lifetime. **Explore the example** opens the Workshop Saturdays guided journey;
+for deeper access. It tells the same story as the guide: grant decisions traced
+back to the evidence, and covering for a program manager on leave to take a
+fictional round to committee. Beside the invitation it says reviewers join by
+invitation and AI assistants can work in Merit through MCP, linking the reviewer
+and MCP guides. Before creating a workspace, a short introduction, _Before the
+committee meets_, explains the visitor’s program-manager role, the fictional
+foundation, what Dana Reed left to be taken to committee, and the seven-day
+lifetime. **Start with what changed** opens the Workshop Saturdays guided journey;
 **Browse the workspace** starts with funding rounds. Both choices explicitly
 create the visitor’s workspace using the product's navigation, layouts, and
 interactions. Active copies resume directly without repeating the introduction.
@@ -34,22 +39,26 @@ steps or inferred completion. Dismissing it keeps it closed while navigating wit
 that scenario, and visitors can reopen it when needed.
 
 The guide, **Before the committee meets**, explains that Dana Reed prepared the round
-and the visitor takes it to the committee on its meeting date. Four chapters follow,
+and the visitor takes it to the committee on its meeting date. Five chapters follow,
 each a link and one sentence:
 
 - **What changed** opens Workshop Saturdays' reviews, where the request rose after
   the free venue fell through and one review still assesses the first version.
 - **A cited AI reading** opens Ride Together's reviews, where the prepared AI review
   quotes the application and two reviewers disagree.
-- **Commit within budget** opens the round's applications, where an earlier decision
-  already commits part of the budget.
+- **Commit within budget** opens Harbour Choir's reviews, beside the recommendation form.
+  Harbour Choir asks for €30,000 and both reviewers suggest €18,000, while Neighbour Table
+  already commits €24,000; recommending €18,000 shows the budget preview €10,000 over.
 - **See the trail** opens the workspace's Activity page, where every prepared change
   keeps its author and date, and the amended decision keeps its reason.
+- **How last round closed** opens last year's ended round, whose overview shows how it
+  closed: €26,000 committed of its €40,000 budget, and a deferred application funded
+  once its signed lease arrived.
 
 The amounts in the sentences come from the same example data as the seed, and a
 test fails if the seed stops supporting a sentence. Chapters open directly, including
 from another application, without restarting the demo or reopening the guide.
-**Explore the example** opens Workshop Saturdays' reviews, the **What changed**
+**Start with what changed** opens Workshop Saturdays' reviews, the **What changed**
 chapter, with the guide open. The guide tracks no progress. If the visitor has
 removed an example record, its chapter keeps its label as text and its sentence, but
 no link, and the guide offers a route to explore their workspace. **See the trail**
@@ -74,8 +83,12 @@ preview in a demo shows the recipient and explains that delivery is simulated.
 Navigating to another application keeps the chat open and updates the removable
 application chip. Reopening the panel resumes unfinished work first, then a chat
 with a message or approval in the last hour. **Recent chats** opens an older
-conversation. When a spending limit is reached, the conversation is readable
-and Merit gives the next time a live request can run.
+conversation. When the shared Merit AI allowance is used up, whether by the
+hourly or daily call limits or by the spending limit, the conversation stays
+readable and Merit says when live requests can resume. A demo also says the
+prepared AI reviews on each application are still available. The same time
+appears on an application's AI review beside its prepared review, which is
+unchanged. Workspaces with no provider keep the not-configured message.
 
 ## Keep the visitor's progress
 
@@ -92,7 +105,8 @@ and draft recovery. Visitors can prepare rounds, add and revise applications, ma
 contacts, attach sample PDFs, withdraw or reinstate an application, record assessments
 received elsewhere, edit recommendations,
 and record or amend a committee decision. Neighbour Table starts with €24,000 committed
-by the committee chair under delegated authority. The round arrives with a history to read
+by the committee chair under delegated authority. Harbour Choir has reviews but no
+recommendation and no decision, so the visitor makes the budget call. The round arrives with a history to read
 before any change: Dana Reed cut its budget from €70,000 to €60,000 with a reason, then
 revised the Community connection criterion, so Sam Morgan's Neighbour Table assessment is
 the one review that rests on the earlier criteria. Neighbour Table's decision was amended
@@ -105,6 +119,13 @@ Workshop Saturdays' revision; Dana made the recommendations, decision and round 
 the prepared work happened in the days before it was created, and the committee meets
 on the day the copy expires. The round title and project periods name the year the funded
 work starts, after that meeting.
+Beside it is last year's round, which Dana Reed ran under the first version of the criteria
+and ended two weeks after its committee met, seven months before this year's meeting. Its
+title names the year before this year's round. The committee funded Walking Football with a
+condition, confirmed met before the round ended; declined Film Nights; and deferred Shared
+Allotment until its lease arrived, funding it ten days later with the reason recorded. The
+round committed €26,000 of its €40,000 budget. It appears under **Ended**, in search and in
+Activity, and the guide's round stays this year's.
 Search finds records and Activity shows the prepared history, credited to its authors and dated, and changes made in this copy:
 the round's budget and criteria changes, Tomás's Workshop Saturdays revision, each recommendation, and the Neighbour Table decision and its amendment. Applications include
 [prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);
@@ -116,7 +137,7 @@ visitor changes record the current user and interface.
 A demo expires seven days after creation. Explain that lifetime when starting and
 show its expiry in the guide. Expired copies are inaccessible even before cleanup.
 Returning to a known expired copy offers **Start fresh**. When no copy remains,
-choosing **Explore the example** or **Browse the workspace** explicitly creates a
+choosing **Start with what changed** or **Browse the workspace** explicitly creates a
 new one; visiting or prefetching an entry link never creates data.
 
 **Reset demo** requires confirmation and replaces the entire demo with the latest

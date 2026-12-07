@@ -8,7 +8,7 @@ import { applicationTest, noApplicationWork } from "@merit/applications/testing"
 import { withAuditFailure, recordedEvents } from "@merit/audit/testing";
 import { withDatabase, type Database } from "@merit/db";
 import { recordCommitteeDecision } from "@merit/decisions/server";
-import { amendPreparedDecision } from "@merit/decisions/server/demo";
+import { amendPreparedDecision, confirmPreparedConditions } from "@merit/decisions/server/demo";
 import { roundCommitments } from "@merit/decisions/server/integrations";
 import { encodeMoney, fromMinorUnits } from "@merit/money";
 import { actor } from "@merit/organizations/testing/workspace";
@@ -277,6 +277,117 @@ describe("committee decisions", () => {
     await amend(4000n, "Budget reduced.");
 
     expect((await s.state(s.first)).versions.map((version) => version.revision)).toEqual([2, 1]);
+  });
+
+  it("refuses a prepared amendment once the round has ended", async ({
+    db,
+    database,
+    scenario: s,
+  }) => {
+    expect(await s.record(s.first, {})).toMatchObject({ status: "ok" });
+    await database.client.query("UPDATE funding_rounds SET ended_at = now()");
+
+    await expect(
+      db.transaction((tx) =>
+        amendPreparedDecision(tx, {
+          organizationId: "alder",
+          caseId: s.first.publicId,
+          actorUserId: actor.userId,
+          recorderName: "Dana Reed",
+          recordedAt: new Date(),
+          amendment: {
+            ...decisionOf(),
+            amount: fromMinorUnits(4000n),
+            decisionDate: today(),
+            changeExplanation: "Budget reduced.",
+          },
+        }),
+      ),
+    ).rejects.toThrow("already ended");
+  });
+
+  it("replays a prepared confirmation through the rules a saved confirmation meets", async ({
+    db,
+    database,
+    scenario: s,
+  }) => {
+    const confirm = (caseId: string, confirmedAt: Date) =>
+      db.transaction((tx) =>
+        confirmPreparedConditions(tx, {
+          organizationId: "alder",
+          caseId,
+          actorUserId: actor.userId,
+          confirmedAt,
+        }),
+      );
+
+    const later = () => new Date(Date.now() + 3_600_000);
+
+    const conditional = {
+      outcome: "Fund with conditions",
+      conditions: "Secure match funding.",
+    } as const;
+
+    expect(await s.record(s.first, {})).toMatchObject({ status: "ok" });
+    await expect(confirm(s.first.publicId, later())).rejects.toThrow(
+      "does not fund with conditions",
+    );
+
+    expect(await s.record(s.second, conditional)).toMatchObject({ status: "ok" });
+    await expect(confirm(s.second.publicId, new Date(Date.now() - 3_600_000))).rejects.toThrow(
+      "before the decision was recorded",
+    );
+    const confirmedAt = later();
+    await confirm(s.second.publicId, confirmedAt);
+    await expect(confirm(s.second.publicId, later())).rejects.toThrow("already confirmed");
+    const { rows } = await database.client.query<{ confirmed_at: Date }>(
+      "SELECT confirmed_at FROM decision_condition_confirmations WHERE case_id = $1",
+      [s.second.publicId],
+    );
+    expect(rows.map((row) => row.confirmed_at)).toEqual([confirmedAt]);
+    expect(
+      await recordedEvents(database.client, "action = 'decision.conditions_confirmed'"),
+    ).toEqual([`decision.conditions_confirmed decision/${s.second.publicId}@1`]);
+  });
+
+  it("refuses a prepared confirmation for a withdrawn application or an ended round", async ({
+    db,
+    database,
+    scenario: s,
+  }) => {
+    const confirm = (caseId: string) =>
+      db.transaction((tx) =>
+        confirmPreparedConditions(tx, {
+          organizationId: "alder",
+          caseId,
+          actorUserId: actor.userId,
+          confirmedAt: new Date(Date.now() + 3_600_000),
+        }),
+      );
+
+    const conditional = {
+      outcome: "Fund with conditions",
+      conditions: "Secure match funding.",
+    } as const;
+    expect(await s.record(s.first, conditional)).toMatchObject({ status: "ok" });
+    expect(await s.record(s.second, conditional)).toMatchObject({ status: "ok" });
+    expect(
+      await editFundingApplication(
+        db,
+        actor,
+        {
+          ...s.first,
+          expectedRevision: 1,
+          change: { action: "withdraw", withdrawnOn: "2025-01-01", reason: "Applicant withdrew." },
+        },
+        noApplicationWork,
+      ),
+    ).toMatchObject({ status: "ok" });
+
+    await expect(confirm(s.first.publicId)).rejects.toThrow("was withdrawn");
+
+    await database.client.query("UPDATE funding_rounds SET ended_at = now()");
+    await expect(confirm(s.second.publicId)).rejects.toThrow("already ended");
   });
 
   it("allows every outcome to change, including a final one, with an explanation", async ({

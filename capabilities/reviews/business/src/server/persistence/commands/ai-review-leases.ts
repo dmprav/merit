@@ -82,7 +82,9 @@ export const claimAiReviewRun = async (
     kind: "ai_review",
   });
   if (!admitted.ok) {
-    return { status: "rate_limited", reason: admitted.reason } as const;
+    return admitted.reason === "in_flight"
+      ? ({ status: "rate_limited", reason: "in_flight" } as const)
+      : ({ status: "rate_limited", reason: admitted.reason, retryAt: admitted.retryAt } as const);
   }
   const claimedAt = sql`statement_timestamp()`;
   const claim = {

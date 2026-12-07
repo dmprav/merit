@@ -6,6 +6,7 @@ export const demoGuideChapterIds = [
   "citedAiReading",
   "commitWithinBudget",
   "seeTheTrail",
+  "howLastRoundClosed",
 ] as const;
 
 export type DemoGuideChapterId = (typeof demoGuideChapterIds)[number];
@@ -16,7 +17,8 @@ export type ApplicationDestination = {
   tab: "reviews";
 };
 
-export type RoundDestination = { kind: "round"; roundRef: string; section: "applications" };
+/** A round's page, on its overview. */
+export type RoundDestination = { kind: "round"; roundRef: string };
 
 /** The workspace's Activity page. */
 export type ActivityDestination = { kind: "activity" };
@@ -31,8 +33,9 @@ type ChapterDestinations = EveryChapter<
   {
     whatChanged: ApplicationDestination;
     citedAiReading: ApplicationDestination;
-    commitWithinBudget: RoundDestination;
+    commitWithinBudget: ApplicationDestination;
     seeTheTrail: ActivityDestination;
+    howLastRoundClosed: RoundDestination;
   }
 >;
 
@@ -42,8 +45,9 @@ type ChapterFacts = EveryChapter<
   {
     whatChanged: { before: MoneyData; after: MoneyData };
     citedAiReading: Record<never, never>;
-    commitWithinBudget: { committed: MoneyData };
+    commitWithinBudget: { requested: MoneyData; committed: MoneyData };
     seeTheTrail: Record<never, never>;
+    howLastRoundClosed: { committed: MoneyData; budget: MoneyData };
   }
 >;
 
@@ -54,6 +58,8 @@ export type DemoGuideChapter<K extends DemoGuideChapterId> = {
 };
 
 export type DemoGuide = {
+  /** The example round when it exists in a workspace the actor works on; null otherwise. */
+  roundRef: string | null;
   /** The round's committee meeting as a calendar date; null when the round is unresolved. */
   meetingDate: string | null;
   chapters: { [K in DemoGuideChapterId]: DemoGuideChapter<K> };

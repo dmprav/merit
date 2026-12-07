@@ -15,6 +15,7 @@ import { applicationOptions, roundOptions } from "./queries";
 import { workspaceRecommendationData } from "./recommendations/workspace-data";
 import { workspaceAiReviewData } from "./reviews/ai-review-data";
 import { workspaceReviewData } from "./reviews/workspace-data";
+import { useEndedRoundClosure } from "./round-closure-data";
 import { recordDecision } from "./server/decisions/decisions.functions";
 import { saveRecommendation } from "./server/recommendations/recommendations.functions";
 import {
@@ -36,6 +37,12 @@ export const useWorkspaceRoundData = (workspaceSlug: string, publicId: string) =
     enabled: current.status === "ok",
   });
 
+  const endedClosure = useEndedRoundClosure(
+    workspaceSlug,
+    publicId,
+    current.status === "ok" && Boolean(current.round.endedAt),
+  );
+
   return useMemo(() => {
     if (current.status !== "ok") {
       return current;
@@ -46,6 +53,7 @@ export const useWorkspaceRoundData = (workspaceSlug: string, publicId: string) =
     }
     const data: RoundData = {
       applicationList,
+      endedClosure,
       closure: {
         read: () => readRoundClosure({ data: { workspaceSlug, publicId } }),
         end: (expectedToken) => endRound({ data: { workspaceSlug, publicId, expectedToken } }),
@@ -75,7 +83,7 @@ export const useWorkspaceRoundData = (workspaceSlug: string, publicId: string) =
     };
 
     return { status: "ok" as const, data, workspaceSlug: current.workspaceSlug };
-  }, [current, client, workspaceSlug, publicId, navigate, applicationList, kind]);
+  }, [current, client, workspaceSlug, publicId, navigate, applicationList, kind, endedClosure]);
 };
 
 export const useWorkspaceApplicationData = (workspaceSlug: string, publicId: string) => {

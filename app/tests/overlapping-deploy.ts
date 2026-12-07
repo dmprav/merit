@@ -375,7 +375,7 @@ const failures: string[] = [];
 const monitor = (async () => {
   while (monitoring) {
     try {
-      assert.match(await read("/"), /Bring your grantmaking together\./);
+      assert.match(await read("/"), /Grant decisions you can trace back to the evidence\./);
       requests++;
     } catch (error) {
       failures.push(String(error));
