@@ -1,5 +1,5 @@
 import type { AiReviewRun, AiReviewOperationResult } from "@merit/reviews/api";
-import type { AiReviewAvailability, AiReviewEntry } from "@merit/reviews/domain";
+import type { AiReviewPageAvailability, AiReviewEntry } from "@merit/reviews/domain";
 
 export type AiReviewProvider = { provider: string; model: string };
 
@@ -17,7 +17,7 @@ export type AiReviewData = {
     state: "failed" | "unconfirmed" | "cancelled";
     retryAt?: string;
   } | null;
-  availability: AiReviewAvailability;
+  availability: AiReviewPageAvailability;
   provider: AiReviewProvider | null;
   requestConsent?: (start: () => Promise<void>) => void;
   run: AiReviewTransport;

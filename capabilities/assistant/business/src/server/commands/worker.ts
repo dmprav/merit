@@ -8,7 +8,12 @@ import { reportError } from "@merit/telemetry/errors";
 import type { AssistantDecision, AssistantModel } from "../../api/model";
 import type { TurnStep } from "../../api/workflow";
 import { observationTool } from "../../domain/observation";
-import { unsettledDelivery, messagePosition, type ConversationState } from "../../domain/state";
+import {
+  failTurn,
+  unsettledDelivery,
+  messagePosition,
+  type ConversationState,
+} from "../../domain/state";
 import type { LockedTurn, LockedTurnOperation } from "../../domain/turn-execution";
 import { change, type Access, type Stored } from "./access";
 import { deliverNext, settleStopped } from "./delivery";
@@ -77,11 +82,13 @@ const settleDecision = async (
 
 const failModelAttempt = (state: ConversationState, error: unknown) => {
   delete state.modelAttempt;
-  if (error instanceof ProviderSpendLimitError) {
-    state.error = error.message;
-    state.retryAt = error.retryAt;
+  if (error instanceof ProviderSpendLimitError && error.retryAt) {
+    failTurn(state, error.message, { kind: "limit", retryAt: error.retryAt });
+  } else if (error instanceof ProviderSpendLimitError) {
+    // Without a time the request alone exceeds the cap, so waiting will not help.
+    failTurn(state, error.message);
   } else {
-    state.error = "The assistant could not complete this step. Ask again to continue.";
+    failTurn(state, "The assistant could not complete this step. Ask again to continue.");
   }
   return change(state, "failed");
 };
@@ -118,8 +125,10 @@ const holdModelSlot = async (
   { prepareAttempt, admission }: LockedTurn,
 ) => {
   if (state.steps >= 24) {
-    state.error =
-      "This turn reached its investigation limit. Ask a follow-up question to continue.";
+    failTurn(
+      state,
+      "This turn reached its investigation limit. Ask a follow-up question to continue.",
+    );
     return change(state, "failed");
   }
   const admitted = await admission.admit();
@@ -127,7 +136,7 @@ const holdModelSlot = async (
     if (admitted.reason === "in_flight") {
       return null;
     }
-    state.error = budgetMessage;
+    failTurn(state, budgetMessage, { kind: "limit", retryAt: admitted.retryAt });
     return change(state, "failed");
   }
   held.admissionId = admitted.id;

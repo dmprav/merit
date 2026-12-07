@@ -59,7 +59,9 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
   Inspect `dialog[name="End round"]` for unsettled outcomes and outstanding reviews.
   **Confirm conditions met** applies to the current award version. For a closure check,
   create a disposable round and confirm **End round permanently**. Find it under
-  **Funding rounds → Ended** and verify its editing controls have disappeared.
+  **Funding rounds → Ended** and verify its editing controls have disappeared and its
+  overview shows `region[name="How the round closed"]`. The demo's last-year round is
+  already ended.
 - **Navigation & Activity:**
   - Main navigation (desktop sidebar `complementary`, mobile drawer `dialog` via
     `button[name="Open navigation"]`): `link[name="Funding rounds"]`,

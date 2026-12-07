@@ -25,11 +25,15 @@ const unresolvedReason = (app: ApplicationDecision) => {
 };
 
 export const summarizeRoundDecisions = (applications: readonly ApplicationDecision[]) => {
-  const summary: Pick<RoundClosureSummary, "funded" | "declined" | "committed" | "unresolved"> = {
+  const summary: Pick<
+    RoundClosureSummary,
+    "funded" | "declined" | "committed" | "unresolved" | "conditionsConfirmed"
+  > = {
     funded: 0,
     declined: 0,
     committed: { currency: "EUR", minorUnits: "0" },
     unresolved: [],
+    conditionsConfirmed: [],
   };
   let committed = 0n;
   for (const app of applications) {
@@ -38,6 +42,9 @@ export const summarizeRoundDecisions = (applications: readonly ApplicationDecisi
       summary.funded++;
     } else if (app.outcome === "Decline") {
       summary.declined++;
+    }
+    if (app.outcome === "Fund with conditions" && app.confirmedAt) {
+      summary.conditionsConfirmed.push({ publicId: app.publicId, title: app.title });
     }
     const reason = unresolvedReason(app);
     if (reason) {

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 
 import type { Conversation as ChatSnapshot } from "@merit/assistant/conversation";
 import { assistantMessageSchema } from "@merit/assistant/wire";
-import { useFormat } from "@merit/i18n/format";
 import { Button } from "@merit/ui/button";
 import { Conversation, ConversationMessage } from "@merit/ui/conversation";
 import { Inline, Stack } from "@merit/ui/layout";
@@ -14,6 +13,7 @@ import { Text } from "@merit/ui/text";
 
 import { unfinished } from "../contracts";
 import type { MeritAiChat } from "../controllers/use-merit-ai-chat";
+import { ErrorNotice, SharedLimit } from "./chat-error-notice";
 import { ChatHistory } from "./chat-history";
 import styles from "./merit-ai.module.css";
 import { Proposal } from "./proposal";
@@ -76,48 +76,6 @@ export const MeritAiComposer = ({
   );
 };
 
-const ErrorNotice = ({ error, busy, recover }: Pick<MeritAiChat, "error" | "busy" | "recover">) => {
-  const { t } = useTranslation("meritAi");
-  const { timestamp } = useFormat();
-  if (!error) {
-    return null;
-  }
-  let message: string = t("unavailable");
-  switch (error.status) {
-    case "not_found":
-    case "forbidden":
-    case "signed_out":
-      message = t("forbidden");
-      break;
-    case "consent_required":
-      message = t("disabled");
-      break;
-    case "provider_unconfigured":
-      message = t("unconfigured");
-      break;
-    case "rate_limited":
-      message = t(error.reason === "conversation" ? "concurrent" : "limited");
-      break;
-    case "conflict":
-      message = t("conflict");
-      break;
-  }
-  return (
-    <Notice
-      tone="danger"
-      appearance="inline"
-      role="alert"
-      actions={
-        <Button variant="quiet" isDisabled={busy} onPress={recover}>
-          {t("reopen")}
-        </Button>
-      }
-    >
-      {message} {error.retryAt && t("retryAt", { time: timestamp(error.retryAt) })}
-    </Notice>
-  );
-};
-
 const Messages = ({
   messages,
   disabled,
@@ -166,9 +124,9 @@ const ConversationWork = ({
   snapshot,
   busy,
   change,
-}: Pick<MeritAiChat, "snapshot" | "busy" | "change">) => {
+  isDemo,
+}: Pick<MeritAiChat, "snapshot" | "busy" | "change"> & { isDemo: boolean }) => {
   const { t } = useTranslation("meritAi");
-  const { timestamp } = useFormat();
   const working = snapshot?.status === "running";
   const awaitingApproval = snapshot?.status === "awaiting_approval";
   const failed = snapshot?.status === "failed";
@@ -207,8 +165,11 @@ const ConversationWork = ({
       )}
       {failed && (
         <Notice appearance="inline" tone="danger" role="alert">
-          {snapshot.error || t("failed")}{" "}
-          {snapshot.retryAt && t("retryAt", { time: timestamp(snapshot.retryAt) })}
+          {snapshot.failure?.kind === "limit" ? (
+            <SharedLimit retryAt={snapshot.failure.retryAt} isDemo={isDemo} />
+          ) : (
+            snapshot.error || t("failed")
+          )}
         </Notice>
       )}
     </>
@@ -314,8 +275,10 @@ export const MeritAiConversation = ({
   onAsk,
   checking,
   recentChats,
+  isDemo,
 }: {
   chat: MeritAiChat;
+  isDemo: boolean;
   attached: boolean;
   onAsk: (text: string) => void;
   checking: boolean;
@@ -344,7 +307,7 @@ export const MeritAiConversation = ({
   }, [disabled, history, recentChats]);
   return (
     <div className={styles.thread} data-empty={!snapshot?.messages.length || undefined}>
-      <ErrorNotice error={chat.error} busy={chat.busy} recover={chat.recover} />
+      <ErrorNotice error={chat.error} busy={chat.busy} recover={chat.recover} isDemo={isDemo} />
       {history ? (
         <ChatHistory
           select={chat.select}
@@ -382,7 +345,12 @@ export const MeritAiConversation = ({
           {!snapshot?.messages.length && !chat.error && (
             <Suggestions attached={attached} onAsk={onAsk} disabled={disabled} />
           )}
-          <ConversationWork snapshot={snapshot} busy={chat.busy} change={chat.change} />
+          <ConversationWork
+            snapshot={snapshot}
+            busy={chat.busy}
+            change={chat.change}
+            isDemo={isDemo}
+          />
           <StatusMessage
             message={chat.announcement?.text ?? null}
             eventId={chat.announcement?.id ?? ""}

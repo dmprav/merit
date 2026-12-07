@@ -133,6 +133,15 @@ reserved amount through the applicable windows. A demo reset cannot refund the
 shared allowance. Historical conversations and saved reviews remain readable
 when a new request has to wait.
 
+Every refusal that comes from the shared allowance says when it ends. The
+spending limit reports the time its window frees. The hourly and daily call
+limits report when the oldest call in the full window ages out, read from the
+same admission rows under the same lock as the count; if both are full, the
+later time applies. A call refused for a busy slot carries no time. The chat and
+the AI review panel show this time as "Merit AI has reached its shared limit",
+and a demo chat adds that the prepared AI reviews are still available; the AI
+review panel adds that the prepared review is unchanged when one exists.
+
 Set a provider and a priced model for each feature. The initial rate table
 covers Claude Haiku 5.5, Claude Sonnet 5.5, GPT-4.1, GPT-4.1 mini and GPT-5.4.
 Add and verify a model's rate in [provider spending](../../capabilities/organizations/business/src/domain/provider-spend.ts)

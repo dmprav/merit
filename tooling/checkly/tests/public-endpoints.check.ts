@@ -14,7 +14,7 @@ new ApiCheck("landing-page", {
     assertions: [
       AssertionBuilder.statusCode().equals(200),
       AssertionBuilder.headers("content-security-policy").contains("frame-ancestors 'none'"),
-      AssertionBuilder.textBody().contains("Bring your grantmaking together."),
+      AssertionBuilder.textBody().contains("Grant decisions you can trace back to the evidence."),
     ],
   },
 });

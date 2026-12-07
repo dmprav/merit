@@ -60,14 +60,19 @@ const guideCandidates = ({ roundId, applicationId }: Records): DemoGuideCandidat
       facts: {},
     },
     commitWithinBudget: {
-      candidate: { kind: "round", roundRef: roundId, section: "applications" },
-      facts: { committed: euros("2400000") },
+      candidate: { kind: "application", applicationRef: applicationId, tab: "reviews" },
+      facts: { requested: euros("3000000"), committed: euros("2400000") },
     },
     seeTheTrail: { candidate: { kind: "activity" }, facts: {} },
+    howLastRoundClosed: {
+      candidate: { kind: "round", roundRef: roundId },
+      facts: { committed: euros("2600000"), budget: euros("4000000") },
+    },
   },
 });
 
 const unresolvedGuide = (candidates: DemoGuideCandidates) => ({
+  roundRef: null,
   meetingDate: null,
   chapters: Object.fromEntries(
     demoGuideChapterIds.map((id) => [

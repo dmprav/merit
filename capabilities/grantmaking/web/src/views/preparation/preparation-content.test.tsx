@@ -11,6 +11,7 @@ import { createQueryClient } from "@merit/query";
 import type { PreparationData } from "@merit/rounds-web/contracts";
 import { Toasts } from "@merit/ui/toast";
 
+import type { RoundClosureData } from "../../contracts/pages";
 import { GrantmakingMessagesProvider } from "../../messages";
 import { FundingRoundPreview as FundingRoundView } from "../../testing/application-list-preview";
 import { GrantmakingDrafts } from "../drafts";
@@ -64,8 +65,9 @@ it("keeps End round as the labelled action beside the empty round’s overflow m
 });
 
 it("removes closure actions when a save reveals the round already ended", async () => {
+  const read = vi.fn<RoundClosureData["read"]>();
   const { data, user } = setup({
-    closure: { read: vi.fn(), end: vi.fn(), confirmConditions: vi.fn(), refresh: vi.fn() },
+    closure: { read, end: vi.fn(), confirmConditions: vi.fn(), refresh: vi.fn() },
   });
   vi.mocked(data.save).mockResolvedValue({ status: "invalid", error: "round_ended" });
   expect(screen.getByRole("button", { name: "End round" })).toBeVisible();
@@ -74,6 +76,8 @@ it("removes closure actions when a save reveals the round already ended", async 
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await screen.findByText("This funding round has ended.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "End round" })).not.toBeInTheDocument();
+  // How the round closed arrives with the refreshed round, which then reports its end.
+  expect(read).not.toHaveBeenCalled();
 });
 
 const confirmDeletion = async (user: ReturnType<typeof userEvent.setup>) => {

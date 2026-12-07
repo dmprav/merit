@@ -16,7 +16,7 @@ catalogTest(
     const {
       rows: [demo],
     } = await database.client.query<{ slug: string; id: string }>(
-      "SELECT o.slug, r.id FROM organizations o JOIN funding_rounds r ON r.organization_id=o.id WHERE o.kind='demo'",
+      "SELECT o.slug, r.id FROM organizations o JOIN funding_rounds r ON r.organization_id=o.id WHERE o.kind='demo' AND r.ended_at IS NULL",
     );
     assert(demo);
     const home = new URL("/app/" + demo.slug + "/rounds", endpoint);

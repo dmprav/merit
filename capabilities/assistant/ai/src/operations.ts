@@ -14,6 +14,7 @@ export type AssistantWorkspace = Awaited<
   ReturnType<WorkspaceOperations["workspacesPage"]>
 >["value"][number];
 
+// oxlint-disable-next-line merit/max-contract-members -- The assistant catalog binds all workspace tools together with the operations it uses for approval previews, evidence, and access checks.
 export type AssistantOperations = WorkspaceToolOperations & {
   reviews: ReviewService;
   reviewer: Pick<ReviewerParticipationService, "assignmentAuthority">;
