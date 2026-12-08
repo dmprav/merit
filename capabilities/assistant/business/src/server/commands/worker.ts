@@ -1,4 +1,5 @@
 import {
+  providerHandoff,
   ProviderSpendLimitError,
   providerDisplayName,
   type ProviderAttempt,
@@ -173,6 +174,29 @@ const endModelRequest = async (
   }
 };
 
+const settleModelReply = async (
+  access: Access,
+  id: string,
+  reply: ReturnType<typeof accountForReply>,
+  handoff: ReturnType<typeof providerHandoff> | undefined,
+  provider?: ProviderAttempt["provider"],
+) => {
+  try {
+    const decision = await reply;
+    await handoff?.committed();
+    if (!decision) {
+      return await settleAttempt(access, id, "conversation", ({ state }) => {
+        delete state.modelAttempt;
+        return change(state, "running");
+      });
+    }
+    return await settleDecision(access, id, decision, provider);
+  } catch (error) {
+    await settleAttempt(access, id, "conversation", ({ state }) => failModelAttempt(state, error));
+    return false;
+  }
+};
+
 const runModel = async (
   access: Access,
   row: Stored,
@@ -190,57 +214,64 @@ const runModel = async (
     // A refused budget writes the failure. Waiting for an in-flight slot writes nothing.
     return claimed?.status === "failed";
   }
+  const handoff =
+    held.attempt &&
+    providerHandoff(held.attempt, async (send) => {
+      let sent = false;
+      try {
+        await settleAttempt(access, id, "conversation", () => {
+          send();
+          sent = true;
+          return null;
+        });
+      } finally {
+        if (sent) {
+          request?.start();
+        }
+      }
+    });
   try {
     // Recheck the live claim and consent under the lock after committing the accounting row.
-    await settleAttempt(access, id, "conversation", async ({ state }, { catalog }) => {
-      const tools = state.partialFailure ? [] : await catalog.list();
-      cancellation?.throwIfAborted();
-      request = watchModelRequest(() => access.hasCurrentModelAttempt(id), cancellation);
-      const { signal, authority } = request;
-      const response = model({
-        messages: state.messages,
-        tools: [...tools, observationTool],
-        guidance:
-          state.error ??
-          (state.partialFailure
-            ? "Summarize the saved outcomes and independent results."
-            : undefined),
-        signal,
-        attempt: held.attempt,
-        historyWindow: state.historyWindow,
-      });
-      reply = accountForReply(response, held.attempt, authority, cancellation);
-      const settled = reply.catch(() => undefined);
-      if (held.attempt?.dispatched) {
-        // Keep consent locked until the reservation commits and the HTTP dispatch begins.
-        await Promise.race([held.attempt.dispatched, settled]);
-      }
-      if (state.modelAttempt) {
-        state.modelAttempt.sent = messagePosition(state.messages.length, state.historyWindow);
-      }
-      return change(state, "running");
-    });
-    if (!reply) {
-      return false;
-    }
-    try {
-      const decision = await reply;
-      if (!decision) {
-        return await settleAttempt(access, id, "conversation", ({ state }) => {
-          delete state.modelAttempt;
-          return change(state, "running");
+    const prepared = await settleAttempt(
+      access,
+      id,
+      "conversation",
+      async ({ state }, { catalog }) => {
+        const tools = state.partialFailure ? [] : await catalog.list();
+        cancellation?.throwIfAborted();
+        request = watchModelRequest(() => access.hasCurrentModelAttempt(id), cancellation);
+        const { signal, authority } = request;
+        const response = model({
+          messages: state.messages,
+          tools: [...tools, observationTool],
+          guidance:
+            state.error ??
+            (state.partialFailure
+              ? "Summarize the saved outcomes and independent results."
+              : undefined),
+          signal,
+          attempt: handoff?.attempt,
+          historyWindow: state.historyWindow,
         });
-      }
-      return await settleDecision(access, id, decision, held.attempt?.provider);
-    } catch (error) {
-      await settleAttempt(access, id, "conversation", ({ state }) =>
-        failModelAttempt(state, error),
-      );
-      return false;
+        reply = accountForReply(response, handoff?.attempt, authority, cancellation);
+        void reply.catch(() => undefined);
+        if (state.modelAttempt) {
+          state.modelAttempt.sent = messagePosition(state.messages.length, state.historyWindow);
+        }
+        return change(state, "running");
+      },
+    );
+    handoff?.prepared(prepared);
+    if (!handoff) {
+      request?.start();
     }
+    return reply
+      ? await settleModelReply(access, id, reply, handoff, held.attempt?.provider)
+      : false;
   } finally {
-    await endModelRequest(access, id, held, reply);
+    handoff?.prepared(false);
     request?.close();
+    await endModelRequest(access, id, held, reply);
   }
 };
 

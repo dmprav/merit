@@ -659,8 +659,11 @@ it("resumes authorized unfinished work before the most recent user interaction",
   store,
   database,
 }) => {
-  const now = Date.parse("2026-02-01T12:00:00Z");
-  using clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const { rows } = await database.client.query<{ now: Date }>(
+    "SELECT statement_timestamp() AS now",
+  );
+  const now = rows[0]!.now.getTime();
+  using _clock = vi.spyOn(Date, "now").mockReturnValue(now + 86_400_000);
   await store.setConsent(admin, "birch", true);
   await store.create(admin, "birch");
 
@@ -683,11 +686,10 @@ it("resumes authorized unfinished work before the most recent user interaction",
     },
   });
   expect(await store.resume(admin, "birch")).toBeNull();
-  const boundary = await create("completed", 60);
-  expect(await store.resume(admin, "birch")).toBe(boundary.id);
-  clock.mockReturnValue(now + 1);
+  await create("completed", 61);
   expect(await store.resume(admin, "birch")).toBeNull();
-  clock.mockReturnValue(now);
+  const withinWindow = await create("completed", 59);
+  expect(await store.resume(admin, "birch")).toBe(withinWindow.id);
   const recent = await create("completed", 5);
   await create("completed", 15);
   expect(await store.resume(admin, "birch")).toBe(recent.id);

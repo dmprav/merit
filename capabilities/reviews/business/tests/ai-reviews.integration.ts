@@ -994,6 +994,46 @@ it("accepts a review while provider slots are full and runs it once a slot opens
   expect(calls).toHaveLength(1);
 });
 
+it("keeps a queued run waiting while its identity has a live lease", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup();
+  const work = { organizationId: "alder", runId: randomUUID() };
+  const request = { ...address, runId: work.runId };
+  const { reviewer, calls } = stub();
+  const service = createReviewService({ database: runtime, reviewer });
+  await service.startAiReviewRun(actor, request);
+  await database.client.query(
+    `WITH admission AS (
+       INSERT INTO provider_admissions (organization_id, user_id, kind, started_at)
+       VALUES ($1, $2, 'ai_review', statement_timestamp()) RETURNING id
+     )
+     INSERT INTO ai_review_run_leases (organization_id, case_id, run_id, user_id, admission_id, claimed_at)
+     SELECT organization_id, case_id, run_id, user_id, admission.id, statement_timestamp()
+     FROM ai_review_runs CROSS JOIN admission WHERE run_id = $3`,
+    [work.organizationId, actor.userId, work.runId],
+  );
+
+  const execute = () => executeAiReviewRun(runtime, work, { reviewer });
+
+  expect(await execute()).toBe("waiting");
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "queued" },
+  });
+  expect(calls).toHaveLength(0);
+
+  await database.client.query(
+    "UPDATE ai_review_run_leases SET claimed_at = statement_timestamp() - interval '3 minutes' WHERE run_id = $1",
+    [work.runId],
+  );
+  await execute();
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "saved" },
+  });
+  expect(calls).toHaveLength(1);
+});
+
 it.for(["hourly", "daily"] as const)(
   "refuses new runs and reports the age and %s refusal of a queued review at claim",
   async (reason, { aiReviewSetup, database }) => {
