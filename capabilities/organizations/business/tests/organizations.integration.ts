@@ -1,13 +1,28 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { assert, describe, expect, vi } from "vite-plus/test";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
+import { assert, describe, expect, test, vi } from "vite-plus/test";
 
 import { sha256Hex } from "@merit/crypto";
 import { withDatabase } from "@merit/db";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
 
+import { accessRequests } from "../src/server/persistence/access-request-schema";
+import { invitations } from "../src/server/persistence/schema";
 import { invitationTest } from "./invitation-test";
+
+test("declares canonical emails for invitations and access requests", () => {
+  for (const table of [accessRequests, invitations]) {
+    const { name, checks } = getTableConfig(table);
+    const normalized = checks.find((check) => check.name === `${name}_email_check`);
+    assert(normalized);
+    const email = `"${name}"."email"`;
+    expect(new PgDialect().sqlToQuery(normalized.value).sql).toBe(
+      `${email} = lower(btrim(${email}))`,
+    );
+  }
+});
 
 const it = invitationTest.extend(
   "provisioning",
@@ -752,7 +767,7 @@ describe("organization provisioning", () => {
     const { token } = await create();
     const hash = await sha256Hex(token);
     await database.client.query(
-      "UPDATE organization_invitations SET expires_at = now() - interval '1 second'",
+      "UPDATE organization_invitations SET created_at = now() - interval '7 days', expires_at = now() - interval '1 second'",
     );
     const scope = JSON.stringify({ kind: "invitation", tokenHash: hash });
     const delivery = await withDatabase(runtimeUrl, (db) =>
@@ -850,6 +865,64 @@ describe("organization provisioning", () => {
     expect(await service().accept({ userId: "recipient" }, { token })).toMatchObject({
       status: "ok",
       value: { id: organizationId },
+    });
+  });
+
+  it("keeps accepted provisioning history outside the pending invitation slot", async ({
+    database: { client },
+    provisioning: { service, create },
+  }) => {
+    const { organizationId, token } = await create();
+    for (const [change, constraint] of [
+      ["accepted_at = now()", "organization_invitations_lifecycle_check"],
+      ["accepted_by = 'recipient'", "organization_invitations_lifecycle_check"],
+      ["expires_at = created_at", "organization_invitations_expiry_check"],
+    ]) {
+      await expect(
+        client.query(`UPDATE organization_invitations SET ${change}`),
+      ).rejects.toMatchObject({
+        constraint,
+      });
+    }
+
+    expect(await service().accept({ userId: "recipient" }, { token })).toMatchObject({
+      status: "ok",
+    });
+    await expect(
+      client.query("UPDATE organization_invitations SET revoked_at = now()"),
+    ).rejects.toMatchObject({
+      constraint: "organization_invitations_lifecycle_check",
+    });
+
+    const provision = (email: string) =>
+      client.query(
+        `INSERT INTO organization_invitations (id, organization_id, email, token_hash, invited_by, expires_at)
+       VALUES ($1, $2, $3, $1, 'operator', now() + interval '7 days')`,
+        [randomUUID(), organizationId, email],
+      );
+
+    await provision("colleague@example.test");
+    await expect(provision("another@example.test")).rejects.toMatchObject({
+      constraint: "organization_invitations_provisioning_key",
+    });
+    await expect(
+      client.query(
+        `INSERT INTO organization_invitations (id, organization_id, email, purpose, administration, role,
+        token_hash, invited_by, expires_at)
+       VALUES ($1, $2, 'colleague@example.test', 'team', 'none', 'reviewer', $1, 'recipient', now() + interval '7 days')`,
+        [randomUUID(), organizationId],
+      ),
+    ).rejects.toMatchObject({ constraint: "organization_invitations_pending_key" });
+
+    expect(await service().list({ userId: "operator" })).toMatchObject({
+      status: "ok",
+      value: [
+        { id: organizationId, hasOwner: true, invitation: { email: "colleague@example.test" } },
+      ],
+    });
+    expect(await service().read({ userId: "operator" }, { organizationId })).toMatchObject({
+      status: "ok",
+      value: { invitation: { email: "colleague@example.test" } },
     });
   });
 

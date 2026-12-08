@@ -66,6 +66,7 @@ export const applicationCases = pgTable(
       foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
     }),
     unique("application_cases_owner_key").on(t.organizationId, t.id),
+    unique("application_cases_round_key").on(t.organizationId, t.roundId, t.id),
     foreignKey({
       columns: [t.organizationId, t.contactId],
       foreignColumns: [contacts.organizationId, contacts.id],
@@ -248,6 +249,9 @@ export const applicationCreationReceipts = pgTable(
   (t) => [primaryKey({ columns: [t.organizationId, t.requestId] })],
 );
 
+const applicationFileKey = (column: AnyPgColumn) =>
+  sql`${column} ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'`;
+
 // File identity and bytes stay immutable. A creation-stage file acquires its case when
 // intake commits; snapshots retain only the filename, size, and stable document ID.
 // A demo sample names one bundled file and has no object. A missing object key is NULL,
@@ -258,6 +262,7 @@ export const applicationPdfs = pgTable(
     id: uuidPk(),
     organizationId: text("organization_id").notNull(),
     roundId: text("round_id").notNull(),
+    // A replacement upload is scoped to its case before it is attached.
     caseId: text("case_id"),
     uploaderId: text("uploader_id")
       .notNull()
@@ -276,18 +281,24 @@ export const applicationPdfs = pgTable(
       foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
     }).onDelete("cascade"),
     foreignKey({
-      columns: [t.organizationId, t.caseId],
-      foreignColumns: [applicationCases.organizationId, applicationCases.id],
+      name: "application_pdfs_case_fk",
+      columns: [t.organizationId, t.roundId, t.caseId],
+      foreignColumns: [
+        applicationCases.organizationId,
+        applicationCases.roundId,
+        applicationCases.id,
+      ],
     }).onDelete("cascade"),
-    index("application_pdfs_round_idx").on(t.organizationId, t.roundId),
+    index("application_pdfs_round_idx").on(t.organizationId, t.roundId, t.caseId),
     index("application_pdfs_case_idx").on(t.organizationId, t.caseId),
     index("application_pdfs_uploader_idx").on(t.uploaderId),
     check("application_pdfs_filename_check", sql`length(btrim(${t.filename})) BETWEEN 1 AND 255`),
     check("application_pdfs_size_check", sql`${t.byteLength} BETWEEN 1 AND 25000000`),
     check("application_pdfs_digest_check", sql`${t.sha256} ~ '^[a-f0-9]{64}$'`),
+    check("application_pdfs_object_key_check", applicationFileKey(t.objectKey)),
     check(
       "application_pdfs_attachment_check",
-      sql`${t.attachedAt} IS NULL OR ${t.caseId} IS NOT NULL`,
+      sql`${t.attachedAt} IS NULL OR (${t.caseId} IS NOT NULL AND ${t.attachedAt} >= ${t.createdAt})`,
     ),
     enumCheck("application_pdfs_sample_check", t.sample, pdfSampleNames),
     check(
@@ -305,10 +316,5 @@ export const pendingFileDeletions = pgTable(
     objectKey: text("object_key").primaryKey(),
     enqueuedAt: recordedAt("enqueued_at"),
   },
-  (t) => [
-    check(
-      "pending_file_deletions_key_check",
-      sql`${t.objectKey} ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'`,
-    ),
-  ],
+  (t) => [check("pending_file_deletions_key_check", applicationFileKey(t.objectKey))],
 );

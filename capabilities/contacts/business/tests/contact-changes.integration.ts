@@ -107,7 +107,7 @@ it("conceals contact profiles that are unknown, in another workspace, or outside
   });
 
   await database.client.query(
-    "UPDATE memberships SET role = 'member', administration = 'owner' WHERE user_id = 'dana'",
+    "UPDATE memberships SET role = 'member', administration = 'administrator' WHERE user_id = 'dana'",
   );
   expect(await getContactProfile(db, actor, { workspaceSlug, publicId })).toEqual({
     status: "not_found",
@@ -323,7 +323,7 @@ it("denies contact access to a workspace administrator without program managemen
   const before = await read();
 
   await database.client.query(
-    "UPDATE memberships SET role = 'member', administration = 'owner' WHERE user_id = 'dana'",
+    "UPDATE memberships SET role = 'member', administration = 'administrator' WHERE user_id = 'dana'",
   );
   expect(await change({ ...address, action: "archive", expectedContactRevision: 0 })).toEqual({
     status: "not_found",

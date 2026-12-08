@@ -49,7 +49,10 @@ it("permanently invalidates only conversations which used a removed role", async
   });
   const empty = await store.create(admin, "birch");
   const member = eq(memberships.userId, admin.userId);
-  await db.update(memberships).set({ role: "reviewer" }).where(member);
+  await db
+    .update(memberships)
+    .set({ role: "reviewer", administration: "administrator" })
+    .where(member);
   await db.update(memberships).set({ role: "program_manager" }).where(member);
   expect(await store.read(admin, "birch", used.id)).toMatchObject({
     status: "unavailable",

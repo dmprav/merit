@@ -65,6 +65,7 @@ export const revokeProvisioningInvitations = (tx: Transaction, id: string) =>
         eq(invitations.organizationId, id),
         eq(invitations.purpose, "provisioning"),
         isNull(invitations.revokedAt),
+        isNull(invitations.acceptedAt),
       ),
     );
 

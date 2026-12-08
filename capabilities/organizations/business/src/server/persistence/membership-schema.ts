@@ -15,7 +15,13 @@ import {
 
 import { administrationLevels, membershipRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, nonNegativeCheck, sqlStringList, uuidPk } from "@merit/db/schema";
+import {
+  enumCheck,
+  nonNegativeCheck,
+  normalizedEmailCheck,
+  sqlStringList,
+  uuidPk,
+} from "@merit/db/schema";
 
 import { reservedWorkspaceSlugs } from "../../domain/workspace-slug";
 
@@ -60,6 +66,8 @@ export const memberships = pgTable(
   },
   (table) => [
     unique("memberships_id_key").on(table.id),
+    unique("memberships_email_key").on(table.organizationId, table.email),
+    normalizedEmailCheck("memberships_email_check", table.email),
     uniqueIndex("memberships_owner_key")
       .on(table.organizationId)
       .where(sql`${table.administration} = 'owner'`),
@@ -77,6 +85,10 @@ export const memberships = pgTable(
     }),
     index("memberships_user_id_idx").on(table.userId),
     enumCheck("memberships_role_check", table.role, membershipRoles),
+    check(
+      "memberships_access_check",
+      sql`${table.administration} <> 'owner' OR ${table.role} = 'program_manager'`,
+    ),
     nonNegativeCheck("memberships_version_check", table.version),
   ],
 );
