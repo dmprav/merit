@@ -23,13 +23,7 @@ it("reads each answer as a section headed by its question, naming an untitled on
 
   const overview = screen.getByRole("region", { name: "Project overview" });
   expect(within(overview).getByText("Weekly shared meals.")).toBeVisible();
-  const untitled = screen.getByRole("region", { name: "Untitled section" });
+  const untitled = screen.getByRole("region", { name: "Untitled question" });
   expect(within(untitled).getByText("Volunteer workshops.")).toBeVisible();
   expect(overview.closest("[data-sections]")).toBe(untitled.closest("[data-sections]"));
-});
-
-it("leaves nothing behind before any material is entered", () => {
-  const { container } = render(<SubmissionAnswers answers={[]} />, { wrapper: Messages });
-
-  expect(container).toBeEmptyDOMElement();
 });

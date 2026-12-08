@@ -150,7 +150,7 @@ export const intakeMessages = {
       "This application has committed funding. Record a new decision version, such as Decline, with an explanation before withdrawing it.",
     deleted: "This application was deleted. Start a new creation to continue.",
     history: "Application history",
-    untitledQuestion: "Untitled section",
+    untitledQuestion: "Untitled question",
     unrecordedHistory: "Earlier intake history was not recorded for this application.",
     previousVersion: "Previous material",
     recordedVersion: "Recorded material",

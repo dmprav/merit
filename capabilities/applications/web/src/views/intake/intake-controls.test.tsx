@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { intakeContent } from "@merit/applications/domain";
@@ -50,7 +50,7 @@ const states = [
   },
 ] as const;
 
-const renderControls = (state: (typeof states)[number]) => {
+const renderControls = (state: (typeof states)[number], children?: ReactNode) => {
   const intake: ComponentProps<typeof IntakeControls>["intake"] = {
     confirmation: null,
     error: null,
@@ -70,7 +70,7 @@ const renderControls = (state: (typeof states)[number]) => {
     markReady: vi.fn().mockResolvedValue(null),
     publishRevision: vi.fn().mockResolvedValue(null),
   };
-  const { rerender } = render(<IntakeControls intake={intake} />, {
+  const { rerender } = render(<IntakeControls intake={intake}>{children}</IntakeControls>, {
     wrapper: GrantmakingMessagesProvider,
   });
   return {
@@ -211,4 +211,15 @@ it("keeps a failed revision recording beside its action without repeating it in 
 
   update({ error: { status: "unavailable" }, confirmation: "discard_revision" });
   expect(preparation.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("starts the submission's content under its header when there is nothing to note", () => {
+  renderControls(
+    states.find((state) => state.name === "ready")!,
+    <p>Submitted answers</p>,
+  );
+
+  const content = screen.getByText("Submitted answers");
+  // No empty notes group sits between the header and the content.
+  expect(content.previousElementSibling).toBeNull();
 });

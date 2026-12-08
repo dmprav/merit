@@ -363,6 +363,14 @@ it("keeps an inline submitted title change in a correction until it is explained
   ]);
 });
 
+it("leaves no empty set of answers in a submission without material", async () => {
+  renderIntake({ base: { ...original, submission: { ...original.submission!, answers: [] } } });
+
+  const submission = await screen.findByRole("region", { name: "Applicant submission" });
+  expect(submission).toHaveAttribute("data-section");
+  expect(submission.querySelector("[data-sections]")).toBeNull();
+});
+
 it("keeps an empty staff summary's section in place, offering to add one", async () => {
   const { user } = renderIntake({ base: { ...original, summary: "" } });
 

@@ -55,7 +55,7 @@ export const IntakeControls = ({
   children,
 }: IntakeControlsProps) => {
   const { t } = useTranslation("applicationIntake");
-  const { application, preparing, section, unsavedContent } = intake;
+  const { preparing, section, unsavedContent } = intake;
   if (intake.withdrawn) {
     return (
       <Section title={t("workspace.submission")} actions={headingActions} headingRef={headingRef}>
@@ -72,12 +72,6 @@ export const IntakeControls = ({
   const working = intake.workingRevision;
   const editingContent = section !== null && section !== "details";
   const missing = intake.missingFields;
-  const fields = {
-    title: "intake.projectTitle",
-    applicant: "intake.applicant",
-    requested: "intake.requested",
-    answers: "intake.material",
-  } as const;
 
   return (
     <Section
@@ -119,29 +113,64 @@ export const IntakeControls = ({
       }
     >
       <Stack gap={6}>
-        <Stack gap={3}>
-          <IntakeTaskFeedback intake={intake} />
-          {preparing && !editingContent && missing.length > 0 && (
-            <Text as="p" variant="caption">
-              {t("intake.missing", { fields: missing.map((field) => t(fields[field])).join(", ") })}
-            </Text>
-          )}
-          {working && (
-            <RevisionPreview
-              application={application}
-              working={working}
-              editingContent={editingContent}
-            />
-          )}
-          {unsavedContent && !editingContent && (
-            <Text as="p" variant="caption">
-              {t("intake.unsavedContent")}
-            </Text>
-          )}
-        </Stack>
+        <PreparationNotes intake={intake} editingContent={editingContent} />
         {children}
       </Stack>
     </Section>
+  );
+};
+
+const missingFieldLabels = {
+  title: "intake.projectTitle",
+  applicant: "intake.applicant",
+  requested: "intake.requested",
+  answers: "intake.material",
+} as const;
+
+/**
+ * What the person preparing the submission should know before its content: a failed task, the
+ * fields still missing, the working revision, and unsaved content. Renders nothing when there is
+ * none, so the content keeps its place under the header.
+ */
+const PreparationNotes = ({
+  intake,
+  editingContent,
+}: {
+  intake: IntakeControlsProps["intake"];
+  editingContent: boolean;
+}) => {
+  const { t } = useTranslation("applicationIntake");
+  const error = !intake.confirmation && intakeError(t, intake.error);
+  const missing = intake.preparing && !editingContent ? intake.missingFields : [];
+  const working = intake.workingRevision;
+  const unsaved = intake.unsavedContent && !editingContent;
+  if (!error && missing.length === 0 && !working && !unsaved) {
+    return null;
+  }
+
+  return (
+    <Stack gap={3}>
+      <IntakeTaskFeedback intake={intake} />
+      {missing.length > 0 && (
+        <Text as="p" variant="caption">
+          {t("intake.missing", {
+            fields: missing.map((field) => t(missingFieldLabels[field])).join(", "),
+          })}
+        </Text>
+      )}
+      {working && (
+        <RevisionPreview
+          application={intake.application}
+          working={working}
+          editingContent={editingContent}
+        />
+      )}
+      {unsaved && (
+        <Text as="p" variant="caption">
+          {t("intake.unsavedContent")}
+        </Text>
+      )}
+    </Stack>
   );
 };
 
