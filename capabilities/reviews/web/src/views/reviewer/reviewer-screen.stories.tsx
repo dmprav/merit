@@ -209,6 +209,8 @@ export const RevokedWhileWriting: Story = {
   },
 };
 
+export const RevocationDuringAutosave: Story = { args: { scenario: "revoked" } };
+
 export const ExpiredInvitation: Story = {
   args: {
     initial: {

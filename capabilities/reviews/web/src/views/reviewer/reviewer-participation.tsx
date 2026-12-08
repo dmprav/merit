@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFormat } from "@merit/i18n/format";
@@ -19,12 +19,14 @@ export const ReviewerParticipation = ({
   work,
   expired,
   retainedReport,
+  retainedDraftRef,
   onDecline,
   onConflict,
 }: {
   work: ReviewerWork;
   expired: boolean;
   retainedReport: ReactNode;
+  retainedDraftRef: RefObject<HTMLElement | null>;
   onDecline: () => void;
   onConflict: () => void;
 }) => {
@@ -32,11 +34,9 @@ export const ReviewerParticipation = ({
   const assignment = work.page.assignment;
   const format = useFormat();
   const invited = work.canRespond("accept");
-  const title = expired
-    ? t("invitationState.expired")
-    : assignment.status === "invited"
-      ? t("invitation")
-      : t(`status.${assignment.status}`);
+  const statusTitle =
+    assignment.status === "invited" ? "invitation" : (`status.${assignment.status}` as const);
+  const title = t(expired ? "invitationState.expired" : statusTitle);
   return (
     <Panel as="section" padding={6} aria-label={title}>
       <PageHeader density="compact" kicker={assignment.organization} title={title} />
@@ -94,7 +94,7 @@ export const ReviewerParticipation = ({
           </div>
         )}
         <ReviewerFeedback work={work} />
-        <RetainedDraft work={work} />
+        <RetainedDraft work={work} noticeRef={retainedDraftRef} />
         {retainedReport}
         {invited && !work.needsAssignmentRead && (
           <ParticipationActions

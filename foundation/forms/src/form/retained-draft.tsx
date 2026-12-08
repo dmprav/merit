@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@merit/ui/button";
@@ -68,6 +68,18 @@ const useRetainedDraftLabels = (labels: {
   };
 };
 
+const useNoticeFocus = (autoFocus: boolean, ref?: RefObject<HTMLElement | null>) => {
+  const internalRef = useRef<HTMLElement>(null);
+  const notice = ref ?? internalRef;
+  useLayoutEffect(() => {
+    if (autoFocus && document.activeElement === document.body) {
+      notice.current?.focus();
+    }
+  }, [autoFocus, notice]);
+
+  return { ref: notice, tabIndex: autoFocus || ref ? -1 : undefined };
+};
+
 /**
  * Preserves unsaved writing when an editor can no longer save (access lost, record deleted, or
  * withdrawn) so the author can copy it out or discard it. Supply `title`, `message` and
@@ -77,6 +89,7 @@ const useRetainedDraftLabels = (labels: {
  * copiedLabel, copyFailedLabel and discardLabel. Pass `onDiscard` to offer discarding the draft;
  * omit it to offer only Copy. isDisabled blocks both actions. Set autoFocus when a focused editor
  * can be replaced by this notice. Focus moves to the notice if its previous target was removed.
+ * Supply a ref to focus the notice when it stays mounted but another control disappears.
  */
 export const RetainedDraftNotice = ({
   title,
@@ -88,6 +101,7 @@ export const RetainedDraftNotice = ({
   discardLabel,
   textToCopy,
   autoFocus = false,
+  ref,
   onDiscard,
   isDisabled = false,
   children,
@@ -101,6 +115,7 @@ export const RetainedDraftNotice = ({
   discardLabel?: string;
   textToCopy: string;
   autoFocus?: boolean;
+  ref?: RefObject<HTMLElement | null>;
   onDiscard?: () => void;
   isDisabled?: boolean;
   children?: ReactNode;
@@ -113,12 +128,7 @@ export const RetainedDraftNotice = ({
     discardLabel,
   });
   const [copying, setCopying] = useState(false);
-  const notice = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (autoFocus && document.activeElement === document.body) {
-      notice.current?.focus();
-    }
-  }, [autoFocus]);
+  const focus = useNoticeFocus(autoFocus, ref);
 
   const copy = async () => {
     setCopying(true);
@@ -132,12 +142,7 @@ export const RetainedDraftNotice = ({
   };
 
   return (
-    <section
-      ref={notice}
-      tabIndex={autoFocus ? -1 : undefined}
-      className={styles.banner}
-      aria-label={title}
-    >
+    <section {...focus} className={styles.banner} aria-label={title}>
       <Notice
         as="div"
         appearance="inline"
