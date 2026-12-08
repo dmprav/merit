@@ -19,6 +19,7 @@ it.each(["delete", "discard_revision"] as const)(
     const application = makeApplication({
       intakeStatus: action === "delete" ? "in_preparation" : "ready",
     });
+    const refreshCurrent = vi.fn<IntakeData["refreshCurrent"]>().mockResolvedValue(undefined);
     const data: IntakeData = {
       draftKey: "application",
       workspaceSlug: "alder",
@@ -38,8 +39,14 @@ it.each(["delete", "discard_revision"] as const)(
           revision === 2 ? { status: "ok", revision: 3 } : { status: "conflict" },
         ),
       refresh: vi.fn().mockResolvedValue(undefined),
-      refreshCurrent: vi.fn().mockResolvedValue(undefined),
+      refreshCurrent,
     };
+    if (action === "delete") {
+      refreshCurrent.mockResolvedValue({
+        application,
+        state: { ...data.state, revision: 2 },
+      });
+    }
     const onDeleted = vi.fn().mockResolvedValue(undefined);
     const client = createQueryClient();
     const { result, rerender } = renderHook(
@@ -63,16 +70,35 @@ it.each(["delete", "discard_revision"] as const)(
     );
 
     act(() => result.current.setConfirmation(action));
+    const opening = result.current.confirmationKey;
+    if (action === "delete") {
+      // The background read has already loaded a newer revision when Confirm is clicked.
+      rerender({ revision: 2 });
+    }
     await act(() => result.current.confirm());
     expect(data.save).toHaveBeenLastCalledWith({ action }, 1);
     expect(result.current.error).toEqual({ status: "conflict" });
+    expect(result.current.needsRefresh).toBe(true);
     expect(result.current.confirmation).toBe(action);
     expect(onDeleted).not.toHaveBeenCalled();
 
+    if (action === "delete") {
+      refreshCurrent.mockRejectedValueOnce(new Error("Could not load the application"));
+      await act(() => result.current.confirm());
+      expect(result.current.needsRefresh).toBe(true);
+      expect(result.current.error).toEqual({ status: "conflict" });
+    }
     await act(() => result.current.confirm());
     expect(data.save).toHaveBeenCalledOnce();
-    expect(data.refreshCurrent).toHaveBeenCalledTimes(2);
-    rerender({ revision: 2 });
+    expect(refreshCurrent).toHaveBeenCalledTimes(action === "delete" ? 3 : 2);
+    if (action === "discard_revision") {
+      // A void refresh publishes the updated intake through the parent render.
+      expect(result.current.needsRefresh).toBe(true);
+      rerender({ revision: 2 });
+    }
+    expect(result.current.needsRefresh).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(result.current.confirmationKey).toBe(opening);
     await act(() => result.current.confirm());
     expect(data.save).toHaveBeenLastCalledWith({ action }, 2);
     expect(result.current.confirmation).toBeNull();

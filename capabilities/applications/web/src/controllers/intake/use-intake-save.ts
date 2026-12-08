@@ -42,6 +42,36 @@ const persistIntake = async (
   return retried;
 };
 
+type OnRead = (current: CurrentIntake | void) => void;
+
+const useIntakeRefresh = (data: Pick<IntakeData, "refresh" | "refreshCurrent">) => {
+  const readRequest = useRef<{ onSuccess: OnRead } | undefined>(undefined);
+  const { refresh, refreshError, refreshing } = useWorkflowRefresh(async (context) => {
+    if (context === "saved") {
+      await data.refresh();
+    } else {
+      const request = readRequest.current;
+      const current = await data.refreshCurrent();
+      if (request && readRequest.current === request) {
+        readRequest.current = undefined;
+        request.onSuccess(current);
+      }
+    }
+  });
+
+  const refreshAfterSave = (context: Parameters<typeof refresh>[0], onSuccess?: OnRead) => {
+    readRequest.current = onSuccess && { onSuccess };
+    return refresh(context);
+  };
+
+  return {
+    refreshAfterSave,
+    refreshCurrent: (onSuccess?: OnRead) => refreshAfterSave("read", onSuccess),
+    refreshError,
+    refreshing,
+  };
+};
+
 export const useIntakeSave = (
   data: IntakeData,
   onDeleted: () => Promise<void>,
@@ -49,13 +79,7 @@ export const useIntakeSave = (
 ) => {
   const intake = data.state;
   const [error, setError] = useState<IntakeFailure | null>(null);
-  const {
-    refresh: refreshAfterSave,
-    refreshError,
-    refreshing,
-  } = useWorkflowRefresh((context) =>
-    context === "saved" ? data.refresh() : data.refreshCurrent(),
-  );
+  const { refreshAfterSave, refreshCurrent, refreshError, refreshing } = useIntakeRefresh(data);
   const [saved, setSaved] = useState(0);
   const [rejectedRevision, setRejectedRevision] = useState<number>();
   const needsRefresh = rejectedRevision !== undefined && intake.revision <= rejectedRevision;
@@ -122,7 +146,7 @@ export const useIntakeSave = (
     saved,
     refreshAfterSave,
     needsRefresh,
-    refreshCurrent: () => refreshAfterSave("read"),
+    refreshCurrent,
     pending: mutation.isPending || refreshing,
   };
 };
