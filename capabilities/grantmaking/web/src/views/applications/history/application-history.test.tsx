@@ -1,17 +1,27 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { encodeApplicationDetail, applicationView, roundView } from "@merit/grantmaking/api";
 import { makeApplication, makeRound } from "@merit/grantmaking/testing/fixtures";
 import { fromMinorUnits } from "@merit/money";
+import { Section } from "@merit/ui/sections";
 
 import { GrantmakingMessagesProvider } from "../../../messages";
 import { ApplicationHistory } from "./application-history";
+import { ApplicationHistoryContent } from "./application-history-content";
 import type { ApplicationHistoryEntry } from "./application-history-model";
 import { SnapshotComparison } from "./application-snapshots";
 import { entryOf, expectEntries } from "./comparison-entries.fixtures";
+
+/** The reference pane's Version history section, which owns the title above the comparison. */
+const VersionHistorySection = ({ children }: { children: ReactNode }) => (
+  <GrantmakingMessagesProvider>
+    <Section title="Version history">{children}</Section>
+  </GrantmakingMessagesProvider>
+);
 
 const round = roundView(makeRound());
 const original = applicationView(makeApplication());
@@ -62,7 +72,7 @@ const renderComparison = (before: typeof original, after: typeof original) =>
         },
       ]}
     />,
-    { wrapper: GrantmakingMessagesProvider },
+    { wrapper: VersionHistorySection },
   );
 
 describe("application history comparison", () => {
@@ -83,7 +93,7 @@ describe("application history comparison", () => {
         after={after}
         labels={{ fromLabel: "Version 1", toLabel: "Version 2" }}
       />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(entryOf("Submitted PDFs").getByText("Changed")).toBeVisible();
@@ -366,7 +376,7 @@ describe("application history comparison", () => {
     const user = userEvent.setup();
     render(
       <ApplicationHistory application={application(3)} history={[entry(1, 2), entry(2, 3)]} />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 2");
@@ -405,7 +415,7 @@ describe("application history comparison", () => {
         history={[entry(2, 3)]}
         initialFromVersion={1}
       />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     expect(
@@ -432,7 +442,7 @@ describe("application history comparison", () => {
     const revision = { ...entry(2, 3), revision: 4 };
     const { rerender } = render(
       <ApplicationHistory application={application(3)} history={[correction]} hasMore />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     rerender(<ApplicationHistory application={application(3)} history={[correction, revision]} />);
@@ -454,7 +464,7 @@ describe("application history comparison", () => {
         initialFromVersion={1}
         hasMore
       />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
     expect(screen.queryByRole("tab", { name: "Changes" })).not.toBeInTheDocument();
 
@@ -480,7 +490,7 @@ describe("application history comparison", () => {
         history={[entry(2, 3), entry(3, 4)]}
         hasMore
       />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     await user.click(screen.getByRole("button", { name: /Compare from/ }));
@@ -499,7 +509,7 @@ describe("application history comparison", () => {
     const user = userEvent.setup();
     const { rerender } = render(
       <ApplicationHistory application={application(3)} history={[entry(1, 2), entry(2, 3)]} />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     await user.click(screen.getByRole("button", { name: /Compare from/ }));
@@ -519,7 +529,7 @@ describe("application history comparison", () => {
 
   it("does not offer a fabricated earlier version for records without history", () => {
     render(<ApplicationHistory application={application(3)} history={[]} />, {
-      wrapper: GrantmakingMessagesProvider,
+      wrapper: VersionHistorySection,
     });
 
     expect(
@@ -545,4 +555,26 @@ it("shows both headings when an identified question is renamed without changing 
   expect(changed.getAllByText("Same response")).toHaveLength(2);
   expect(changed.queryByText("Unchanged")).not.toBeInTheDocument();
   expect(changed.queryByText("Added")).not.toBeInTheDocument();
+});
+
+it("opens a recorded change in place of the version history and returns to it as it was", async () => {
+  const user = userEvent.setup();
+  render(
+    <ApplicationHistoryContent
+      application={application(3)}
+      page={{ entries: [entry(1, 2), entry(2, 3)] }}
+    />,
+    { wrapper: GrantmakingMessagesProvider },
+  );
+  await user.click(screen.getByRole("button", { name: /Compare from/ }));
+  await user.click(screen.getByRole("option", { name: "Version 1" }));
+
+  const activity = within(screen.getByRole("region", { name: "Application history" }));
+  await user.click(activity.getAllByRole("button", { name: "View recorded change" })[0]!);
+  expect(screen.queryByRole("region", { name: "Version history" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Back to application history" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Back to application history" }));
+  expect(screen.getByRole("region", { name: "Version history" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 1");
 });

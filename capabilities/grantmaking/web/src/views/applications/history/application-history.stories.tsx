@@ -1,18 +1,22 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { encodeApplicationDetail } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
 import { fromMinorUnits } from "@merit/money";
 import { PageHeader } from "@merit/ui/page-header";
-import { ReferencePane, ReferenceWorkspace, WorkPane } from "@merit/ui/reference-workspace";
+import {
+  ReferencePane,
+  ReferenceSwitcher,
+  ReferenceWorkspace,
+  WorkPane,
+} from "@merit/ui/reference-workspace";
 import { SectionHeader } from "@merit/ui/section-header";
 
 import { GrantmakingMessagesProvider } from "../../../messages";
 import { ApplicationContainedPreview } from "../../../testing/application-preview";
-import { ApplicationAuditHistory } from "./application-audit-history";
-import { ApplicationHistory } from "./application-history";
+import { ApplicationHistoryContent } from "./application-history-content";
 import type { ApplicationHistoryEntry } from "./application-history-model";
 
 const round = getExampleRound();
@@ -77,11 +81,29 @@ const history = [
   },
 ] satisfies [ApplicationHistoryEntry, ApplicationHistoryEntry];
 
-const HistoryPreview = ({
-  scenario,
-}: {
-  scenario: "versions" | "missing" | "empty" | "audit" | "missingEvent" | "longLabel";
-}) => (
+type Scenario = "versions" | "missing" | "empty" | "missingEvent" | "longLabel";
+
+const scenarioHistory = (scenario: Scenario): ApplicationHistoryEntry[] => {
+  switch (scenario) {
+    case "empty":
+      return [];
+    case "missing":
+      return history.slice(1);
+    case "missingEvent":
+      return [{ ...history[0], before: null }];
+    case "longLabel":
+      return [
+        {
+          ...history[1],
+          after: encodeApplicationDetail({ round, application: longLabelled }).application,
+        },
+      ];
+    default:
+      return history;
+  }
+};
+
+const HistoryPreview = ({ scenario }: { scenario: Scenario }) => (
   <GrantmakingMessagesProvider>
     <ApplicationContainedPreview locationKey="history">
       <ReferenceWorkspace
@@ -93,34 +115,25 @@ const HistoryPreview = ({
           />
         }
       >
-        <ReferencePane label="Reference">
-          {scenario === "audit" || scenario === "missingEvent" ? (
-            <ApplicationAuditHistory
-              history={scenario === "missingEvent" ? [{ ...history[0], before: null }] : history}
+        <ReferencePane
+          label="Reference"
+          // The application's reference pane carries a toolbar rather than a title, so its
+          // sections start at h2.
+          toolbar={
+            <ReferenceSwitcher
+              label="Reference"
+              triggerLabel={(name) => `Reference material: ${name}`}
+              options={{ history: "Version history" }}
+              selected="history"
+              onChange={fn()}
             />
-          ) : (
-            <ApplicationHistory
-              application={scenario === "longLabel" ? longLabelled : third}
-              history={
-                scenario === "empty"
-                  ? []
-                  : scenario === "missing"
-                    ? history.slice(1)
-                    : scenario === "longLabel"
-                      ? [
-                          {
-                            ...history[1],
-                            after: encodeApplicationDetail({ round, application: longLabelled })
-                              .application,
-                          },
-                        ]
-                      : history
-              }
-              initialFromVersion={
-                scenario === "empty" ? undefined : scenario === "longLabel" ? 2 : 1
-              }
-            />
-          )}
+          }
+        >
+          <ApplicationHistoryContent
+            application={scenario === "longLabel" ? longLabelled : third}
+            page={{ entries: scenarioHistory(scenario) }}
+            initialFromVersion={scenario === "empty" ? undefined : scenario === "longLabel" ? 2 : 1}
+          />
         </ReferencePane>
         <WorkPane label="Application work">
           <SectionHeader title="Application work" />
@@ -142,12 +155,20 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** The application's history reference: its version history and recorded activity in one set. */
 export const AcrossThreeVersions: Story = {
   play: async ({ canvas }) => {
-    await expect(canvas.getByText(history[0].reason)).toBeVisible();
-    await expect(canvas.getByText(history[1].reason)).toBeVisible();
-    await expect(canvas.getByRole("heading", { name: "Project purpose and access" })).toBeVisible();
-    await expect(canvas.getByText("Project overview", { exact: true })).toBeVisible();
+    const versions = within(canvas.getByRole("region", { name: "Version history" }));
+    await expect(canvas.getByRole("heading", { level: 2, name: "Version history" })).toBeVisible();
+    await expect(versions.getByText(history[0].reason)).toBeVisible();
+    await expect(versions.getByText(history[1].reason)).toBeVisible();
+    await expect(
+      versions.getByRole("heading", { name: "Project purpose and access" }),
+    ).toBeVisible();
+    await expect(versions.getByText("Project overview", { exact: true })).toBeVisible();
+    await expect(
+      canvas.getByRole("heading", { level: 2, name: "Application history" }),
+    ).toBeVisible();
   },
 };
 export const LongRenamedQuestion: Story = {
@@ -161,17 +182,18 @@ export const MissingReviewedVersion: Story = { args: { scenario: "missing" } };
 export const NoEarlierSnapshot: Story = { args: { scenario: "empty" } };
 
 export const RecordedEvents: Story = {
-  args: { scenario: "audit" },
   play: async ({ canvas }) => {
-    await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
-    await expect(canvas.getAllByRole("button", { name: "View recorded change" })).toHaveLength(2);
+    const activity = within(canvas.getByRole("region", { name: "Application history" }));
+    await expect(activity.getAllByRole("listitem")).toHaveLength(2);
+    await expect(activity.getAllByRole("button", { name: "View recorded change" })).toHaveLength(2);
   },
 };
 
 export const RecordedChange: Story = {
-  args: { scenario: "audit" },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getAllByRole("button", { name: "View recorded change" })[0]!);
+    // The change opens in place of the version history and the activity.
+    await expect(canvas.queryByRole("region", { name: "Version history" })).not.toBeInTheDocument();
     await expect(canvas.getByRole("heading", { name: "Project purpose and access" })).toBeVisible();
     // The activity stays mounted, hidden, while the change is open in its place.
     const change = within(canvas.getByRole("region", { name: "Application history" }));
@@ -184,7 +206,6 @@ export const RecordedChange: Story = {
 };
 
 export const RecordedChangeFullRecord: Story = {
-  args: { scenario: "audit" },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getAllByRole("button", { name: "View recorded change" })[0]!);
     await userEvent.click(canvas.getByRole("tab", { name: "Full record" }));

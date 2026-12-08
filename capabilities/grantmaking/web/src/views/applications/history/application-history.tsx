@@ -1,11 +1,11 @@
-import { useState, type ReactNode, type Ref } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { Attribution } from "@merit/ui/attribution";
 import { Stack, Reading } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
-import { Section, Sections } from "@merit/ui/sections";
+import { Sections } from "@merit/ui/sections";
 import { Select } from "@merit/ui/select";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 
@@ -20,28 +20,16 @@ import { HistoricalApplication, SnapshotComparison } from "./application-snapsho
 
 type ApplicationHistoryProps = {
   hasMore?: boolean;
-  /** Focuses the version history's title when the reference pane opens it. */
-  headingRef?: Ref<HTMLHeadingElement>;
   application: HistorySnapshot;
   history: readonly ApplicationHistoryEntry[];
   initialFromVersion?: number;
 };
 
-/** The version history section; `headingRef` lets the reference pane focus its title. */
-const HistoryFrame = ({
-  label,
-  headingRef,
-  children,
-}: {
-  label: string;
-  headingRef?: Ref<HTMLHeadingElement>;
-  children: ReactNode;
-}) => (
-  <Section title={label} headingRef={headingRef}>
-    <div className={styles.history}>
-      <Stack gap={6}>{children}</Stack>
-    </div>
-  </Section>
+/** The version history's body; the reference pane's section owns its title. */
+const HistoryFrame = ({ children }: { children: ReactNode }) => (
+  <div className={styles.history}>
+    <Stack gap={6}>{children}</Stack>
+  </div>
 );
 
 type VersionPair = { from: number; to: number };
@@ -66,7 +54,6 @@ export const ApplicationHistory = ({
   history,
   initialFromVersion,
   hasMore = false,
-  headingRef,
 }: ApplicationHistoryProps) => {
   const { t } = useTranslation(["fundingRounds", "common"]);
   const missing = hasMore ? missingHistoryMessages.partial : missingHistoryMessages.complete;
@@ -91,7 +78,7 @@ export const ApplicationHistory = ({
     (initialFromVersion === undefined || initialFromVersion === application.version)
   ) {
     return (
-      <HistoryFrame label={t("history.title")} headingRef={headingRef}>
+      <HistoryFrame>
         <Notice tone="neutral">{t(missing.empty)}</Notice>
         <HistoricalApplication value={application} label={versionLabel(application.version)} />
       </HistoryFrame>
@@ -114,7 +101,7 @@ export const ApplicationHistory = ({
   const labels = { fromLabel: versionLabel(selection.from), toLabel: versionLabel(selection.to) };
 
   return (
-    <HistoryFrame label={t("history.title")} headingRef={headingRef}>
+    <HistoryFrame>
       <div className={styles.controls}>
         <Select
           label={t("history.from")}

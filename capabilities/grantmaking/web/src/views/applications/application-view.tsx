@@ -1,4 +1,3 @@
-import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
@@ -18,7 +17,6 @@ import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
 import { Icon } from "@merit/ui/icon";
 import { PageHeader } from "@merit/ui/page-header";
-import { PagedContent } from "@merit/ui/paged-content";
 import {
   ReferencePane,
   ReferenceSwitcher,
@@ -27,8 +25,7 @@ import {
 
 import type { ApplicationViewProps, ApplicationLayoutProps } from "./application-view-props";
 import { ApplicationWorkPane } from "./application-work-pane";
-import { ApplicationAuditHistory } from "./history/application-audit-history";
-import { ApplicationHistory } from "./history/application-history";
+import { ApplicationHistoryContent } from "./history/application-history-content";
 import { useApplicationNavigation, type ApplicationReference } from "./use-application-navigation";
 
 export const ApplicationView = (props: ApplicationViewProps) => {
@@ -266,18 +263,14 @@ const ApplicationReferencePane = ({
               active={reference === "history"}
             >
               {(page) => (
-                <PagedContent {...page}>
-                  {(entries, hasMore) => (
-                    <ApplicationHistoryContent
-                      key={`${application.id}:${historyVisit}`}
-                      application={application}
-                      history={entries}
-                      hasMore={hasMore}
-                      initialFromVersion={historyFrom}
-                      headingRef={historyHeading}
-                    />
-                  )}
-                </PagedContent>
+                // The version history keeps its title in every page state, so it can take focus.
+                <ApplicationHistoryContent
+                  key={`${application.id}:${historyVisit}`}
+                  page={page}
+                  application={application}
+                  initialFromVersion={historyFrom}
+                  headingRef={historyHeading}
+                />
               )}
             </RemotePagedContent>
           )}
@@ -300,13 +293,3 @@ const namedByContent: ReadonlySet<string> = new Set<ApplicationReference>([
   "reviews",
   "history",
 ]);
-
-/** Version history, followed by the recorded intake activity once there is any. */
-const ApplicationHistoryContent = (props: ComponentProps<typeof ApplicationHistory>) =>
-  props.history.length ? (
-    <ApplicationAuditHistory history={props.history}>
-      <ApplicationHistory {...props} />
-    </ApplicationAuditHistory>
-  ) : (
-    <ApplicationHistory {...props} />
-  );

@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type Ref } from "react";
+import { useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
@@ -11,119 +11,110 @@ import { Icon } from "@merit/ui/icon";
 import { Reading } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { useReadingNavigation } from "@merit/ui/reference-workspace";
-import { OutlineStep, Section, Sections } from "@merit/ui/sections";
+import { OutlineStep, Section } from "@merit/ui/sections";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 
 import styles from "./application-audit-history.module.css";
 import type { HistorySnapshot } from "./application-history-model";
 import { HistoricalApplication, SnapshotComparison } from "./application-snapshots";
 
+type AuditEntry = IntakeState["history"][number];
+
 /**
- * Complete recorded intake activity, including changes within a submission version. `children`
- * are the sections that come before it in the same set, such as the version comparison; they stay
- * mounted, hidden with the activity, while a recorded change is open in their place.
+ * Which recorded change is open in place of the history. `rootRef` follows what is read: the
+ * history while it shows, the open change otherwise, so Back restores the reading position and
+ * focuses the change's trigger.
+ */
+export const useRecordedChange = (history: readonly AuditEntry[]) => {
+  const { destination, root, heading, open, back } = useReadingNavigation<number>();
+  return {
+    selected: history.find((entry) => entry.revision === destination),
+    rootRef: root,
+    headingRef: heading,
+    open,
+    back,
+  };
+};
+
+/**
+ * Complete recorded intake activity, including changes within a submission version, as one
+ * section. `onInspect` opens a recorded change with the element to focus when it closes.
  */
 export const ApplicationAuditHistory = ({
   history,
-  children,
+  onInspect,
 }: {
-  history: readonly IntakeState["history"][number][];
-  children?: ReactNode;
+  history: readonly AuditEntry[];
+  onInspect: (revision: number, trigger: () => HTMLElement | null) => void;
 }) => {
   const { t } = useTranslation(["fundingRounds", "common"]);
   const { calendarDate } = useFormat();
-  const {
-    destination: selectedRevision,
-    root,
-    heading,
-    open,
-    back,
-  } = useReadingNavigation<number>();
-  const selected = history.find((entry) => entry.revision === selectedRevision);
   const triggers = useRef(new Map<number, HTMLButtonElement>());
 
   return (
-    <>
-      <div
-        ref={
-          selected
-            ? undefined
-            : (node) => {
-                root.current = node;
+    <Section title={t("intake.history")}>
+      {history.length === 0 && <p>{t("intake.unrecordedHistory")}</p>}
+      <Timeline>
+        {history
+          .toSorted((left, right) => right.revision - left.revision)
+          .map((entry) => (
+            <TimelineEntry
+              key={entry.revision}
+              title={t(historyLabel(entry.action))}
+              attribution={
+                <Attribution
+                  actor={entry.actor}
+                  provenance={entry.provenance}
+                  recordedAt={entry.recordedAt}
+                />
               }
-        }
-        hidden={Boolean(selected)}
-      >
-        <Sections>
-          {children}
-          <Section title={t("intake.history")}>
-            {history.length === 0 && <p>{t("intake.unrecordedHistory")}</p>}
-            <Timeline>
-              {history
-                .toSorted((left, right) => right.revision - left.revision)
-                .map((entry) => (
-                  <TimelineEntry
-                    key={entry.revision}
-                    title={t(historyLabel(entry.action))}
-                    attribution={
-                      <Attribution
-                        actor={entry.actor}
-                        provenance={entry.provenance}
-                        recordedAt={entry.recordedAt}
-                      />
+            >
+              {entry.action === "application.withdraw" && entry.after?.withdrawal && (
+                <p>
+                  {t("intake.withdrawnOn", {
+                    date: calendarDate(entry.after.withdrawal.withdrawnOn),
+                  })}
+                </p>
+              )}
+              {entry.reason && (
+                <Reading as="p" prose={false}>
+                  {entry.reason}
+                </Reading>
+              )}
+              {inspectableActions.has(entry.action) && (entry.before || entry.after) && (
+                <Button
+                  variant="quiet"
+                  alignment="start"
+                  ref={(element) => {
+                    if (element) {
+                      triggers.current.set(entry.revision, element);
+                    } else {
+                      triggers.current.delete(entry.revision);
                     }
-                  >
-                    {entry.action === "application.withdraw" && entry.after?.withdrawal && (
-                      <p>
-                        {t("intake.withdrawnOn", {
-                          date: calendarDate(entry.after.withdrawal.withdrawnOn),
-                        })}
-                      </p>
-                    )}
-                    {entry.reason && (
-                      <Reading as="p" prose={false}>
-                        {entry.reason}
-                      </Reading>
-                    )}
-                    {inspectableActions.has(entry.action) && (entry.before || entry.after) && (
-                      <Button
-                        variant="quiet"
-                        alignment="start"
-                        ref={(element) => {
-                          if (element) {
-                            triggers.current.set(entry.revision, element);
-                          } else {
-                            triggers.current.delete(entry.revision);
-                          }
-                        }}
-                        onPress={() =>
-                          open(entry.revision, () => triggers.current.get(entry.revision) ?? null)
-                        }
-                      >
-                        {t("history.inspectEvent")}
-                        <Icon name="right" />
-                      </Button>
-                    )}
-                  </TimelineEntry>
-                ))}
-            </Timeline>
-          </Section>
-        </Sections>
-      </div>
-      {selected && (
-        <HistoricalChange entry={selected} rootRef={root} headingRef={heading} onBack={back} />
-      )}
-    </>
+                  }}
+                  onPress={() =>
+                    onInspect(entry.revision, () => triggers.current.get(entry.revision) ?? null)
+                  }
+                >
+                  {t("history.inspectEvent")}
+                  <Icon name="right" />
+                </Button>
+              )}
+            </TimelineEntry>
+          ))}
+      </Timeline>
+    </Section>
   );
 };
 
-const HistoricalChange = ({
+/** One recorded change, opened in place of the history: the way back, what happened, and the material it recorded. */
+export const RecordedChange = ({
   entry,
   rootRef,
   headingRef,
   onBack,
 }: {
-  entry: IntakeState["history"][number];
+  entry: AuditEntry;
   rootRef: Ref<HTMLElement>;
   headingRef: Ref<HTMLHeadingElement>;
   onBack: () => void;
