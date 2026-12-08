@@ -35,6 +35,18 @@ const appendHistory = async (
   state: ChildState,
   previous?: ChildState,
 ) => {
+  for (
+    let at = appendFrom(state.sources, previous?.sources);
+    at < state.sources.length;
+    at += batchSize
+  ) {
+    const rows = state.sources.slice(at, at + batchSize).map((source, index) => ({
+      conversationId,
+      position: at + index,
+      source,
+    }));
+    await tx.insert(assistantSources).values(rows);
+  }
   const firstPosition = previous
     ? messagePosition(previous.messages.length, previous.historyWindow)
     : 0;
@@ -75,18 +87,6 @@ const appendHistory = async (
         .insert(assistantMessageCitations)
         .values(citations.slice(offset, offset + batchSize));
     }
-  }
-  for (
-    let at = appendFrom(state.sources, previous?.sources);
-    at < state.sources.length;
-    at += batchSize
-  ) {
-    const rows = state.sources.slice(at, at + batchSize).map((source, index) => ({
-      conversationId,
-      position: at + index,
-      source,
-    }));
-    await tx.insert(assistantSources).values(rows);
   }
 };
 

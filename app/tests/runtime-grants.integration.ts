@@ -237,9 +237,10 @@ it("lets an invitation token read an expired invitation without deleting members
   );
   await database.client.query(
     `insert into organization_invitations
-      (id, organization_id, email, purpose, administration, role, token_hash, invited_by, expires_at)
+      (id, organization_id, email, purpose, administration, role, token_hash, invited_by, created_at, expires_at)
      values
-      ('expired', 'cedar', 'guest@example.test', 'team', 'none', 'reviewer', $1, 'owner', statement_timestamp() - interval '1 day')`,
+      ('expired', 'cedar', 'guest@example.test', 'team', 'none', 'reviewer', $1, 'owner',
+        statement_timestamp() - interval '8 days', statement_timestamp() - interval '1 day')`,
     [token],
   );
 

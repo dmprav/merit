@@ -17,6 +17,7 @@ it("keeps each contact's public ID unique and its owner and identity constrained
   ]);
   expect(config.checks.map((check) => check.name)).toEqual([
     "contacts_identity_check",
+    "contacts_email_check",
     "contacts_revision_check",
   ]);
 });

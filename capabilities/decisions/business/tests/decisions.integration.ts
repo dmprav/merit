@@ -498,6 +498,7 @@ describe("committee decisions", () => {
     ["an explanation on the first version", { change_explanation: "Why." }],
     ["a later version without an explanation", { revision: 2 }],
     ["a later version with a blank explanation", { revision: 2, change_explanation: " " }],
+    ["web provenance without a recorder", { provenance_interface: "web" }, provenanceCheck],
     ["a client-less MCP recorder", { provenance_interface: "mcp" }, provenanceCheck],
     ["a client without an interface", { provenance_client_id: "claude" }, provenanceCheck],
     [

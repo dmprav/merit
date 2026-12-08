@@ -23,29 +23,42 @@ const organizationQuery = (db: Database) =>
     .leftJoin(memberships, ownerMembership);
 
 export const listOrganizations = async (db: Database) => {
-  // One open provisioning invitation per organization is guaranteed by
-  // organization_invitations_provisioning_key, so this join stays one row per workspace.
-  const rows = await db
+  const currentInvitation = db
     .select({
-      id: organizations.id,
-      name: organizations.name,
-      slug: organizations.slug,
-      hasOwner: sql<boolean>`${memberships.userId} IS NOT NULL`,
       email: invitations.email,
       acceptedAt: invitations.acceptedAt,
       expiresAt: invitations.expiresAt,
       delivery: invitations.delivery,
     })
-    .from(organizations)
-    .leftJoin(memberships, ownerMembership)
-    .leftJoin(
-      invitations,
+    .from(invitations)
+    .where(
       and(
         eq(invitations.organizationId, organizations.id),
         eq(invitations.purpose, "provisioning"),
         isNull(invitations.revokedAt),
       ),
     )
+    .orderBy(
+      desc(isNull(invitations.acceptedAt)),
+      desc(invitations.createdAt),
+      desc(invitations.id),
+    )
+    .limit(1)
+    .as("current_invitation");
+  const rows = await db
+    .select({
+      id: organizations.id,
+      name: organizations.name,
+      slug: organizations.slug,
+      hasOwner: sql<boolean>`${memberships.userId} IS NOT NULL`,
+      email: currentInvitation.email,
+      acceptedAt: currentInvitation.acceptedAt,
+      expiresAt: currentInvitation.expiresAt,
+      delivery: currentInvitation.delivery,
+    })
+    .from(organizations)
+    .leftJoin(memberships, ownerMembership)
+    .leftJoinLateral(currentInvitation, sql`true`)
     // The directory policy also requires kind = 'standard'. Repeating it here lets
     // the planner use organizations_standard_name_idx; the policy's other branches
     // otherwise hide that predicate.
@@ -88,7 +101,12 @@ export const readOrganization = async (db: Database, id: string) => {
     })
     .from(invitations)
     .where(and(eq(invitations.organizationId, id), eq(invitations.purpose, "provisioning")))
-    .orderBy(desc(isNull(invitations.revokedAt)), desc(invitations.createdAt), desc(invitations.id))
+    .orderBy(
+      desc(isNull(invitations.revokedAt)),
+      desc(isNull(invitations.acceptedAt)),
+      desc(invitations.createdAt),
+      desc(invitations.id),
+    )
     .limit(1);
   const owners = await db
     .select({ name: appUsers.name })

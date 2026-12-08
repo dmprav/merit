@@ -864,9 +864,380 @@ reviewTest("rejects negative review revisions", async ({ reviewCases }) => {
   ).rejects.toThrow("review_states_revision_check");
 });
 
+reviewTest("rejects records tied to a case from another round", async ({ reviewCases }) => {
+  await reviewCases.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+  await reviewCases.query("BEGIN");
+  await reviewCases.query(`
+    INSERT INTO funding_rounds (id, organization_id, manager_name, title, purpose, snapshot_date, decision_status, criteria_version)
+    VALUES ('round-2', 'alder', 'Dana', 'Other round', 'Purpose', '2026-11-01', 'open', 1)
+  `);
+  await reviewCases.query(
+    "INSERT INTO criteria_versions (round_id, version) VALUES ('round-2', 1)",
+  );
+  await reviewCases.query("COMMIT");
+  await reviewCases.query(
+    "INSERT INTO contacts (organization_id, name) VALUES ('alder', 'Reviewer')",
+  );
+  await reviewCases.query(`
+    INSERT INTO assessments (organization_id, case_id, id, contact_id, reviewer, position)
+    SELECT 'alder', 'reviewed', gen_random_uuid(), id, name, 0 FROM contacts
+  `);
+
+  const insertRun = (round: string, caseId = "reviewed") =>
+    reviewCases.query<{ run_id: string }>(
+      `INSERT INTO ai_review_runs (organization_id, run_id, case_id, round_id, application_version,
+          criteria_version, user_id, provenance_interface, provider, model, state)
+       VALUES ('alder', gen_random_uuid(), $2, $1, 1, 1, 'manager', 'web', 'openai', 'model', 'saved')
+       RETURNING run_id`,
+      [round, caseId],
+    );
+
+  const run = (await insertRun("round-1")).rows[0];
+  assert(run);
+
+  const cases = [
+    [
+      "application_pdfs_case_fk",
+      `
+      INSERT INTO application_pdfs (organization_id, round_id, case_id, uploader_id, filename, byte_length, sample, attached_at)
+      VALUES ('alder', 'round-2', 'reviewed', 'manager', 'proposal.pdf', 100, 'proposal', now())
+    `,
+    ],
+    [
+      "review_requests_case_fk",
+      `
+      INSERT INTO review_requests (organization_id, case_id, id, contact_id, reviewer, material_version,
+        criteria_round_id, criteria_version, status, position)
+      SELECT 'alder', 'reviewed', gen_random_uuid(), id, name, 1, 'round-2', 1, 'outstanding', 0 FROM contacts
+    `,
+    ],
+    [
+      "assessment_versions_case_round_fk",
+      `
+      INSERT INTO assessment_versions (organization_id, case_id, assessment_id, version, criteria_round_id,
+        criteria_version, reasoning, note)
+      SELECT 'alder', 'reviewed', id, 1, 'round-2', 1, 'Judgment', '' FROM assessments
+    `,
+    ],
+  ] as const;
+  for (const [constraint, statement] of cases) {
+    await expect(reviewCases.query(statement)).rejects.toMatchObject({ constraint });
+  }
+  await expect(insertRun("round-2")).rejects.toMatchObject({
+    constraint: "ai_review_runs_case_fk",
+  });
+
+  const insertReview = (round: string, runId: string) =>
+    reviewCases.query(
+      `INSERT INTO ai_reviews (organization_id, run_id, case_id, round_id, application_version, criteria_version,
+          provider, model, run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units,
+          amount_currency, reasoning)
+       VALUES ('alder', $1, 'reviewed', $2, 1, 1, 'openai', 'model', 'manager', 'Dana', 'web', 'Fund', 1, 'EUR', 'Judgment')`,
+      [runId, round],
+    );
+
+  await expect(insertReview("round-2", run.run_id)).rejects.toMatchObject({
+    constraint: "ai_reviews_case_fk",
+  });
+  await expect(insertReview("round-1", crypto.randomUUID())).rejects.toMatchObject({
+    constraint: "ai_reviews_run_fk",
+  });
+  const otherCaseRun = (await insertRun("round-1", "empty")).rows[0];
+  assert(otherCaseRun);
+  await expect(insertReview("round-1", otherCaseRun.run_id)).rejects.toMatchObject({
+    constraint: "ai_reviews_run_fk",
+  });
+});
+
+reviewTest(
+  "checks PDF keys and attachment dates while permitting staging",
+  async ({ reviewCases }) => {
+    await reviewCases.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+    const pdf = await reviewCases.query<{ id: string }>(`
+    INSERT INTO application_pdfs (organization_id, round_id, case_id, uploader_id, filename, byte_length, sample)
+    VALUES ('alder', 'round-1', 'reviewed', 'manager', 'proposal.pdf', 100, 'proposal') RETURNING id
+  `);
+    const row = pdf.rows[0];
+    assert(row);
+    await expect(
+      reviewCases.query(
+        "UPDATE application_pdfs SET attached_at = created_at - interval '1 second' WHERE id = $1",
+        [row.id],
+      ),
+    ).rejects.toMatchObject({ constraint: "application_pdfs_attachment_check" });
+    await expect(
+      reviewCases.query(`
+      INSERT INTO application_pdfs (organization_id, round_id, uploader_id, filename, byte_length, object_key, sha256)
+      VALUES ('alder', 'round-1', 'manager', 'proposal.pdf', 100, 'files/invalid', repeat('a', 64))
+    `),
+    ).rejects.toMatchObject({ constraint: "application_pdfs_object_key_check" });
+  },
+);
+
+reviewTest(
+  "links AI review leases to runs and reserves each admission once",
+  async ({ reviewCases }) => {
+    await reviewCases.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+    const { rows } = await reviewCases.query<{ run_id: string }>(`
+    INSERT INTO ai_review_runs (organization_id, run_id, case_id, round_id, application_version,
+      criteria_version, user_id, provenance_interface, provider, model, state)
+    SELECT 'alder', gen_random_uuid(), 'reviewed', 'round-1', 1, 1, 'manager', 'web', 'openai', 'model', 'running'
+    FROM generate_series(1,2) RETURNING run_id
+  `);
+    const [first, second] = rows;
+    assert(first && second);
+    await reviewCases.query(`
+    INSERT INTO provider_admissions (organization_id, user_id, kind, started_at)
+    VALUES ('alder', 'manager', 'ai_review', now())
+  `);
+
+    const lease = (id: string, caseId = "reviewed") =>
+      reviewCases.query(
+        `INSERT INTO ai_review_run_leases (organization_id, run_id, case_id, user_id, admission_id, claimed_at)
+     SELECT 'alder', $1, $2, 'manager', id, now() FROM provider_admissions`,
+        [id, caseId],
+      );
+
+    await expect(lease(crypto.randomUUID())).rejects.toMatchObject({
+      constraint: "ai_review_run_leases_run_fk",
+    });
+    await expect(lease(first.run_id, "empty")).rejects.toMatchObject({
+      constraint: "ai_review_run_leases_run_fk",
+    });
+    await lease(first.run_id);
+    await expect(lease(second.run_id)).rejects.toMatchObject({
+      constraint: "ai_review_run_leases_admission_key",
+    });
+    await reviewCases.query("DELETE FROM ai_review_runs WHERE run_id = $1", [first.run_id]);
+    expect((await reviewCases.query("SELECT run_id FROM ai_review_run_leases")).rows).toEqual([]);
+  },
+);
+
+reviewTest(
+  "enforces closure attribution and causes on review requests",
+  async ({ reviewCases }) => {
+    await reviewCases.query(
+      "INSERT INTO contacts (organization_id, name) VALUES ('alder', 'Reviewer')",
+    );
+    await reviewCases.query(`
+    INSERT INTO review_requests (organization_id, case_id, id, contact_id, reviewer, material_version,
+      criteria_round_id, criteria_version, status, position)
+    SELECT 'alder', 'reviewed', gen_random_uuid(), id, name, 1, 'round-1', 1, 'outstanding', 0 FROM contacts
+  `);
+    const closure =
+      "closed_by_user_id = 'manager', closed_by_name = 'Dana', closed_by_recorded_at = now()";
+    for (const change of [
+      closure,
+      "status = 'cancelled'",
+      `status = 'received', closed_cause = 'round_ended', ${closure}`,
+    ]) {
+      await expect(reviewCases.query(`UPDATE review_requests SET ${change}`)).rejects.toMatchObject(
+        {
+          constraint: "review_requests_closure_status_check",
+        },
+      );
+    }
+    await reviewCases.query("UPDATE review_requests SET status = 'received'");
+  },
+);
+
+reviewTest("prevents self-links and forks in assessment history", async ({ reviewCases }) => {
+  await reviewCases.query(
+    "INSERT INTO contacts (organization_id, name) VALUES ('alder', 'Reviewer')",
+  );
+
+  const addAssessment = (id: string, previous: string | null) =>
+    reviewCases.query(
+      `INSERT INTO assessments (organization_id, case_id, id, previous_id, contact_id, reviewer, position)
+       SELECT 'alder', 'reviewed', $1, $2, id, name, 0 FROM contacts`,
+      [id, previous],
+    );
+
+  const first = crypto.randomUUID();
+  await expect(addAssessment(first, first)).rejects.toMatchObject({
+    constraint: "assessments_previous_check",
+  });
+  await addAssessment(first, null);
+  await addAssessment(crypto.randomUUID(), first);
+  await expect(addAssessment(crypto.randomUUID(), first)).rejects.toMatchObject({
+    constraint: "assessments_previous_key",
+  });
+});
+
+reviewTest(
+  "ties the current budget flag to the amount even after clearing a budget",
+  async ({ reviewCases }) => {
+    for (const change of ["budget_minor_units = 0", "budget_established = true"]) {
+      await expect(reviewCases.query(`UPDATE funding_rounds SET ${change}`)).rejects.toMatchObject({
+        constraint: "funding_rounds_budget_established_check",
+      });
+    }
+    await reviewCases.query(
+      "UPDATE funding_rounds SET budget_minor_units = 0, budget_established = true",
+    );
+    await reviewCases.query(
+      "UPDATE funding_rounds SET budget_minor_units = NULL, budget_established = false",
+    );
+  },
+);
+
+reviewTest(
+  "allows condition confirmations only for conditional decisions",
+  async ({ reviewCases }) => {
+    await reviewCases.query(`
+    INSERT INTO committee_decision_versions
+      (case_id, revision, outcome, amount_minor_units, conditions, reason, decided_by, decision_date, actor_name)
+    VALUES ('reviewed', 1, 'Fund', 1, NULL, 'Reason', 'Committee', '2026-11-02', 'Dana'),
+      ('empty', 1, 'Fund with conditions', 1, 'Match funding', 'Reason', 'Committee', '2026-11-02', 'Dana')
+  `);
+    await expect(
+      reviewCases.query(`
+    INSERT INTO decision_condition_confirmations (case_id, decision_revision) VALUES ('reviewed', 1)
+  `),
+    ).rejects.toMatchObject({ constraint: "decision_condition_confirmations_decision_fk" });
+    await expect(
+      reviewCases.query(`
+    INSERT INTO decision_condition_confirmations (case_id, decision_revision, outcome) VALUES ('reviewed', 1, 'Fund')
+  `),
+    ).rejects.toMatchObject({ constraint: "decision_condition_confirmations_outcome_check" });
+    await reviewCases.query(`
+    INSERT INTO decision_condition_confirmations (case_id, decision_revision) VALUES ('empty', 1)
+  `);
+  },
+);
+
+it("enforces assistant child keys within the conversation", async ({ database: { client } }) => {
+  await client.query(
+    "INSERT INTO organizations (id, name, slug) VALUES ('alder', 'Alder', 'alder')",
+  );
+  await client.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+  await client.query(`
+    INSERT INTO assistant_conversations (id, organization_id, user_id, membership_id, status, state)
+    VALUES ('first', 'alder', 'manager', gen_random_uuid(), 'idle', '{}'),
+      ('second', 'alder', 'manager', gen_random_uuid(), 'idle', '{}')
+  `);
+  await client.query(
+    "INSERT INTO assistant_messages (conversation_id, position, message) VALUES ('first', 0, '{}')",
+  );
+
+  const source = (chat: string, position: number, key: string) =>
+    client.query(
+      "INSERT INTO assistant_sources (conversation_id, position, source) VALUES ($1, $2, $3)",
+      [chat, position, { key }],
+    );
+
+  const action = (position: number, key: string) =>
+    client.query(
+      "INSERT INTO assistant_actions (conversation_id, group_position, position, action_id, status, details) VALUES ('first', 0, $1, $2, 'waiting', '{}')",
+      [position, key],
+    );
+
+  const cite = () =>
+    client.query(
+      "INSERT INTO assistant_message_citations (conversation_id, key, position) VALUES ('first', 'E1', 0)",
+    );
+
+  await source("second", 0, "E1");
+  await expect(cite()).rejects.toMatchObject({
+    constraint: "assistant_message_citations_source_fk",
+  });
+  await source("first", 0, "E1");
+  await cite();
+  await expect(source("first", 1, "E1")).rejects.toMatchObject({
+    constraint: "assistant_sources_key_idx",
+  });
+  await expect(source("first", 1, " ")).rejects.toMatchObject({
+    constraint: "assistant_sources_citation_key_check",
+  });
+  await action(0, "approve");
+  await expect(action(1, "approve")).rejects.toMatchObject({
+    constraint: "assistant_actions_action_key",
+  });
+  await expect(action(1, " ")).rejects.toMatchObject({
+    constraint: "assistant_actions_action_id_check",
+  });
+});
+
+reviewTest(
+  "enforces canonical emails, workspace membership identity, and owner role",
+  async ({ reviewCases }) => {
+    await reviewCases.query(
+      "INSERT INTO app_users (id, name) VALUES ('manager', 'Dana'), ('other', 'Other')",
+    );
+    await reviewCases.query(`
+    INSERT INTO memberships (organization_id, user_id, email, role)
+    VALUES ('alder', 'manager', 'dana@example.test', 'program_manager')
+  `);
+    await reviewCases.query(
+      "INSERT INTO contacts (organization_id, name) VALUES ('alder', 'Reviewer')",
+    );
+    await reviewCases.query(`
+    INSERT INTO review_requests (organization_id, case_id, id, contact_id, reviewer, material_version,
+      criteria_round_id, criteria_version, status, position)
+    SELECT 'alder', 'reviewed', gen_random_uuid(), id, name, 1, 'round-1', 1, 'outstanding', 0 FROM contacts
+  `);
+    const statements = [
+      [
+        "organization_invitations_email_check",
+        `
+      INSERT INTO organization_invitations (id, organization_id, email, token_hash, invited_by, expires_at)
+      VALUES ('invite', 'alder', 'Dana@Example.test', 'token', 'manager', now() + interval '1 day')
+    `,
+      ],
+      [
+        "access_requests_email_check",
+        "INSERT INTO access_requests (email) VALUES ('dana@example.test ')",
+      ],
+      ["memberships_email_check", "UPDATE memberships SET email = 'Dana@Example.test'"],
+      ["contacts_email_check", "UPDATE contacts SET email = 'Reviewer@Example.test'"],
+      ["contacts_identity_check", "UPDATE contacts SET name = '  '"],
+      [
+        "review_assignments_email_check",
+        `
+      INSERT INTO review_assignments (id, organization_id, case_id, request_id, email,
+        membership_id, manager_user_id, manager_name, manager_email, expires_at)
+      SELECT gen_random_uuid(), organization_id, case_id, id, 'Reviewer@Example.test',
+        (SELECT id FROM memberships), 'manager', 'Dana', 'dana@example.test', now() + interval '1 day'
+      FROM review_requests
+    `,
+      ],
+      [
+        "memberships_email_key",
+        `
+      INSERT INTO memberships (organization_id, user_id, email, role)
+      VALUES ('alder', 'other', 'dana@example.test', 'member')
+    `,
+      ],
+      [
+        "memberships_access_check",
+        "UPDATE memberships SET role = 'member', administration = 'owner'",
+      ],
+    ] as const;
+    for (const [constraint, statement] of statements) {
+      await expect(reviewCases.query(statement)).rejects.toMatchObject({ constraint });
+    }
+  },
+);
+
+it("rejects completion before a provider attempt started", async ({ database: { client } }) => {
+  await client.query(
+    "INSERT INTO organizations (id, name, slug) VALUES ('alder', 'Alder', 'alder')",
+  );
+  await expect(
+    client.query(`
+    INSERT INTO ai_provider_attempts (attempt_id, organization_id, feature, run_id, requested_model,
+      started_at, completed_at, outcome, elapsed_ms)
+    VALUES (gen_random_uuid(), 'alder', 'ai_review', gen_random_uuid(), 'model',
+      now(), now() - interval '1 second', 'succeeded', 0)
+  `),
+  ).rejects.toMatchObject({ constraint: "ai_provider_attempts_completion_check" });
+});
+
 reviewTest("rejects NaN funding round budgets", async ({ reviewCases }) => {
   await expect(
-    reviewCases.query("UPDATE funding_rounds SET budget_minor_units = 'NaN' WHERE id = 'round-1'"),
+    reviewCases.query(
+      "UPDATE funding_rounds SET budget_minor_units = 'NaN', budget_established = true WHERE id = 'round-1'",
+    ),
   ).rejects.toMatchObject({ constraint: "funding_rounds_budget_check" });
 });
 
