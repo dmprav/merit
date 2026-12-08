@@ -9,14 +9,18 @@ import {
 } from "@merit/applications/schema";
 import {
   assistantActions,
+  assistantConversations,
+  assistantDependencies,
   assistantMessageCitations,
   assistantSources,
 } from "@merit/assistant/schema";
+import { auditEvents } from "@merit/audit/schema";
+import { guestSessions } from "@merit/auth/schema";
 import { committeeDecisionVersions, decisionConditionConfirmations } from "@merit/decisions/schema";
-import { memberships, organizations } from "@merit/organizations/schema";
+import { memberships, organizations, providerAdmissions } from "@merit/organizations/schema";
 import { publicIdSchema } from "@merit/public-id";
 import { recommendationVersions } from "@merit/recommendations/schema";
-import { reviewAssignments } from "@merit/reviews/participation-schema";
+import { reviewAssignments, reviewerMessages } from "@merit/reviews/participation-schema";
 import {
   aiReviewRunLeases,
   aiReviewRuns,
@@ -194,9 +198,7 @@ it("enforces SQL CHECK constraints on status, kind, role, and delivery columns",
   expect(uncheckedColumns.rows).toEqual([]);
 });
 
-it("installs the declared grant and assistant constraints and indexes in the baseline", async ({
-  database,
-}) => {
+it("installs the declared constraints and indexes in the baseline", async ({ database }) => {
   const { rows } = await database.client.query<{ table_name: string; name: string }>(`
     SELECT c.relname AS table_name, con.conname AS name
     FROM pg_constraint con
@@ -211,15 +213,22 @@ it("installs the declared grant and assistant constraints and indexes in the bas
     applicationPdfs,
     pendingFileDeletions,
     assistantActions,
+    assistantConversations,
+    assistantDependencies,
     assistantMessageCitations,
     assistantSources,
+    auditEvents,
     committeeDecisionVersions,
     decisionConditionConfirmations,
+    guestSessions,
     memberships,
+    organizations,
+    providerAdmissions,
     aiReviewRuns,
     aiReviews,
     aiReviewRunLeases,
     reviewAssignments,
+    reviewerMessages,
     reviewRequests,
     assessments,
     assessmentVersions,
