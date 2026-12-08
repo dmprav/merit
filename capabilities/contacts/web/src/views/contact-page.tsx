@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { PageSource } from "@merit/query/contracts";
 import { Badge } from "@merit/ui/badge";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
+import { Stack } from "@merit/ui/layout";
 import { PageHeader } from "@merit/ui/page-header";
 import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
@@ -63,7 +64,8 @@ export const ContactPage = ({
         }
       />
       <ContactWorkFeedback outcomes={work.outcomes} renderApplicationLink={renderApplicationLink} />
-      <Sections>
+      {/* The contact's facts lead the page; only its titled sections share the set's boundaries. */}
+      <Stack gap={7}>
         <DescriptionList layout="rows">
           <DescriptionListItem label={t("email")}>
             <Provided>{contact.email}</Provided>
@@ -78,14 +80,16 @@ export const ContactPage = ({
           )}
         </DescriptionList>
         {applicationsSource && (
-          <Section title={t("applications")}>
-            <ContactApplications
-              source={applicationsSource}
-              renderApplicationLink={renderApplicationLink}
-            />
-          </Section>
+          <Sections>
+            <Section title={t("applications")}>
+              <ContactApplications
+                source={applicationsSource}
+                renderApplicationLink={renderApplicationLink}
+              />
+            </Section>
+          </Sections>
         )}
-      </Sections>
+      </Stack>
       <ContactEditDialog work={work} data={data} workspaceSlug={workspaceSlug} />
     </>
   );
