@@ -1404,7 +1404,7 @@ const acceptedReview = async () => {
   return { ...ctx, group };
 };
 
-it("settles a stopped review before opening its saved evidence", async () => {
+const stoppedReview = async () => {
   const ctx = await acceptedReview();
   const running = await ctx.store.read(...address);
   assert(running);
@@ -1412,6 +1412,11 @@ it("settles a stopped review before opening its saved evidence", async () => {
     revision: running.revision,
     checkpoint: { state: running.state, status: "stopped" },
   });
+  return ctx;
+};
+
+it("settles a stopped review before opening its saved evidence", async () => {
+  const ctx = await stoppedReview();
   ctx.catalog.readReviewOutcome.mockResolvedValueOnce({
     ...ok,
     kind: "completed",
@@ -1463,6 +1468,47 @@ it.each([
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ["stop", "failed"],
+  ["stop", "unconfirmed"],
+  ["open", "failed"],
+  ["open", "unconfirmed"],
+] as const)(
+  "settles the review on %s with its %s outcome and makes it retryable",
+  async (command, outcome) => {
+    const ctx = command === "stop" ? await acceptedReview() : await stoppedReview();
+    const resolveOutcome =
+      command === "stop" ? ctx.catalog.cancelReviewOutcome : ctx.catalog.readReviewOutcome;
+    resolveOutcome.mockImplementationOnce(async (approved) => ({
+      ...ok,
+      kind: "failed",
+      result: { status: outcome },
+      retry: approved,
+    }));
+
+    const stopped = await ctx.turns[command](...address);
+
+    expect(stopped).toMatchObject({
+      status: "stopped",
+      groups: [{ actions: [{ status: "failed", canRetry: true, result: { status: outcome } }] }],
+    });
+    expect(stopped?.progress.at(-1)).toMatchObject({
+      name: "run_ai_review",
+      status: outcome,
+    });
+
+    await ctx.turns.start(...address, { message: "What happened with the review?" });
+    await ctx.run();
+    expect(ctx.model.mock.calls.at(-1)?.[0].messages).toContainEqual(
+      expect.objectContaining({
+        role: "tool",
+        name: "run_ai_review",
+        result: { status: outcome, phase: "execution" },
+      }),
+    );
+  },
+);
+
 it("preserves a reviewing action when cancellation cannot confirm the run, then records its saved outcome", async () => {
   const ctx = await acceptedReview();
   ctx.catalog.cancelReviewOutcome.mockResolvedValueOnce(undefined);
@@ -1477,15 +1523,21 @@ it("preserves a reviewing action when cancellation cannot confirm the run, then 
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
-it("requires fresh approval and a fresh identity after an interrupted provider attempt", async () => {
+it.each(["worker", "Stop"] as const)("requires a fresh review after %s", async (settler) => {
   const ctx = await acceptedReview();
-  ctx.catalog.readReviewOutcome.mockImplementationOnce(async (approved) => ({
+  const resolveOutcome =
+    settler === "Stop" ? ctx.catalog.cancelReviewOutcome : ctx.catalog.readReviewOutcome;
+  resolveOutcome.mockImplementationOnce(async (approved) => ({
     ...ok,
     kind: "failed",
     result: { status: "unconfirmed" },
     retry: approved,
   }));
-  await ctx.run();
+  if (settler === "Stop") {
+    await ctx.turns.stop(...address);
+  } else {
+    await ctx.run();
+  }
   const action = (await ctx.open())?.groups[0]?.actions[0];
   assert(action);
   expect(action).toMatchObject({ status: "failed", canRetry: true });
