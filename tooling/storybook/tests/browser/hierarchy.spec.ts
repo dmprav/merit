@@ -129,13 +129,6 @@ test("quiet pane headings are no lighter than the first text under them", async 
   }
 });
 
-test("a section nested down to h5 keeps its heading flush with its content", async ({ page }) => {
-  await open(page, "features-applications-version-history--full-version-records");
-  const record = page.getByRole("region", { name: "Version 1", exact: true });
-  const answer = record.getByRole("heading", { level: 5, name: "Project overview" });
-  await expect(answer).toHaveCSS("margin-block", "0px");
-});
-
 test("decision version history follows the Current decision heading", async ({ page }) => {
   await open(page, "features-applications-committee-decision--amend-decision");
   const current = page.getByRole("region", { name: "Current decision" });

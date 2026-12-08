@@ -165,7 +165,10 @@ export const headerActions = (page: Page) =>
 const WEAK_BOUNDARY_RATIO = 2;
 
 export type SectionFinding =
-  /** Two stacked sibling sections that each start with a heading, separated outside `Sections`. */
+  /**
+   * Two sibling sections that each start with a heading, separated outside `Sections`: stacked,
+   * overlapping, or side by side anywhere but in a columns set.
+   */
   | { kind: "unmanaged"; heading: string; gap: number; rule: boolean }
   /** A section whose first visible child is a rule. */
   | { kind: "leading-divider"; heading: string }
@@ -176,7 +179,9 @@ export type SectionFinding =
   /** A separation smaller than the ratio times the largest gap inside the earlier section. */
   | { kind: "weak"; heading: string; boundary: string; separation: number; largestGap: number }
   /** A painted border that disagrees with the container's `data-boundary`. */
-  | { kind: "treatment-mismatch"; heading: string; boundary: string; painted: boolean };
+  | { kind: "treatment-mismatch"; heading: string; boundary: string; painted: boolean }
+  /** Sibling sections side by side in a set that stacks them: only a columns set may. */
+  | { kind: "layout-mismatch"; heading: string; layout: string };
 
 /**
  * How sibling sections are separated on the current story: the boundaries `Sections` owns, and
@@ -226,13 +231,21 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
       );
     };
 
-    // The second box starts below the first and overlaps it horizontally: side-by-side boxes,
-    // such as sections set in columns, never form a vertical run.
-    const stacked = (above: Element, below: Element) => {
-      const a = above.getBoundingClientRect();
-      const b = below.getBoundingClientRect();
-      return a.left < b.right && b.left < a.right && b.top >= a.bottom - 0.5;
+    // The boxes share no horizontal extent, as sections set in columns do.
+    const sideBySide = (first: Element, second: Element) => {
+      const a = first.getBoundingClientRect();
+      const b = second.getBoundingClientRect();
+      return a.right <= b.left || b.right <= a.left;
     };
+
+    // The second box starts below the first and overlaps it horizontally.
+    const stacked = (above: Element, below: Element) =>
+      !sideBySide(above, below) &&
+      below.getBoundingClientRect().top >= above.getBoundingClientRect().bottom - 0.5;
+
+    // Only sections in a columns set may sit side by side without forming a vertical run.
+    const inColumns = (node: Element) =>
+      node.closest('[data-sections][data-layout="columns"]') !== null;
 
     // The largest gap between consecutive, horizontally overlapping boxes stacked inside the
     // section's content, not counting its header, the row of a form's own actions, or sections
@@ -266,13 +279,15 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
         findings.push({ kind: "leading-divider", heading: name(section) });
       }
 
+      // Hand-built siblings: overlapping or side-by-side boxes count too, unless a columns set
+      // holds both side by side.
       const next = section.nextElementSibling;
       if (
         next?.tagName === "SECTION" &&
         !section.parentElement?.matches("[data-sections]") &&
         visible(section) &&
         visible(next) &&
-        stacked(section, next) &&
+        !(sideBySide(section, next) && inColumns(section) && inColumns(next)) &&
         startsWithHeading(section) &&
         startsWithHeading(next)
       ) {
@@ -294,6 +309,7 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
       }
 
       const boundary = container.getAttribute("data-boundary") ?? "";
+      const layout = container.getAttribute("data-layout") ?? "stack";
       const children = visibleChildren(container);
       for (const child of children) {
         if (!child.matches("[data-section], [data-sections-footer]")) {
@@ -305,7 +321,12 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
       const separations: number[] = [];
       sections.slice(1).forEach((section, index) => {
         const before = sections[index]!;
-        if (!stacked(before, section)) {
+        // Columns set parallel sections side by side; a stacked set never should. Any other pair,
+        // even one that overlaps, is measured: a negative separation is weak and uneven.
+        if (sideBySide(before, section)) {
+          if (layout !== "columns") {
+            findings.push({ kind: "layout-mismatch", heading: name(section), layout });
+          }
           return;
         }
 

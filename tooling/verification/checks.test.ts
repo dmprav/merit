@@ -12,7 +12,7 @@ import { REPO_ROOT } from "../paths.ts";
 import { typecheckTask } from "./typecheck";
 
 const lintResult = z.object({
-  diagnostics: z.array(z.object({ code: z.string(), message: z.string() })),
+  diagnostics: z.array(z.object({ code: z.string(), message: z.string(), filename: z.string() })),
 });
 
 // Two sequential long-running calls need a test budget above their combined 60 seconds.
@@ -751,16 +751,12 @@ const lintEach = (source: string, files: (readonly [area: string, name: string])
     const file = files[index];
     if (!file) {
       const result = run(["lint", "--format", "json", ...paths]);
-      const { diagnostics } = z
-        .object({ diagnostics: z.array(z.object({ code: z.string(), filename: z.string() })) })
-        .parse(JSON.parse(result.stdout));
+      const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
       for (const [position, path] of paths.entries()) {
         const name = relative(REPO_ROOT, path);
         codes.set(
           `${files[position]?.[0]}/${files[position]?.[1]}`,
-          diagnostics
-            .filter(({ filename }) => filename.endsWith(name) || name.endsWith(filename))
-            .map(({ code }) => code),
+          diagnostics.filter(({ filename }) => filename.endsWith(name)).map(({ code }) => code),
         );
       }
       return;
@@ -773,7 +769,8 @@ const lintEach = (source: string, files: (readonly [area: string, name: string])
 };
 
 it("keeps a divider from opening a section in product and shared UI", () => {
-  // Shaped like the withdrawal, historical summary and round budget sections that led with a rule.
+  // Shaped like the withdrawal, historical summary and round budget sections that led with a rule,
+  // and the ways a leading rule hides: behind a comment, a condition, or a fragment.
   const source = `import { Divider } from "@merit/ui/divider";
 import { Stack } from "@merit/ui/layout";
 import { Section } from "@merit/ui/sections";
@@ -800,6 +797,30 @@ export const Budget = () => (
   </Section>
 );
 
+export const Commented = () => (
+  <Section title="Commented">
+    {/* The rule sets the section apart. */}
+    <Divider />
+    <p>Commented</p>
+  </Section>
+);
+
+export const Conditional = ({ ruled }: { ruled: boolean }) => (
+  <Stack as={"section"} gap={4} aria-label="Conditional">
+    {ruled && <Divider />}
+    <p>Conditional</p>
+  </Stack>
+);
+
+export const Wrapped = () => (
+  <section aria-label="Wrapped">
+    <>
+      <Divider />
+      <p>Wrapped</p>
+    </>
+  </section>
+);
+
 // A plain container and a trailing rule keep their dividers.
 export const Participation = () => (
   <Stack gap={4}>
@@ -815,27 +836,35 @@ export const Footer = () => (
   </section>
 );
 `;
-  const leading = Array<string>(3).fill("merit(no-leading-section-divider)");
+  const leading = Array<string>(6).fill("merit(no-leading-section-divider)");
 
   const codes = lintEach(source, [
     ["capabilities/applications/web/src", "withdrawal.tsx"],
     ["interfaces/product/src", "summary.tsx"],
+    ["interfaces/admin/src", "summary.tsx"],
+    ["app/src", "summary.tsx"],
     ["foundation/ui/src", "budget.tsx"],
     ["capabilities/applications/web/src", "withdrawal.stories.tsx"],
+    ["capabilities/applications/web/src", "withdrawal.test.tsx"],
     ["interfaces/site/src", "summary.tsx"],
   ]);
 
   expect(codes.get("capabilities/applications/web/src/withdrawal.tsx")).toEqual(leading);
   expect(codes.get("interfaces/product/src/summary.tsx")).toEqual(leading);
+  expect(codes.get("interfaces/admin/src/summary.tsx")).toEqual(leading);
+  expect(codes.get("app/src/summary.tsx")).toEqual(leading);
   expect(codes.get("foundation/ui/src/budget.tsx")).toEqual(leading);
   expect(codes.get("capabilities/applications/web/src/withdrawal.stories.tsx")).toEqual([]);
+  expect(codes.get("capabilities/applications/web/src/withdrawal.test.tsx")).toEqual([]);
   expect(codes.get("interfaces/site/src/summary.tsx")).toEqual([]);
 }, 60_000);
 
 it("heads product and admin sections with the shared heading components", () => {
-  // Shaped like the round closure and preparation sections that set their own heading.
+  // Shaped like the round closure and preparation sections that set their own heading, and the
+  // version history's visually hidden title.
   const source = `import { Stack } from "@merit/ui/layout";
 import { Text } from "@merit/ui/text";
+import { VisuallyHidden } from "@merit/ui/visually-hidden";
 
 export const Unresolved = () => (
   <Stack as="section" gap={2}>
@@ -847,6 +876,8 @@ export const Unresolved = () => (
 
 export const Edit = () => <h3>Edit budget</h3>;
 
+export const Hidden = () => <VisuallyHidden as="h2">Version history</VisuallyHidden>;
+
 export const Levels = () => (
   <>
     <h1>Page</h1>
@@ -854,17 +885,25 @@ export const Levels = () => (
     <h4>Question</h4>
     <h5>Detail</h5>
     <h6>Aside</h6>
+    <VisuallyHidden as={"h3"}>Criterion</VisuallyHidden>
+    <VisuallyHidden as="span">Description</VisuallyHidden>
   </>
 );
 `;
-  const raw = Array<string>(5).fill("merit(no-raw-section-heading)");
+  const raw = Array<string>(7).fill("merit(no-raw-section-heading)");
 
   const codes = lintEach(source, [
     ["capabilities/grantmaking/web/src", "closure.tsx"],
     ["interfaces/admin/src", "closure.tsx"],
     ["app/src", "closure.tsx"],
-    ["capabilities/grantmaking/web/src/testing", "preview.tsx"],
+    // Tests, stories, fixtures, testing helpers and development tools may set their own levels.
+    ["capabilities/grantmaking/web/src", "closure.test.tsx"],
     ["capabilities/grantmaking/web/src", "closure.stories.tsx"],
+    ["capabilities/grantmaking/web/src", "closure.story-fixtures.tsx"],
+    ["capabilities/grantmaking/web/src/testing", "preview.tsx"],
+    ["capabilities/grantmaking/web/src", "testing.tsx"],
+    ["interfaces/product/tests", "closure.tsx"],
+    ["app/src/development", "closure.tsx"],
     ["interfaces/site/src", "closure.tsx"],
     ["foundation/ui/src", "closure.tsx"],
   ]);
@@ -872,10 +911,19 @@ export const Levels = () => (
   expect(codes.get("capabilities/grantmaking/web/src/closure.tsx")).toEqual(raw);
   expect(codes.get("interfaces/admin/src/closure.tsx")).toEqual(raw);
   expect(codes.get("app/src/closure.tsx")).toEqual(raw);
-  expect(codes.get("capabilities/grantmaking/web/src/testing/preview.tsx")).toEqual([]);
-  expect(codes.get("capabilities/grantmaking/web/src/closure.stories.tsx")).toEqual([]);
-  expect(codes.get("interfaces/site/src/closure.tsx")).toEqual([]);
-  expect(codes.get("foundation/ui/src/closure.tsx")).toEqual([]);
+  for (const excluded of [
+    "capabilities/grantmaking/web/src/closure.test.tsx",
+    "capabilities/grantmaking/web/src/closure.stories.tsx",
+    "capabilities/grantmaking/web/src/closure.story-fixtures.tsx",
+    "capabilities/grantmaking/web/src/testing/preview.tsx",
+    "capabilities/grantmaking/web/src/testing.tsx",
+    "interfaces/product/tests/closure.tsx",
+    "app/src/development/closure.tsx",
+    "interfaces/site/src/closure.tsx",
+    "foundation/ui/src/closure.tsx",
+  ]) {
+    expect(codes.get(excluded), excluded).toEqual([]);
+  }
 }, 60_000);
 
 it("rejects hardcoded membership-role comparisons and SQL predicates", () => {

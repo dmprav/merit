@@ -393,10 +393,17 @@ are outside the rule's scope.
 
 The section spacing lint guards only against setting `--space-section` by hand in
 feature CSS, and the two section lint rules against a section that opens with a
-`Divider` and a raw `h2`–`h5` in product and admin code. Other drift between
+`Divider` and a raw `h2`–`h5` in product and admin code. The heading rule also
+flags any element rendered `as` an `h2`–`h5`, and skips tests, stories, story
+fixtures, `testing` helpers, `tests` folders and the development-only tools in
+`app/src/development`, which sit outside the product. Other drift between
 sections, such as a hand-drawn rule, a gap that differs from its siblings, or a
 boundary, ruled or spaced, under twice the largest gap inside the section before it,
-is the story sweep's job. Any finding fails the feature or pattern story, and each
+is the story sweep's job. It does not count the gap above a form's own action row
+(`data-form-actions`), which belongs to the form, nor the gap under a section's
+header. Only a `Sections layout="columns"` set may place sections side by side; side
+by side in a stacked set is a `layout-mismatch` finding, and overlapping sections are
+measured like any others. Any finding fails the feature or pattern story, and each
 sweep chunk attaches its `section-findings` JSON and annotations to list them.
 
 Claude checks file edits, recognized Bash write commands, and output redirections

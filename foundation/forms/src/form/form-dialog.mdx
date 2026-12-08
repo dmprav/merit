@@ -75,6 +75,10 @@ operation. Keep failed saves open with their input intact.
 <Canvas of={FormDialogs.Pending} story={{ inline: false, height: "480px" }} />
 <Canvas of={FormDialogs.Failure} story={{ inline: false, height: "480px" }} />
 
+The row that holds a form's actions carries `data-form-actions`, wherever it sits.
+Checks rely on it: the Storybook story sweep does not count the space above an inline
+form's action row as a gap between entries, because the row belongs to the form.
+
 These examples use the public form pattern. Feature stories should render their
 real feature flow and replace transport, persistence, or navigation with isolated
 fixtures. Close, Discard, validation, and pending behavior remain live interactions

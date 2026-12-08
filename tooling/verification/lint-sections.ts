@@ -3,18 +3,21 @@ import { defineRule, type ESTree } from "vite-plus/lint/plugins";
 const elementName = ({ name }: ESTree.JSXOpeningElement) =>
   name.type === "JSXIdentifier" ? name.name : undefined;
 
-const attributeValue = ({ attributes }: ESTree.JSXOpeningElement, attribute: string) => {
-  for (const node of attributes) {
-    if (
+/** A string the attribute always holds: `as="section"` or `as={"section"}`. */
+const stringValue = (value: ESTree.JSXAttribute["value"] | undefined) => {
+  const literal = value?.type === "JSXExpressionContainer" ? value.expression : value;
+  return literal?.type === "Literal" && typeof literal.value === "string"
+    ? literal.value
+    : undefined;
+};
+
+const attributeOf = ({ attributes }: ESTree.JSXOpeningElement, attribute: string) =>
+  attributes.find(
+    (node): node is ESTree.JSXAttribute =>
       node.type === "JSXAttribute" &&
       node.name.type === "JSXIdentifier" &&
-      node.name.name === attribute
-    ) {
-      return node.value?.type === "Literal" ? node.value.value : undefined;
-    }
-  }
-  return undefined;
-};
+      node.name.name === attribute,
+  );
 
 /** A `section` element, `Stack as="section"`, or a shared `Section`. */
 const isSection = (opening: ESTree.JSXOpeningElement) => {
@@ -22,12 +25,42 @@ const isSection = (opening: ESTree.JSXOpeningElement) => {
   return (
     name === "section" ||
     name === "Section" ||
-    (name === "Stack" && attributeValue(opening, "as") === "section")
+    (name === "Stack" && stringValue(attributeOf(opening, "as")?.value) === "section")
   );
 };
 
-const firstChild = (children: ESTree.JSXElement["children"]) =>
-  children.find((child) => child.type !== "JSXText" || child.value.trim() !== "");
+type Child = ESTree.JSXElement["children"][number];
+
+/** Children that render something: not whitespace, and not a `{/* comment *\/}`. */
+const rendered = (children: readonly Child[]) =>
+  children.filter(
+    (child) =>
+      !(child.type === "JSXText" && child.value.trim() === "") &&
+      !(child.type === "JSXExpressionContainer" && child.expression.type === "JSXEmptyExpression"),
+  );
+
+type Node = Child | ESTree.Expression | ESTree.JSXEmptyExpression;
+
+/**
+ * The elements that may render first for `node`: an element itself, the first child of a
+ * fragment, and either branch of `cond && <X />` or `cond ? <X /> : <Y />`.
+ */
+const leadingElements = (node: Node | undefined): ESTree.JSXElement[] => {
+  switch (node?.type) {
+    case "JSXElement":
+      return [node];
+    case "JSXFragment":
+      return leadingElements(rendered(node.children)[0]);
+    case "JSXExpressionContainer":
+      return leadingElements(node.expression);
+    case "LogicalExpression":
+      return leadingElements(node.right);
+    case "ConditionalExpression":
+      return [...leadingElements(node.consequent), ...leadingElements(node.alternate)];
+    default:
+      return [];
+  }
+};
 
 export const noLeadingSectionDivider = defineRule({
   meta: {
@@ -41,13 +74,13 @@ export const noLeadingSectionDivider = defineRule({
   createOnce(context) {
     return {
       JSXElement(node) {
-        const first = firstChild(node.children);
-        if (
-          isSection(node.openingElement) &&
-          first?.type === "JSXElement" &&
-          elementName(first.openingElement) === "Divider"
-        ) {
-          context.report({ node: first, messageId: "leadingDivider" });
+        if (!isSection(node.openingElement)) {
+          return;
+        }
+        for (const first of leadingElements(rendered(node.children)[0])) {
+          if (elementName(first.openingElement) === "Divider") {
+            context.report({ node: first, messageId: "leadingDivider" });
+          }
         }
       },
     };
@@ -71,6 +104,13 @@ export const noRawSectionHeading = defineRule({
         const name = elementName(node);
         if (name && rawHeading.test(name)) {
           context.report({ node, messageId: "rawHeading", data: { name } });
+          return;
+        }
+        // Any element rendered as a heading, such as `VisuallyHidden as="h2"`, sets its own level.
+        const as = attributeOf(node, "as");
+        const tag = stringValue(as?.value);
+        if (as && tag && rawHeading.test(tag)) {
+          context.report({ node: as, messageId: "rawHeading", data: { name: tag } });
         }
       },
     };
