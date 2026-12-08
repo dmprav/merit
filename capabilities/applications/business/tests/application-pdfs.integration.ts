@@ -228,11 +228,12 @@ it("rejects PDFs from another round when creating or editing an application", as
     { workspaceSlug, applicationId: application.publicId },
     upload("Amended budget.pdf"),
   );
-  // Keep the case the same so the edit must reject the PDF based on its stored round.
-  await database.client.query("UPDATE application_pdfs SET round_id = $1 WHERE id = $2", [
-    otherRound.publicId,
-    stagedForEdit.id,
-  ]);
+  await expect(
+    database.client.query("UPDATE application_pdfs SET round_id = $1 WHERE id = $2", [
+      otherRound.publicId,
+      stagedForEdit.id,
+    ]),
+  ).rejects.toMatchObject({ constraint: "application_pdfs_case_fk" });
 
   const created = await createFundingApplication(db, actor, {
     workspaceSlug,
@@ -247,7 +248,7 @@ it("rejects PDFs from another round when creating or editing an application", as
     {
       ...application,
       expectedRevision: 0,
-      change: { action: "save_content", content: { pdfs: [stagedForEdit] } },
+      change: { action: "save_content", content: { pdfs: [stagedForCreation] } },
     },
     noApplicationWork,
   );
