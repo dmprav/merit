@@ -13,6 +13,19 @@ import { type useReview } from "../../../controllers/reviews/use-review";
 import styles from "../review-work.module.css";
 import { RequestPicker } from "./request-picker";
 
+export const recordingBlockedContactIds = (
+  pending: ReviewState["requests"],
+  participation: ReturnType<typeof useManagerReviewers>,
+) =>
+  pending
+    .filter(
+      (request) =>
+        participation &&
+        (!participation.loaded ||
+          participation.assignments.some((assignment) => assignment.requestId === request.id)),
+    )
+    .map((request) => request.contactId);
+
 export const reviewItemActions = ({
   work,
   participation,
@@ -34,11 +47,18 @@ export const reviewItemActions = ({
     return {};
   }
 
-  const actionsDisabled = disabled || work.editing || work.hasChangedDraft || work.saving;
+  const blockedContacts = recordingBlockedContactIds(work.pending, participation);
+  const actionsDisabled =
+    disabled ||
+    work.editing ||
+    work.hasChangedDraft ||
+    work.saving ||
+    Boolean(participation && !participation.loaded);
 
   const assessmentActions = (assessment: ReviewState["assessments"][number]) => (
     <AssessmentActions
       assessment={assessment}
+      canRecordFollowUp={!blockedContacts.includes(assessment.contactId)}
       work={work}
       onStart={start}
       disabled={actionsDisabled}
@@ -51,11 +71,11 @@ export const reviewItemActions = ({
       request={request}
       canRecord={
         !work.reviewerAuthoredContactIds.includes(request.contactId) &&
-        !participation?.assignments.some((assignment) => assignment.requestId === request.id)
+        !blockedContacts.includes(request.contactId)
       }
       work={work}
       onStart={start}
-      disabled={actionsDisabled || Boolean(participation && !participation.loaded)}
+      disabled={actionsDisabled}
       workspaceSlug={workspaceSlug}
     />
   );
@@ -65,12 +85,14 @@ export const reviewItemActions = ({
 
 const AssessmentActions = ({
   assessment,
+  canRecordFollowUp,
   work,
   onStart,
   disabled,
   reviewHeading,
 }: {
   assessment: ReviewState["assessments"][number];
+  canRecordFollowUp: boolean;
   work: ReturnType<typeof useReview>;
   onStart: ReturnType<typeof useReview>["start"];
   disabled: boolean;
@@ -78,7 +100,7 @@ const AssessmentActions = ({
 }) => {
   const { t } = useTranslation("reviews");
   const restoreFocus = useRef(false);
-  const items = assessmentItems(assessment, work.pending, t);
+  const items = assessmentItems(assessment, work.pending, canRecordFollowUp, t);
   const hasActions = items.length > 0;
   useEffect(() => {
     if (hasActions || !restoreFocus.current) {
@@ -313,13 +335,12 @@ const RequestActions = ({
 const assessmentItems = (
   assessment: ReviewState["assessments"][number],
   pending: ReviewState["requests"],
+  canRecordFollowUp: boolean,
   t: TFunction<"reviews">,
 ) => [
-  ...(!assessment.authorUserId
-    ? [
-        { id: "edit", label: t("edit") },
-        { id: "followUp", label: t("followUp") },
-      ]
+  ...(!assessment.authorUserId ? [{ id: "edit", label: t("edit") }] : []),
+  ...(!assessment.authorUserId && canRecordFollowUp
+    ? [{ id: "followUp", label: t("followUp") }]
     : []),
   ...(!pending.some((request) => request.contactId === assessment.contactId)
     ? [{ id: "request", label: t("requestFollowUp") }]
