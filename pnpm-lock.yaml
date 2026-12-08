@@ -363,8 +363,8 @@ catalogs:
       specifier: 2.12.2
       version: 2.12.2
     fake-indexeddb:
-      specifier: 6.2.8
-      version: 6.2.8
+      specifier: 6.2.9
+      version: 6.2.9
     fallow:
       specifier: 3.41.0
       version: 3.41.0
@@ -2557,7 +2557,7 @@ importers:
         version: 19.3.3
       fake-indexeddb:
         specifier: 'catalog:'
-        version: 6.2.8
+        version: 6.2.9
       jsdom:
         specifier: 'catalog:'
         version: 31.0.1
@@ -3557,7 +3557,7 @@ importers:
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
       fake-indexeddb:
         specifier: 'catalog:'
-        version: 6.2.8
+        version: 6.2.9
       jsdom:
         specifier: 'catalog:'
         version: 31.0.1
@@ -7912,8 +7912,8 @@ packages:
   extend@3.0.2:
     resolution: {integrity: sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==}
 
-  fake-indexeddb@6.2.8:
-    resolution: {integrity: sha512-mpVW/HLUqwKXJ6F/s0hMgdK1eQfM4ncTHDioNGHWL0WKV3VcZCoZq1NKgboBbAge07aRCO7L48yziKssL59XEQ==}
+  fake-indexeddb@6.2.9:
+    resolution: {integrity: sha512-riYRHgdGy2MzV5yqahreP5RmPUFNSQqQvJo1NfJri+p3OjBE9x1wF4xx1Ibvr47AZEjHOsBUVSLl5ihaGkmEWg==}
     engines: {node: '>=18'}
 
   fallow-type-aware@3.41.0:
@@ -14402,7 +14402,7 @@ snapshots:
 
   extend@3.0.2: {}
 
-  fake-indexeddb@6.2.8: {}
+  fake-indexeddb@6.2.9: {}
 
   fallow-type-aware@3.41.0:
     dependencies:
