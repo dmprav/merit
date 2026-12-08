@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
 import { pdfLimits, type IntakeChange, type PdfSample } from "@merit/applications/domain";
@@ -14,7 +15,7 @@ import {
   type StagedApplicationPdf,
 } from "@merit/applications/server";
 import { reclaimApplicationFiles } from "@merit/applications/server/maintenance";
-import { requireMaintenanceDatabase } from "@merit/db";
+import { requireMaintenanceDatabase, withDatabase } from "@merit/db";
 import { actor } from "@merit/organizations/testing/workspace";
 
 import { applicationTest as it, noApplicationWork } from "./application-test";
@@ -384,4 +385,21 @@ it("reuses one demo sample row and records an object key only when a stored file
       )
     ).rows,
   ).toEqual([{ object_key: file.reference.objectKey }]);
+});
+
+it("discards a staged PDF only under workspace scope", async ({ db, database, rounds }) => {
+  const target = { workspaceSlug: "alder", roundId: rounds.pageInput.publicId };
+  const staged = await stage(db, target, upload("Budget.pdf"));
+  const runtime = await database.createRuntimeConnection();
+  const discoveryScope = JSON.stringify({ kind: "discovery", userId: actor.userId });
+
+  const result = await withDatabase(runtime, (conn) =>
+    conn.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('merit.scope', ${discoveryScope}, true)`);
+      return tx.execute(sql`SELECT public.merit_discard_staged_pdf(${staged.id}) AS discarded`);
+    }),
+  );
+
+  expect(result.rows).toEqual([{ discarded: false }]);
+  expect(await discardStagedApplicationPdf(db, actor, { ...target, id: staged.id })).toBe(true);
 });

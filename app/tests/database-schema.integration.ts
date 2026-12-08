@@ -1,7 +1,11 @@
-import { expect, test } from "vite-plus/test";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
+import { assert, expect, test } from "vite-plus/test";
 
+import { materialVersions } from "@merit/applications/schema";
 import { organizations } from "@merit/organizations/schema";
 import { publicIdSchema } from "@merit/public-id";
+import { recommendationVersions } from "@merit/recommendations/schema";
+import { fundingRounds } from "@merit/rounds/schema";
 import { databaseTest as it } from "@merit/test-support/database";
 
 it("generates public IDs accepted by the shared contract", async ({ database }) => {
@@ -170,47 +174,64 @@ it("enforces SQL CHECK constraints on status, kind, role, and delivery columns",
   expect(uncheckedColumns.rows).toEqual([]);
 });
 
+test.each([
+  {
+    table: fundingRounds,
+    column: fundingRounds.budgetMinorUnits,
+    constraint: "funding_rounds_budget_check",
+  },
+  {
+    table: materialVersions,
+    column: materialVersions.requestedMinorUnits,
+    constraint: "material_requested_check",
+  },
+  {
+    table: recommendationVersions,
+    column: recommendationVersions.allocationMinorUnits,
+    constraint: "recommendation_allocation_check",
+  },
+])("generates a nonnegative, NaN-rejecting Drizzle CHECK for $constraint", (entry) => {
+  const { checks, name } = getTableConfig(entry.table);
+  const check = checks.find((candidate) => candidate.name === entry.constraint);
+  assert(check);
+  const qualifiedColumn = `"${name}"."${entry.column.name}"`;
+
+  expect(new PgDialect().sqlToQuery(check.value).sql).toContain(
+    `${qualifiedColumn} >= 0 AND ${qualifiedColumn} <> 'NaN'`,
+  );
+});
+
 it("stores committed money as constrained numeric(30,0) minor units and checks currency columns", async ({
   database,
 }) => {
-  const invalidMoneyColumns = await database.client.query<{
+  const moneyColumns = await database.client.query<{
     table_name: string;
     column_name: string;
     column_type: string;
-    has_check: boolean;
+    checks: string[];
   }>(`
     SELECT
       c.relname AS table_name,
-      a.attname AS column_name,
+      quote_ident(a.attname) AS column_name,
       format_type(a.atttypid, a.atttypmod) AS column_type,
-      EXISTS (
-        SELECT 1
+      ARRAY(
+        SELECT pg_get_constraintdef(con.oid)
         FROM pg_constraint con
         WHERE con.conrelid = c.oid
           AND con.contype = 'c'
+          AND con.convalidated
           AND a.attnum = ANY(con.conkey)
-      ) AS has_check
+        ORDER BY con.conname
+      ) AS checks
     FROM pg_attribute a
     JOIN pg_class c ON c.oid = a.attrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
-      AND c.relkind = 'r'
+      AND c.relkind IN ('r', 'p')
       AND a.attnum > 0
       AND NOT a.attisdropped
       AND (
-        (
-          a.attname ~ '_minor_units$'
-          AND (
-            format_type(a.atttypid, a.atttypmod) <> 'numeric(30,0)'
-            OR NOT EXISTS (
-              SELECT 1
-              FROM pg_constraint con
-              WHERE con.conrelid = c.oid
-                AND con.contype = 'c'
-                AND a.attnum = ANY(con.conkey)
-            )
-          )
-        )
+        a.attname ~ '_minor_units$'
         OR (
           a.attname ~ '(^|_)(amount|budget|allocation|grant_amount|eur|cents)(_|$)'
           AND format_type(a.atttypid, a.atttypmod) IN ('real', 'double precision')
@@ -277,13 +298,19 @@ it("stores committed money as constrained numeric(30,0) minor units and checks c
     [otherCurrencyCode],
   );
 
-  expect(invalidMoneyColumns.rows).toEqual([]);
+  expect(
+    moneyColumns.rows.filter(
+      ({ column_name, column_type, checks }) =>
+        column_type !== "numeric(30,0)" ||
+        !checks.some((check) => rejectsMoneyNaN(column_name, check)),
+    ),
+  ).toEqual([]);
   expect(uncheckedCurrencyColumns.rows).toEqual([]);
   expect(nonEuroCurrencyChecks.rows).toEqual([]);
   expect(admitsUsd.rows).toEqual([{ matches: true }]);
 });
 
-it("enables row-level security with at least one policy on every tenant-scoped table", async ({
+it("enables row-level security on every public table outside the runtime allowlist", async ({
   database,
 }) => {
   const unprotectedTables = await database.client.query<{
@@ -299,20 +326,14 @@ it("enables row-level security with at least one policy on every tenant-scoped t
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
       AND c.relkind IN ('r', 'p')
-      AND (
-        c.relname = 'organizations'
-        OR EXISTS (
-          SELECT 1
-          FROM pg_attribute a
-          WHERE a.attrelid = c.oid
-            AND a.attnum > 0
-            AND NOT a.attisdropped
-            AND a.attname = 'organization_id'
-        )
-      )
+      -- Keep this list aligned with createRuntimeDatabasePool.
+      AND c.relname NOT IN ('app_users', 'guest_sessions', 'access_requests',
+                            'access_request_limits', 'demo_entry_limits', 'pending_file_deletions')
       AND (
         NOT c.relrowsecurity
-        OR NOT EXISTS (SELECT 1 FROM pg_policy pol WHERE pol.polrelid = c.oid)
+        -- These tables intentionally use RLS's default-deny behavior.
+        OR (c.relname NOT IN ('version_recordings', 'ai_provider_spend')
+          AND NOT EXISTS (SELECT 1 FROM pg_policy pol WHERE pol.polrelid = c.oid))
       )
     ORDER BY c.relname
   `);
@@ -320,7 +341,7 @@ it("enables row-level security with at least one policy on every tenant-scoped t
   expect(unprotectedTables.rows).toEqual([]);
 });
 
-// RLS policies evaluate these two scope helpers directly under the calling role;
+// RLS policies evaluate these scope helpers directly under the calling role;
 // every other SECURITY DEFINER function must revoke PUBLIC execute explicitly.
 const PUBLIC_RLS_SCOPE_HELPERS = new Set([
   "merit_onboarding_ids()",
@@ -331,37 +352,61 @@ const PUBLIC_RLS_SCOPE_HELPERS = new Set([
   "merit_live_invitation(text)",
 ]);
 
-it("pins search_path and revokes PUBLIC execute on every SECURITY DEFINER function", async ({
+it("pins search_path on Merit routines and restricts PUBLIC execute on SECURITY DEFINER functions", async ({
   database,
 }) => {
-  const definerFunctions = await database.client.query<{
+  const { rows } = await database.client.query<{
     function_name: string;
-    has_search_path: boolean;
+    search_path: string | null;
+    security_definer: boolean;
     public_executable: boolean;
   }>(`
     SELECT
       p.oid::regprocedure::text AS function_name,
-      EXISTS (
-        SELECT 1
-        FROM unnest(coalesce(p.proconfig, ARRAY[]::text[])) AS cfg
-        WHERE cfg LIKE 'search_path=%'
-      ) AS has_search_path,
+      (
+        SELECT right(cfg, -length('search_path='))
+        FROM unnest(p.proconfig) AS cfg
+        WHERE starts_with(cfg, 'search_path=')
+      ) AS search_path,
+      p.prosecdef AS security_definer,
       has_function_privilege('public', p.oid, 'EXECUTE') AS public_executable
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
-      AND p.prosecdef
+      AND p.prokind IN ('f', 'p', 'w')
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_depend d
+        WHERE d.classid = 'pg_proc'::regclass
+          AND d.objid = p.oid
+          AND d.refclassid = 'pg_extension'::regclass
+          AND d.deptype = 'e'
+      )
     ORDER BY function_name
   `);
 
-  const unsafeFunctions = definerFunctions.rows.filter(
+  const unsafeFunctions = rows.filter(
     (fn) =>
-      !fn.has_search_path ||
-      (fn.public_executable && !PUBLIC_RLS_SCOPE_HELPERS.has(fn.function_name)),
+      fn.search_path !== "pg_catalog, pg_temp" ||
+      (fn.security_definer &&
+        fn.public_executable &&
+        !PUBLIC_RLS_SCOPE_HELPERS.has(fn.function_name)),
   );
 
-  expect(definerFunctions.rows.length).toBeGreaterThan(0);
+  expect(rows.length).toBeGreaterThan(0);
   expect(unsafeFunctions).toEqual([]);
+});
+
+it("uses the statement clock for pending reviewer message discovery", async ({ database }) => {
+  const { rows } = await database.client.query<{ volatility: string; source: string }>(`
+    SELECT provolatile AS volatility, prosrc AS source
+    FROM pg_proc
+    WHERE oid = 'public.merit_pending_reviewer_messages(integer, uuid)'::regprocedure
+  `);
+
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.volatility).toBe("s");
+  expect(rows[0]?.source).toContain("statement_timestamp()");
+  expect(rows[0]?.source).not.toContain("clock_timestamp()");
 });
 
 // `memberships.version` is a 0-based optimistic revision counter; all other `version`
@@ -441,14 +486,40 @@ const splitTopLevelAnd = (expr: string): string[] => {
   return parts;
 };
 
+const checkConjuncts = (checkDef: string) =>
+  splitTopLevelAnd(stripOuterParens(checkDef.replace(/^CHECK\s*/iu, ""))).map(stripOuterParens);
+
+const rejectsMoneyNaN = (column: string, checkDef: string) => {
+  const rejectsNaN = `${column} <> 'NaN'::numeric`;
+  const nullBranch = `(${column} IS NULL) OR `;
+  return checkConjuncts(checkDef).some(
+    (conjunct) =>
+      conjunct === rejectsNaN ||
+      (conjunct.startsWith(nullBranch) &&
+        checkConjuncts(conjunct.slice(nullBranch.length)).includes(rejectsNaN)),
+  );
+};
+
+test("allows a null-only bypass of a money NaN guard", () => {
+  const rejection = "amount_minor_units <> 'NaN'::numeric";
+  expect(rejectsMoneyNaN("amount_minor_units", `CHECK ((${rejection}))`)).toBe(true);
+  expect(
+    rejectsMoneyNaN(
+      "amount_minor_units",
+      `CHECK (((amount_minor_units IS NULL) OR (${rejection})))`,
+    ),
+  ).toBe(true);
+  expect(rejectsMoneyNaN("amount_minor_units", `CHECK (((allow_any) OR (${rejection})))`)).toBe(
+    false,
+  );
+});
+
 const satisfiesLowerBound = (column: string, checkDef: string, requiresPositive: boolean) => {
-  const withoutPrefix = checkDef.replace(/^CHECK\s*/iu, "").trim();
-  const body = stripOuterParens(withoutPrefix);
   const quotedCol = `"?${column}"?`;
   const boundPattern = requiresPositive
     ? new RegExp(`^${quotedCol}\\s*>\\s*0$`, "iu")
     : new RegExp(`^${quotedCol}\\s*(?:>=\\s*0|>\\s*0)$`, "iu");
-  return splitTopLevelAnd(body).some((conjunct) => boundPattern.test(stripOuterParens(conjunct)));
+  return checkConjuncts(checkDef).some((conjunct) => boundPattern.test(conjunct));
 };
 
 test("recognizes top-level lower bounds while rejecting OR bypasses and ignoring quoted parens", () => {
@@ -564,9 +635,7 @@ it("enforces provenance CHECK semantics on every interface and client ID pair", 
   ).toEqual([]);
 });
 
-it("enforces bounds on integer version/revision/position columns and keeps audit_events immutable", async ({
-  database,
-}) => {
+it("enforces bounds on integer version/revision/position columns", async ({ database }) => {
   const counterColumns = await database.client.query<{
     table_name: string;
     column_name: string;
@@ -637,24 +706,89 @@ it("enforces bounds on integer version/revision/position columns and keeps audit
     );
   });
 
-  const auditImmutabilityTriggers = await database.client.query<{ trigger_name: string }>(`
-    SELECT tg.tgname AS trigger_name
-    FROM pg_trigger tg
-    JOIN pg_class c ON c.oid = tg.tgrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public'
-      AND c.relname = 'audit_events'
-      AND NOT tg.tgisinternal
-      AND tg.tgenabled IN ('O', 'A')
-      AND (tg.tgtype & 2) <> 0
-      AND (tg.tgtype & 8) <> 0
-      AND (tg.tgtype & 16) <> 0
-    ORDER BY tg.tgname
-  `);
-
   expect(counterColumns.rows.length).toBeGreaterThan(0);
   expect(uncheckedCounterColumns).toEqual([]);
-  expect(auditImmutabilityTriggers.rows.length).toBeGreaterThan(0);
+});
+
+it("guards audit events and immutable grantmaking and AI review records with row triggers", async ({
+  database,
+}) => {
+  // pg_trigger.tgtype flags for row triggers before changes and after child inserts.
+  const beforeUpdateOrDelete = 1 | 2 | 8 | 16;
+  const beforeInsertUpdateOrDelete = beforeUpdateOrDelete | 4;
+  const afterInsert = 1 | 4;
+  const versionChildren = [
+    "assessment_version_observations",
+    "criteria_version_items",
+    "material_version_answers",
+    "material_version_evidence",
+  ];
+  const expectedTriggers = [
+    {
+      functionName: "audit_preserve_event",
+      type: beforeUpdateOrDelete,
+      tables: ["audit_events"],
+    },
+    {
+      functionName: "grantmaking_preserve_version",
+      type: beforeUpdateOrDelete,
+      tables: [
+        ...versionChildren,
+        "assessment_versions",
+        "committee_decision_versions",
+        "criteria_versions",
+        "decision_condition_confirmations",
+        "material_versions",
+        "recommendation_versions",
+      ],
+    },
+    {
+      functionName: "grantmaking_preserve_version",
+      type: afterInsert,
+      tables: versionChildren,
+    },
+    {
+      functionName: "ai_reviews_preserve",
+      type: beforeUpdateOrDelete,
+      tables: ["ai_reviews"],
+    },
+    {
+      functionName: "ai_reviews_preserve",
+      type: beforeInsertUpdateOrDelete,
+      tables: [
+        "ai_review_citations",
+        "ai_review_items",
+        "ai_review_questions",
+        "ai_review_sections",
+      ],
+    },
+  ];
+  const { rows } = await database.client.query<{
+    table_name: string;
+    function_name: string;
+    trigger_type: number;
+  }>(`
+    SELECT c.relname AS table_name, p.proname AS function_name, tg.tgtype AS trigger_type
+    FROM pg_trigger tg
+    JOIN pg_class c ON c.oid = tg.tgrelid
+    JOIN pg_proc p ON p.oid = tg.tgfoid
+    WHERE c.relnamespace = 'public'::regnamespace
+      AND p.pronamespace = 'public'::regnamespace
+      AND NOT tg.tgisinternal
+      AND tg.tgenabled IN ('O', 'A')
+      AND tg.tgqual IS NULL
+      AND tg.tgattr = ''::int2vector
+  `);
+
+  for (const { functionName, type, tables } of expectedTriggers) {
+    expect(
+      rows
+        .filter((row) => row.function_name === functionName && row.trigger_type === type)
+        .map((row) => row.table_name)
+        .sort(),
+      `${functionName}, pg_trigger.tgtype = ${type}`,
+    ).toEqual(tables.toSorted());
+  }
 });
 
 it("requires demo lifetime and seed metadata at the database boundary", async ({ db }) => {
@@ -728,6 +862,32 @@ reviewTest("rejects negative review revisions", async ({ reviewCases }) => {
   await expect(
     reviewCases.query("UPDATE review_states SET revision=-1 WHERE case_id='reviewed'"),
   ).rejects.toThrow("review_states_revision_check");
+});
+
+reviewTest("rejects NaN funding round budgets", async ({ reviewCases }) => {
+  await expect(
+    reviewCases.query("UPDATE funding_rounds SET budget_minor_units = 'NaN' WHERE id = 'round-1'"),
+  ).rejects.toMatchObject({ constraint: "funding_rounds_budget_check" });
+});
+
+reviewTest("rejects NaN application requests", async ({ reviewCases }) => {
+  await expect(
+    reviewCases.query(`
+      INSERT INTO material_versions
+        (case_id, version, title, change_kind, source_kind, requested_minor_units, requested_currency)
+      VALUES ('reviewed', 2, 'Invalid amount', 'initial', 'recorded_external', 'NaN', 'EUR')
+    `),
+  ).rejects.toMatchObject({ constraint: "material_requested_check" });
+});
+
+reviewTest("rejects NaN recommendation allocations", async ({ reviewCases }) => {
+  await expect(
+    reviewCases.query(`
+      INSERT INTO recommendation_versions
+        (case_id, revision, position, allocation_minor_units, allocation_currency, reasoning)
+      VALUES ('reviewed', 1, 'Fund', 'NaN', 'EUR', 'Invalid amount')
+    `),
+  ).rejects.toMatchObject({ constraint: "recommendation_allocation_check" });
 });
 
 reviewTest("removes review state when its application is deleted", async ({ reviewCases }) => {
