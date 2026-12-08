@@ -43,7 +43,6 @@ export const Route = createFileRoute("/_product/invitations/$token")({
     await context.queryClient.fetchQuery(invitationOptions(params.token, fingerprint));
     return fingerprint;
   },
-  staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }),
   head: ({ match: { context } }) => {

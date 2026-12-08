@@ -39,7 +39,6 @@ export const Route = createFileRoute("/_product/app/")({
       headers: { "Cache-Control": "private, no-store" },
     });
   },
-  staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store" }),
   head: ({ match: { context } }) => {

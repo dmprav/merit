@@ -76,7 +76,6 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug")({
       context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug)).catch(() => undefined),
     ]);
   },
-  staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store" }),
   errorComponent: () => <WorkspaceRecovery status="unavailable" />,
