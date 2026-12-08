@@ -195,7 +195,10 @@ the same run ID awaits approval. For a retry from a stopped conversation, Merit
 records the stale action and returns the conversation to `stopped`.
 
 Stop cancels outstanding review work. If saving won the race, the assistant reports
-the saved review. Closing a watch detaches its reader and leaves the run observable.
+the saved review. When Stop or reopening a stopped chat finds a failed or
+unconfirmed run, the assistant marks the action as failed and records the outcome
+in the conversation's progress.
+Closing a watch detaches its reader and leaves the run observable.
 A provider failure or an unconfirmed provider outcome requires a new decision to
 send material. Retrying that work requires a fresh preview and run ID.
 
