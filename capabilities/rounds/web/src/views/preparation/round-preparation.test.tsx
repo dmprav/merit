@@ -608,5 +608,8 @@ it("heads a quick editor's picker with its title while saved drafts load", () =>
   );
 
   const picker = within(screen.getByRole("dialog", { name: "Edit committee date" }));
-  expect(picker.getByRole("heading", { name: "Edit committee date", level: 3 })).toBeVisible();
+  const title = picker.getByRole("heading", { name: "Edit committee date", level: 3 });
+  expect(title).toBeVisible();
+  // The loading picker is a section of the dialog, so the frame sets the title's level.
+  expect(title.closest("[data-section]")).not.toBeNull();
 });
