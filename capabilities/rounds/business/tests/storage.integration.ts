@@ -22,7 +22,7 @@ roundTest(
 roundTest("rejects invalid budgets at the normalized storage boundary", async ({ database }) => {
   await expect(
     database.client.query(
-      "UPDATE funding_rounds SET budget_minor_units = -1 WHERE organization_id = 'alder'",
+      "UPDATE funding_rounds SET budget_minor_units = -1, budget_established = true WHERE organization_id = 'alder'",
     ),
   ).rejects.toThrow();
 });

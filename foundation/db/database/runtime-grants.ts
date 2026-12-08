@@ -14,6 +14,11 @@ export const grantRuntimePrivileges = async (client: Client, role: string) => {
   await applyGrantFile(client, "./runtime-grants.sql", "runtime_role", role);
 };
 
+/** Request-only privileges. Grant these only to the web login. */
+export const grantWebPrivileges = async (client: Client, role: string) => {
+  await applyGrantFile(client, "./web-grants.sql", "web_role", role);
+};
+
 /** Cross-tenant reconciliation functions. Grant these only to the worker login. */
 export const grantWorkerPrivileges = async (client: Client, role: string) => {
   await applyGrantFile(client, "./worker-grants.sql", "worker_role", role);

@@ -103,9 +103,50 @@ const savedSections = (
       };
     });
 
+const readSavedContent = (db: Database, organizationId: string, ids: string[]) =>
+  Promise.all([
+    db
+      .select()
+      .from(aiReviewSections)
+      .where(
+        and(
+          eq(aiReviewSections.organizationId, organizationId),
+          inArray(aiReviewSections.aiReviewId, ids),
+        ),
+      ),
+    db
+      .select()
+      .from(aiReviewItems)
+      .where(
+        and(
+          eq(aiReviewItems.organizationId, organizationId),
+          inArray(aiReviewItems.aiReviewId, ids),
+        ),
+      ),
+    db
+      .select()
+      .from(aiReviewCitations)
+      .where(
+        and(
+          eq(aiReviewCitations.organizationId, organizationId),
+          inArray(aiReviewCitations.aiReviewId, ids),
+        ),
+      ),
+    db
+      .select()
+      .from(aiReviewQuestions)
+      .where(
+        and(
+          eq(aiReviewQuestions.organizationId, organizationId),
+          inArray(aiReviewQuestions.aiReviewId, ids),
+        ),
+      ),
+  ]);
+
 /** The runs of one application as saved records, each with the criteria content it was written against. */
 const loadRecords = async (
   db: Database,
+  organizationId: string,
   caseId: string,
   rows: (typeof aiReviews.$inferSelect)[],
 ): Promise<AiReviewRecord[]> => {
@@ -113,11 +154,8 @@ const loadRecords = async (
     return [];
   }
   const ids = rows.map((row) => row.id);
-  const [sections, items, citations, questions, criteriaMap] = await Promise.all([
-    db.select().from(aiReviewSections).where(inArray(aiReviewSections.aiReviewId, ids)),
-    db.select().from(aiReviewItems).where(inArray(aiReviewItems.aiReviewId, ids)),
-    db.select().from(aiReviewCitations).where(inArray(aiReviewCitations.aiReviewId, ids)),
-    db.select().from(aiReviewQuestions).where(inArray(aiReviewQuestions.aiReviewId, ids)),
+  const [[sections, items, citations, questions], criteriaMap] = await Promise.all([
+    readSavedContent(db, organizationId, ids),
     readCriteriaByVersionsMap(
       db,
       rows.map((row) => ({ roundId: row.roundId, version: row.criteriaVersion })),
@@ -176,6 +214,7 @@ export const readAiReviewRecords = async (
 ): Promise<AiReviewRecord[]> =>
   loadRecords(
     db,
+    organizationId,
     caseId,
     await db
       .select()
@@ -201,7 +240,7 @@ const readAiReviewRecord = async (
         eq(aiReviews.id, id),
       ),
     );
-  return (await loadRecords(db, caseId, rows))[0];
+  return (await loadRecords(db, organizationId, caseId, rows))[0];
 };
 
 /** One saved run as the caller reads it, with its freshness against the application now. */

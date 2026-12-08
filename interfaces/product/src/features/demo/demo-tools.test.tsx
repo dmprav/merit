@@ -19,7 +19,7 @@ const workspace = {
   slug: "demo-example",
   name: "Alder Foundation",
   kind: "demo" as const,
-  demoExpiresAt: "2027-01-25T12:00:00.000Z",
+  demoExpiresAt: "2027-01-26T03:00:00.000Z",
   canWorkOnGrants: true,
   canViewTeam: true,
 };
@@ -77,6 +77,16 @@ const openGuide = async () => {
   return { user, dialog: await screen.findByRole("dialog", { name: "Demo guide" }) };
 };
 
+it("shows the demo expiry date and time in the viewer's time zone", async () => {
+  const resolved = new Intl.DateTimeFormat().resolvedOptions();
+  using zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+  zone.mockReturnValue({ ...resolved, timeZone: "America/Los_Angeles" });
+
+  const { dialog } = await openGuide();
+
+  expect(within(dialog).getByText("Demo expires 25 Jan 2027, 19:00")).toBeVisible();
+});
+
 it("opens each chapter in display order with its sentence and the meeting date", async () => {
   const { dialog } = await openGuide();
   const list = await within(dialog).findByRole("list");
@@ -84,6 +94,7 @@ it("opens each chapter in display order with its sentence and the meeting date",
   // A chapter the guide gains must be described here too.
   expect(demoGuideChapterIds).toEqual(Object.keys(chapters));
 
+  expect(within(dialog).getByText(/You’re preparing funding recommendations/)).toBeVisible();
   expect(within(dialog).getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
   expect(
     within(dialog).getByText(
@@ -155,6 +166,7 @@ it("recovers the chapters after a failed readDemo call", async () => {
     "We couldn’t load the suggested tasks",
   );
   expect(within(dialog).queryByRole("list")).toBeNull();
+  expect(within(dialog).getByRole("button", { name: "Reset demo" })).toBeEnabled();
 
   await user.click(within(dialog).getByRole("button", { name: "Try again" }));
 

@@ -1647,6 +1647,7 @@ it("requires the invited membership even before acceptance", async ({
   expect(await s.service.read(other, { assignmentId: s.assignmentId })).toEqual({
     status: "not_found",
   });
+  await database.client.query("UPDATE memberships SET email = NULL WHERE user_id = 'sam'");
   await database.client.query(
     "INSERT INTO memberships (organization_id, user_id, email, role) VALUES ('alder', 'other', 'sam@example.test', 'reviewer')",
   );

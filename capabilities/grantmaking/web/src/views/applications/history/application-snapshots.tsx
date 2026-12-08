@@ -225,7 +225,7 @@ export const HistoricalApplication = ({
         </DescriptionList>
         {Boolean(value.submission?.pdfs?.length) && (
           <Section title={t("workspace.submittedPdfs")}>
-            <SnapshotPdfList pdfs={value.submission?.pdfs ?? []} />
+            <SnapshotPdfList pdfs={value.submission?.pdfs ?? []} headingLevel={5} />
           </Section>
         )}
         <HistoricalSummary value={value} />

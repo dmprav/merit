@@ -171,6 +171,98 @@ it("locks assignment parents without granting writes to them", async ({
   }
 });
 
+it.for(["reviewer", "committee_reader"])(
+  "keeps workspace grant and team mutations outside the %s role",
+  async (role, { database, runtimeUrl, reviewerScenario: { assignmentId } }) => {
+    await database.client.query("UPDATE memberships SET role = $1 WHERE user_id = 'sam'", [role]);
+    const scope = { kind: "workspace", userId: sam.userId, slug: "alder" };
+    for (const [table, column] of [
+      ["funding_rounds", "title"],
+      ["application_cases", "material_version"],
+      ["contacts", "name"],
+      ["organizations", "name"],
+      ["memberships", "role"],
+    ]) {
+      const updated = await scoped(
+        runtimeUrl,
+        scope,
+        `update ${table} set ${column} = ${column}`,
+      ).then(
+        (result) => result.rowCount,
+        (error: unknown) => {
+          expect(error).toMatchObject({ cause: { code: "42501" } });
+          return 0;
+        },
+      );
+      expect(updated).toBe(0);
+    }
+    expect((await scoped(runtimeUrl, scope, "delete from memberships")).rowCount).toBe(0);
+    expect(
+      await rows(
+        runtimeUrl,
+        scope,
+        `select id from review_assignments where id = '${assignmentId}'`,
+      ),
+    ).toEqual([{ id: assignmentId }]);
+  },
+);
+
+it.for(["cancelled", "declined", "conflict"])(
+  "denies reviewer writes on a %s assignment in both supported scopes",
+  async (status, { database, runtimeUrl, reviewerScenario: { assignmentId } }) => {
+    await database.client.query("UPDATE review_assignments SET status = $1 WHERE id = $2", [
+      status,
+      assignmentId,
+    ]);
+
+    for (const scope of [
+      reviewerScope(assignmentId),
+      { kind: "workspace", userId: sam.userId, slug: "alder" },
+    ]) {
+      await expect(
+        scoped(
+          runtimeUrl,
+          scope,
+          `update review_assignments set revision = revision + 1
+          where id = '${assignmentId}'`,
+        ),
+      ).rejects.toMatchObject({ cause: { code: "42501" } });
+      await expect(
+        scoped(
+          runtimeUrl,
+          scope,
+          `insert into reviewer_messages (id, assignment_id, kind, recipient)
+          values (gen_random_uuid(), '${assignmentId}', 'submission', 'dana@example.test')`,
+        ),
+      ).rejects.toMatchObject({ cause: { code: "42501" } });
+      await expect(
+        scoped(
+          runtimeUrl,
+          scope,
+          `insert into assessments
+          (organization_id, case_id, id, contact_id, reviewer, request_id, author_user_id, position)
+          select a.organization_id, a.case_id, a.id, r.contact_id, 'Sam Morgan', r.id, 'sam', 0
+          from review_assignments a join review_requests r on (r.case_id, r.id) = (a.case_id, a.request_id)
+          where a.id = '${assignmentId}'`,
+        ),
+      ).rejects.toMatchObject({ cause: { code: "42501" } });
+      expect(
+        (await scoped(runtimeUrl, scope, "update review_requests set status = 'cancelled'"))
+          .rowCount,
+      ).toBe(0);
+      await expect(
+        scoped(
+          runtimeUrl,
+          scope,
+          `insert into reviewer_command_receipts
+          (assignment_id, command_id, action, result_revision)
+          values ('${assignmentId}', gen_random_uuid(), 'decline', 1)`,
+        ),
+      ).rejects.toMatchObject({ cause: { code: "42501" } });
+    }
+  },
+);
+
 it("hides evidence and criteria after access ends but keeps the assignment shell", async ({
   runtimeUrl,
   separatedRound,
@@ -326,10 +418,10 @@ it("does not read another case that reuses this request or assessment id", async
   await database.client.query(
     `INSERT INTO review_requests (
        organization_id, case_id, id, contact_id, reviewer, material_version,
-       criteria_round_id, criteria_version, status, position
+       criteria_round_id, criteria_version, status, position, closed_by_user_id, closed_by_name, closed_by_recorded_at
      )
      SELECT organization_id, 'other-case', id, contact_id, reviewer, 1,
-       criteria_round_id, criteria_version, 'cancelled', position
+       'other-round', 1, 'cancelled', position, 'dana', 'Dana', now()
      FROM review_requests WHERE case_id = $1`,
     [caseId],
   );
@@ -382,10 +474,10 @@ it("hides another assignment's draft from this assignment scope", async ({
   await database.client.query(
     `INSERT INTO review_requests (
        organization_id, case_id, id, contact_id, reviewer, material_version, criteria_round_id,
-       criteria_version, status, position
+       criteria_version, status, position, closed_by_user_id, closed_by_name, closed_by_recorded_at
      )
      SELECT organization_id, case_id, $2, contact_id, reviewer, material_version, criteria_round_id,
-       criteria_version, 'cancelled', position + 1
+       criteria_version, 'cancelled', position + 1, 'dana', 'Dana', now()
      FROM review_requests
      WHERE id = (SELECT request_id FROM review_assignments WHERE id = $1)`,
     [separatedRound.assignmentId, requestId],

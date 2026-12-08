@@ -565,6 +565,22 @@ it("keeps accents and literal wildcards in contiguous phrases", async ({ db, rou
   expect((await listAlder(db, { query: "CAFE 50%" })).matching).toBe(0);
 });
 
+it("keeps literal matches for Unicode phrases with no ASCII trigram", async ({ db, rounds }) => {
+  await rounds.createApplication("Éöü centre");
+  await rounds.createApplication("Eou centre");
+  await rounds.createApplication("Éöü workshop".normalize("NFD"));
+  await rounds.createApplication("ÅÅÅ centre");
+  expect((await listAlder(db, { query: "ÉÖÜ" })).applications.map((row) => row.title)).toEqual([
+    "Éöü centre",
+  ]);
+  expect(
+    (await listAlder(db, { query: "ÉÖÜ".normalize("NFD") })).applications.map((row) => row.title),
+  ).toEqual(["Éöü workshop".normalize("NFD")]);
+  expect((await listAlder(db, { query: "ÅÅÅ" })).applications.map((row) => row.title)).toEqual([
+    "ÅÅÅ centre",
+  ]);
+});
+
 it("filters before paging and returns to the first page when fewer applications match", async ({
   db,
   rounds,

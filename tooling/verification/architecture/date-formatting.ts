@@ -58,23 +58,56 @@ const callsTypedDateFormatter = (
   );
 };
 
+const expressionName = (node: ESTree.Node) => {
+  if (node.type === "Identifier") {
+    return node.name;
+  }
+  return node.type === "MemberExpression" ? (propertyName(node) ?? undefined) : undefined;
+};
+
+const slicesInstantToUtcDate = (node: ESTree.CallExpression["arguments"][number] | undefined) => {
+  if (node?.type !== "CallExpression" || node.callee.type !== "MemberExpression") {
+    return false;
+  }
+  if (
+    propertyName(node.callee) !== "slice" ||
+    !expressionName(node.callee.object)?.endsWith("At")
+  ) {
+    return false;
+  }
+
+  const [start, end] = node.arguments;
+  return (
+    start?.type === "Literal" && start.value === 0 && end?.type === "Literal" && end.value === 10
+  );
+};
+
 export const featureViewDateFormatting = defineRule({
   meta: {
     type: "problem",
     docs: { description: "Use the shared locale and timezone formatters in feature views." },
     messages: {
+      formatInstant:
+        "Use useFormat().timestamp or Timestamp to format an instant in the viewer's time zone.",
       useSharedFormat:
         "Use Timestamp, CalendarDate, or useFormat for date and time formatting in views.",
     },
   },
   createOnce(context) {
     return {
-      CallExpression({ callee }) {
+      CallExpression({ callee, arguments: args }) {
+        const name = expressionName(callee);
+        if (
+          (name === "formatCalendarDate" || name === "calendarDate") &&
+          slicesInstantToUtcDate(args[0])
+        ) {
+          context.report({ node: callee, messageId: "formatInstant" });
+        }
+
         if (callee.type !== "MemberExpression") {
           return;
         }
 
-        const name = propertyName(callee) ?? undefined;
         const needsTypes = name === "toLocaleString" || (name === undefined && callee.computed);
         if (
           isDateSpecificFormatter(name) ||

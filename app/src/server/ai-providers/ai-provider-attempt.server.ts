@@ -79,16 +79,10 @@ export const observeProviderAttempt = (
   let started = 0;
   let completed: ReturnType<AiProviderObserver>;
   let settlement: Promise<void> | undefined;
-  let signalDispatch!: () => void;
-  const dispatched = new Promise<void>((resolve) => {
-    signalDispatch = resolve;
-  });
   return {
     reserve,
     provider,
-    dispatched,
     start() {
-      signalDispatch();
       started = performance.now();
       start = {
         workspaceKey: sha256HexSync(identity.organizationId),
@@ -111,7 +105,6 @@ export const observeProviderAttempt = (
       Object.assign(metadata, fields);
     },
     finish(outcome) {
-      signalDispatch();
       if (!settlement) {
         const elapsedMs =
           metadata.elapsedMs ?? (start ? Math.round(performance.now() - started) : 0);

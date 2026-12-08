@@ -250,6 +250,11 @@
           "name": "application_cases_round_position_key",
           "nullsNotDistinct": false,
           "columns": ["organization_id", "round_id", "position"]
+        },
+        "application_cases_round_key": {
+          "name": "application_cases_round_key",
+          "nullsNotDistinct": false,
+          "columns": ["organization_id", "round_id", "id"]
         }
       },
       "policies": {},
@@ -421,6 +426,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -463,6 +474,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "application_pdfs_staged_idx": {
+          "name": "application_pdfs_staged_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"application_pdfs\".\"attached_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -484,12 +517,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "application_pdfs_organization_id_case_id_application_cases_organization_id_id_fk": {
-          "name": "application_pdfs_organization_id_case_id_application_cases_organization_id_id_fk",
+        "application_pdfs_case_fk": {
+          "name": "application_pdfs_case_fk",
           "tableFrom": "application_pdfs",
           "tableTo": "application_cases",
-          "columnsFrom": ["organization_id", "case_id"],
-          "columnsTo": ["organization_id", "id"],
+          "columnsFrom": ["organization_id", "round_id", "case_id"],
+          "columnsTo": ["organization_id", "round_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -518,7 +551,7 @@
         },
         "application_pdfs_attachment_check": {
           "name": "application_pdfs_attachment_check",
-          "value": "\"application_pdfs\".\"attached_at\" IS NULL OR \"application_pdfs\".\"case_id\" IS NOT NULL"
+          "value": "\"application_pdfs\".\"attached_at\" IS NULL OR (\"application_pdfs\".\"case_id\" IS NOT NULL AND \"application_pdfs\".\"attached_at\" >= \"application_pdfs\".\"created_at\")"
         },
         "application_pdfs_sample_check": {
           "name": "application_pdfs_sample_check",
@@ -527,6 +560,10 @@
         "application_pdfs_bytes_check": {
           "name": "application_pdfs_bytes_check",
           "value": "((\"application_pdfs\".\"sample\" IS NOT NULL AND \"application_pdfs\".\"object_key\" IS NULL AND \"application_pdfs\".\"sha256\" IS NULL) OR (\"application_pdfs\".\"sample\" IS NULL AND \"application_pdfs\".\"object_key\" IS NOT NULL AND \"application_pdfs\".\"sha256\" IS NOT NULL)) IS TRUE"
+        },
+        "application_pdfs_object_key_check": {
+          "name": "application_pdfs_object_key_check",
+          "value": "\"application_pdfs\".\"object_key\" ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'"
         }
       },
       "isRLSEnabled": false
@@ -1028,7 +1065,7 @@
         },
         "material_requested_check": {
           "name": "material_requested_check",
-          "value": "(\"material_versions\".\"requested_minor_units\" IS NULL) = (\"material_versions\".\"requested_currency\" IS NULL) AND (\"material_versions\".\"requested_minor_units\" IS NULL OR (\"material_versions\".\"requested_minor_units\" >= 0 AND \"material_versions\".\"requested_currency\" = 'EUR'))"
+          "value": "(\"material_versions\".\"requested_minor_units\" IS NULL) = (\"material_versions\".\"requested_currency\" IS NULL) AND (\"material_versions\".\"requested_minor_units\" IS NULL OR (\"material_versions\".\"requested_minor_units\" >= 0 AND \"material_versions\".\"requested_minor_units\" <> 'NaN' AND \"material_versions\".\"requested_currency\" = 'EUR'))"
         },
         "material_submission_check": {
           "name": "material_submission_check",
@@ -1063,7 +1100,29 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "pending_file_deletions_queue_idx": {
+          "name": "pending_file_deletions_queue_idx",
+          "columns": [
+            {
+              "expression": "enqueued_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "object_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -1238,6 +1297,7 @@
             }
           ],
           "isUnique": false,
+          "where": "\"audit_events\".\"target_revision\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1310,6 +1370,7 @@
             }
           ],
           "isUnique": false,
+          "where": "\"audit_events\".\"round_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1391,6 +1452,7 @@
             }
           ],
           "isUnique": false,
+          "where": "\"audit_events\".\"assignment_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1506,11 +1568,15 @@
       "checkConstraints": {
         "contacts_identity_check": {
           "name": "contacts_identity_check",
-          "value": "\"contacts\".\"name\" <> '' OR \"contacts\".\"email\" <> ''"
+          "value": "length(btrim(\"contacts\".\"name\")) > 0 OR length(btrim(\"contacts\".\"email\")) > 0"
         },
         "contacts_revision_check": {
           "name": "contacts_revision_check",
           "value": "\"contacts\".\"revision\" >= 0"
+        },
+        "contacts_email_check": {
+          "name": "contacts_email_check",
+          "value": "\"contacts\".\"email\" = lower(btrim(\"contacts\".\"email\"))"
         }
       },
       "isRLSEnabled": false
@@ -1691,7 +1757,13 @@
           "columns": ["case_id", "revision"]
         }
       },
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "committee_decision_versions_outcome_key": {
+          "name": "committee_decision_versions_outcome_key",
+          "nullsNotDistinct": false,
+          "columns": ["case_id", "revision", "outcome"]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "committee_decision_version_positive": {
@@ -1724,7 +1796,7 @@
         },
         "committee_decision_provenance_check": {
           "name": "committee_decision_provenance_check",
-          "value": "((\"committee_decision_versions\".\"provenance_interface\" IS NULL AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (((\"committee_decision_versions\".\"provenance_interface\" IN ('web', 'assistant') AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (\"committee_decision_versions\".\"provenance_interface\" = 'mcp' AND \"committee_decision_versions\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
+          "value": "((\"committee_decision_versions\".\"provenance_interface\" IS NULL AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (\"committee_decision_versions\".\"actor_user_id\" IS NOT NULL AND ((\"committee_decision_versions\".\"provenance_interface\" IN ('web', 'assistant') AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (\"committee_decision_versions\".\"provenance_interface\" = 'mcp' AND \"committee_decision_versions\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
       "isRLSEnabled": false
@@ -1751,16 +1823,51 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Fund with conditions'"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "decision_condition_confirmations_decision_idx": {
+          "name": "decision_condition_confirmations_decision_idx",
+          "columns": [
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "decision_revision",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "outcome",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "decision_condition_confirmations_case_id_decision_revision_committee_decision_versions_case_id_revision_fk": {
-          "name": "decision_condition_confirmations_case_id_decision_revision_committee_decision_versions_case_id_revision_fk",
+        "decision_condition_confirmations_decision_fk": {
+          "name": "decision_condition_confirmations_decision_fk",
           "tableFrom": "decision_condition_confirmations",
           "tableTo": "committee_decision_versions",
-          "columnsFrom": ["case_id", "decision_revision"],
-          "columnsTo": ["case_id", "revision"],
+          "columnsFrom": ["case_id", "decision_revision", "outcome"],
+          "columnsTo": ["case_id", "revision", "outcome"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1773,7 +1880,12 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "decision_condition_confirmations_outcome_check": {
+          "name": "decision_condition_confirmations_outcome_check",
+          "value": "\"decision_condition_confirmations\".\"outcome\" IN ('Fund with conditions')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.grant_navigation_pins": {
@@ -1863,6 +1975,99 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "grant_navigation_pins_round": {
+          "name": "grant_navigation_pins_round",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "round_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"grant_navigation_pins\".\"round_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "grant_navigation_pins_application": {
+          "name": "grant_navigation_pins_application",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"grant_navigation_pins\".\"case_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "grant_navigation_pins_review": {
+          "name": "grant_navigation_pins_review",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "assignment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"grant_navigation_pins\".\"assignment_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "grant_navigation_pins_user_position_idx": {
+          "name": "grant_navigation_pins_user_position_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1904,23 +2109,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "grant_navigation_pins_round": {
-          "name": "grant_navigation_pins_round",
-          "nullsNotDistinct": false,
-          "columns": ["user_id", "round_id"]
-        },
-        "grant_navigation_pins_application": {
-          "name": "grant_navigation_pins_application",
-          "nullsNotDistinct": false,
-          "columns": ["user_id", "case_id"]
-        },
-        "grant_navigation_pins_review": {
-          "name": "grant_navigation_pins_review",
-          "nullsNotDistinct": false,
-          "columns": ["user_id", "assignment_id"]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "grant_navigation_pins_target": {
@@ -2061,7 +2250,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "access_requests_email_check": {
+          "name": "access_requests_email_check",
+          "value": "\"access_requests\".\"email\" = lower(btrim(\"access_requests\".\"email\"))"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.assistant_consents": {
@@ -2301,6 +2495,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "assistant_conversations_user_running_idx": {
+          "name": "assistant_conversations_user_running_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assistant_conversations\".\"status\" = 'running'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -2488,6 +2698,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "memberships_organization_id_idx": {
+          "name": "memberships_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -2521,6 +2752,11 @@
           "name": "memberships_id_key",
           "nullsNotDistinct": false,
           "columns": ["id"]
+        },
+        "memberships_email_key": {
+          "name": "memberships_email_key",
+          "nullsNotDistinct": false,
+          "columns": ["organization_id", "email"]
         }
       },
       "policies": {},
@@ -2536,6 +2772,14 @@
         "memberships_version_check": {
           "name": "memberships_version_check",
           "value": "\"memberships\".\"version\" >= 0"
+        },
+        "memberships_email_check": {
+          "name": "memberships_email_check",
+          "value": "\"memberships\".\"email\" = lower(btrim(\"memberships\".\"email\"))"
+        },
+        "memberships_access_check": {
+          "name": "memberships_access_check",
+          "value": "\"memberships\".\"administration\" <> 'owner' OR \"memberships\".\"role\" = 'program_manager'"
         }
       },
       "isRLSEnabled": false
@@ -2601,6 +2845,22 @@
           ],
           "isUnique": false,
           "where": "\"organizations\".\"kind\" = 'standard'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "organizations_demo_expiry_idx": {
+          "name": "organizations_demo_expiry_idx",
+          "columns": [
+            {
+              "expression": "demo_expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"organizations\".\"kind\" = 'demo'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2688,22 +2948,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "provider_admissions_open_idx": {
-          "name": "provider_admissions_open_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"provider_admissions\".\"finished_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2974,7 +3218,11 @@
         },
         "ai_provider_attempts_cached_input_check": {
           "name": "ai_provider_attempts_cached_input_check",
-          "value": "\"ai_provider_attempts\".\"cached_input_tokens\" <= \"ai_provider_attempts\".\"input_tokens\""
+          "value": "\"ai_provider_attempts\".\"cached_input_tokens\" IS NULL OR (\"ai_provider_attempts\".\"input_tokens\" IS NOT NULL AND \"ai_provider_attempts\".\"cached_input_tokens\" <= \"ai_provider_attempts\".\"input_tokens\")"
+        },
+        "ai_provider_attempts_completion_check": {
+          "name": "ai_provider_attempts_completion_check",
+          "value": "\"ai_provider_attempts\".\"completed_at\" IS NULL OR \"ai_provider_attempts\".\"completed_at\" >= \"ai_provider_attempts\".\"started_at\""
         }
       },
       "isRLSEnabled": false
@@ -3104,6 +3352,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -3174,7 +3428,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"organization_invitations\".\"purpose\" = 'provisioning' AND \"organization_invitations\".\"revoked_at\" IS NULL",
+          "where": "\"organization_invitations\".\"purpose\" = 'provisioning' AND \"organization_invitations\".\"revoked_at\" IS NULL AND \"organization_invitations\".\"accepted_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -3226,6 +3480,18 @@
         "organization_invitations_delivery_check": {
           "name": "organization_invitations_delivery_check",
           "value": "\"organization_invitations\".\"delivery\" IN ('pending', 'sent', 'failed')"
+        },
+        "organization_invitations_email_check": {
+          "name": "organization_invitations_email_check",
+          "value": "\"organization_invitations\".\"email\" = lower(btrim(\"organization_invitations\".\"email\"))"
+        },
+        "organization_invitations_lifecycle_check": {
+          "name": "organization_invitations_lifecycle_check",
+          "value": "(\"organization_invitations\".\"revoked_at\" IS NULL OR \"organization_invitations\".\"accepted_at\" IS NULL)\n        AND (\"organization_invitations\".\"accepted_at\" IS NULL) = (\"organization_invitations\".\"accepted_by\" IS NULL)"
+        },
+        "organization_invitations_expiry_check": {
+          "name": "organization_invitations_expiry_check",
+          "value": "\"organization_invitations\".\"expires_at\" > \"organization_invitations\".\"created_at\""
         }
       },
       "isRLSEnabled": false
@@ -3419,7 +3685,7 @@
         },
         "recommendation_allocation_check": {
           "name": "recommendation_allocation_check",
-          "value": "\"recommendation_versions\".\"allocation_minor_units\" >= 0 AND \"recommendation_versions\".\"allocation_currency\" = 'EUR' AND ((\"recommendation_versions\".\"position\" = 'Defer' AND \"recommendation_versions\".\"allocation_minor_units\" = 0) OR (\"recommendation_versions\".\"position\" IN ('Fund', 'Fund with a condition') AND \"recommendation_versions\".\"allocation_minor_units\" > 0))"
+          "value": "\"recommendation_versions\".\"allocation_minor_units\" >= 0 AND \"recommendation_versions\".\"allocation_minor_units\" <> 'NaN' AND \"recommendation_versions\".\"allocation_currency\" = 'EUR' AND ((\"recommendation_versions\".\"position\" = 'Defer' AND \"recommendation_versions\".\"allocation_minor_units\" = 0) OR (\"recommendation_versions\".\"position\" IN ('Fund', 'Fund with a condition') AND \"recommendation_versions\".\"allocation_minor_units\" > 0))"
         },
         "recommendation_reasoning_check": {
           "name": "recommendation_reasoning_check",
@@ -3439,7 +3705,7 @@
         },
         "recommendation_provenance_check": {
           "name": "recommendation_provenance_check",
-          "value": "((\"recommendation_versions\".\"provenance_interface\" IS NULL AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (((\"recommendation_versions\".\"provenance_interface\" IN ('web', 'assistant') AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"provenance_interface\" = 'mcp' AND \"recommendation_versions\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
+          "value": "((\"recommendation_versions\".\"provenance_interface\" IS NULL AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"actor_user_id\" IS NOT NULL AND ((\"recommendation_versions\".\"provenance_interface\" IN ('web', 'assistant') AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"provenance_interface\" = 'mcp' AND \"recommendation_versions\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
       "isRLSEnabled": false
@@ -3654,6 +3920,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "review_assignments_membership_idx": {
+          "name": "review_assignments_membership_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "membership_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -3728,6 +4015,10 @@
         "review_assignment_submission": {
           "name": "review_assignment_submission",
           "value": "\"review_assignments\".\"status\" <> 'submitted' OR \"review_assignments\".\"assessment_id\" IS NOT NULL"
+        },
+        "review_assignments_email_check": {
+          "name": "review_assignments_email_check",
+          "value": "\"review_assignments\".\"email\" = lower(btrim(\"review_assignments\".\"email\"))"
         }
       },
       "isRLSEnabled": false
@@ -4025,6 +4316,24 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -4065,6 +4374,27 @@
           ],
           "isUnique": false,
           "where": "\"reviewer_messages\".\"status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "reviewer_messages_kind_time_idx": {
+          "name": "reviewer_messages_kind_time_idx",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4489,8 +4819,8 @@
           "method": "btree",
           "with": {}
         },
-        "ai_review_run_leases_admission_idx": {
-          "name": "ai_review_run_leases_admission_idx",
+        "ai_review_run_leases_run_idx": {
+          "name": "ai_review_run_leases_run_idx",
           "columns": [
             {
               "expression": "organization_id",
@@ -4499,7 +4829,13 @@
               "nulls": "last"
             },
             {
-              "expression": "admission_id",
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "case_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4538,6 +4874,15 @@
           "columnsTo": ["organization_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "ai_review_run_leases_run_fk": {
+          "name": "ai_review_run_leases_run_fk",
+          "tableFrom": "ai_review_run_leases",
+          "tableTo": "ai_review_runs",
+          "columnsFrom": ["organization_id", "run_id", "case_id"],
+          "columnsTo": ["organization_id", "run_id", "case_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -4546,7 +4891,13 @@
           "columns": ["organization_id", "run_id"]
         }
       },
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "ai_review_run_leases_admission_key": {
+          "name": "ai_review_run_leases_admission_key",
+          "nullsNotDistinct": false,
+          "columns": ["organization_id", "admission_id"]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -4683,6 +5034,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -4776,18 +5133,9 @@
           "name": "ai_review_runs_case_fk",
           "tableFrom": "ai_review_runs",
           "tableTo": "application_cases",
-          "columnsFrom": ["organization_id", "case_id"],
-          "columnsTo": ["organization_id", "id"],
+          "columnsFrom": ["organization_id", "round_id", "case_id"],
+          "columnsTo": ["organization_id", "round_id", "id"],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "ai_review_runs_round_fk": {
-          "name": "ai_review_runs_round_fk",
-          "tableFrom": "ai_review_runs",
-          "tableTo": "funding_rounds",
-          "columnsFrom": ["organization_id", "round_id"],
-          "columnsTo": ["organization_id", "id"],
-          "onDelete": "no action",
           "onUpdate": "no action"
         },
         "ai_review_runs_material_fk": {
@@ -4815,7 +5163,13 @@
           "columns": ["organization_id", "run_id"]
         }
       },
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "ai_review_runs_case_key": {
+          "name": "ai_review_runs_case_key",
+          "nullsNotDistinct": false,
+          "columns": ["organization_id", "run_id", "case_id"]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "ai_review_runs_provider_check": {
@@ -5073,6 +5427,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -5121,27 +5481,36 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "ai_reviews_run_idx": {
+          "name": "ai_reviews_run_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
-        "ai_reviews_organization_id_case_id_application_cases_organization_id_id_fk": {
-          "name": "ai_reviews_organization_id_case_id_application_cases_organization_id_id_fk",
-          "tableFrom": "ai_reviews",
-          "tableTo": "application_cases",
-          "columnsFrom": ["organization_id", "case_id"],
-          "columnsTo": ["organization_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "ai_reviews_organization_id_round_id_funding_rounds_organization_id_id_fk": {
-          "name": "ai_reviews_organization_id_round_id_funding_rounds_organization_id_id_fk",
-          "tableFrom": "ai_reviews",
-          "tableTo": "funding_rounds",
-          "columnsFrom": ["organization_id", "round_id"],
-          "columnsTo": ["organization_id", "id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "ai_reviews_case_id_application_version_material_versions_case_id_version_fk": {
           "name": "ai_reviews_case_id_application_version_material_versions_case_id_version_fk",
           "tableFrom": "ai_reviews",
@@ -5158,6 +5527,24 @@
           "columnsFrom": ["round_id", "criteria_version"],
           "columnsTo": ["round_id", "version"],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ai_reviews_case_fk": {
+          "name": "ai_reviews_case_fk",
+          "tableFrom": "ai_reviews",
+          "tableTo": "application_cases",
+          "columnsFrom": ["organization_id", "round_id", "case_id"],
+          "columnsTo": ["organization_id", "round_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_reviews_run_fk": {
+          "name": "ai_reviews_run_fk",
+          "tableFrom": "ai_reviews",
+          "tableTo": "ai_review_runs",
+          "columnsFrom": ["organization_id", "run_id", "case_id"],
+          "columnsTo": ["organization_id", "run_id", "case_id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -5458,6 +5845,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -5518,15 +5911,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "assessment_versions_organization_id_criteria_round_id_funding_rounds_organization_id_id_fk": {
-          "name": "assessment_versions_organization_id_criteria_round_id_funding_rounds_organization_id_id_fk",
-          "tableFrom": "assessment_versions",
-          "tableTo": "funding_rounds",
-          "columnsFrom": ["organization_id", "criteria_round_id"],
-          "columnsTo": ["organization_id", "id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "assessment_versions_case_id_assessment_id_assessments_case_id_id_fk": {
           "name": "assessment_versions_case_id_assessment_id_assessments_case_id_id_fk",
           "tableFrom": "assessment_versions",
@@ -5552,6 +5936,15 @@
           "columnsFrom": ["criteria_round_id", "criteria_version"],
           "columnsTo": ["round_id", "version"],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "assessment_versions_case_round_fk": {
+          "name": "assessment_versions_case_round_fk",
+          "tableFrom": "assessment_versions",
+          "tableTo": "application_cases",
+          "columnsFrom": ["organization_id", "criteria_round_id", "case_id"],
+          "columnsTo": ["organization_id", "round_id", "id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -5740,6 +6133,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "assessments_previous_key": {
+          "name": "assessments_previous_key",
+          "columns": [
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "previous_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"assessments\".\"previous_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5798,6 +6213,10 @@
         "assessments_position_check": {
           "name": "assessments_position_check",
           "value": "\"assessments\".\"position\" >= 0"
+        },
+        "assessments_previous_check": {
+          "name": "assessments_previous_check",
+          "value": "\"assessments\".\"previous_id\" IS NULL OR \"assessments\".\"previous_id\" <> \"assessments\".\"id\""
         }
       },
       "isRLSEnabled": false
@@ -5948,6 +6367,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -6041,24 +6466,6 @@
         }
       },
       "foreignKeys": {
-        "review_requests_organization_id_criteria_round_id_funding_rounds_organization_id_id_fk": {
-          "name": "review_requests_organization_id_criteria_round_id_funding_rounds_organization_id_id_fk",
-          "tableFrom": "review_requests",
-          "tableTo": "funding_rounds",
-          "columnsFrom": ["organization_id", "criteria_round_id"],
-          "columnsTo": ["organization_id", "id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "review_requests_organization_id_case_id_application_cases_organization_id_id_fk": {
-          "name": "review_requests_organization_id_case_id_application_cases_organization_id_id_fk",
-          "tableFrom": "review_requests",
-          "tableTo": "application_cases",
-          "columnsFrom": ["organization_id", "case_id"],
-          "columnsTo": ["organization_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "review_requests_organization_id_contact_id_contacts_organization_id_id_fk": {
           "name": "review_requests_organization_id_contact_id_contacts_organization_id_id_fk",
           "tableFrom": "review_requests",
@@ -6084,6 +6491,15 @@
           "columnsFrom": ["criteria_round_id", "criteria_version"],
           "columnsTo": ["round_id", "version"],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "review_requests_case_fk": {
+          "name": "review_requests_case_fk",
+          "tableFrom": "review_requests",
+          "tableTo": "application_cases",
+          "columnsFrom": ["organization_id", "criteria_round_id", "case_id"],
+          "columnsTo": ["organization_id", "round_id", "id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -6123,6 +6539,10 @@
         "review_requests_closed_cause_check": {
           "name": "review_requests_closed_cause_check",
           "value": "\"review_requests\".\"closed_cause\" is null or (\"review_requests\".\"closed_by_user_id\" is not null and \"review_requests\".\"closed_cause\" in ('application_withdrawn', 'round_ended'))"
+        },
+        "review_requests_closure_status_check": {
+          "name": "review_requests_closure_status_check",
+          "value": "(\"review_requests\".\"status\" <> 'outstanding' OR \"review_requests\".\"closed_by_user_id\" IS NULL)\n        AND (\"review_requests\".\"status\" <> 'cancelled' OR \"review_requests\".\"closed_by_user_id\" IS NOT NULL)\n        AND (\"review_requests\".\"status\" = 'cancelled' OR \"review_requests\".\"closed_cause\" IS NULL)"
         }
       },
       "isRLSEnabled": false
@@ -6397,6 +6817,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 1
+        },
+        "budget_previously_established": {
+          "name": "budget_previously_established",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -6477,7 +6904,7 @@
         },
         "funding_rounds_budget_check": {
           "name": "funding_rounds_budget_check",
-          "value": "\"funding_rounds\".\"budget_minor_units\" >= 0"
+          "value": "\"funding_rounds\".\"budget_minor_units\" >= 0 AND \"funding_rounds\".\"budget_minor_units\" <> 'NaN'"
         },
         "funding_rounds_decision_status_check": {
           "name": "funding_rounds_decision_status_check",
@@ -6486,6 +6913,10 @@
         "funding_rounds_criteria_version_check": {
           "name": "funding_rounds_criteria_version_check",
           "value": "\"funding_rounds\".\"criteria_version\" > 0"
+        },
+        "funding_rounds_budget_established_check": {
+          "name": "funding_rounds_budget_established_check",
+          "value": "\"funding_rounds\".\"budget_established\" = (\"funding_rounds\".\"budget_minor_units\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -6612,6 +7043,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -6624,6 +7061,12 @@
           "columns": [
             {
               "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -6740,7 +7183,13 @@
           "columns": ["conversation_id", "group_position", "position"]
         }
       },
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "assistant_actions_action_key": {
+          "name": "assistant_actions_action_key",
+          "nullsNotDistinct": false,
+          "columns": ["conversation_id", "action_id"]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "assistant_actions_group_position_check": {
@@ -6754,6 +7203,10 @@
         "assistant_actions_status_check": {
           "name": "assistant_actions_status_check",
           "value": "\"assistant_actions\".\"status\" IN ('waiting', 'approved', 'delivering', 'reviewing', 'succeeded', 'failed', 'stale', 'declined', 'stopped')"
+        },
+        "assistant_actions_action_id_check": {
+          "name": "assistant_actions_action_id_check",
+          "value": "length(btrim(\"assistant_actions\".\"action_id\")) > 0"
         }
       },
       "isRLSEnabled": false
@@ -6805,6 +7258,12 @@
           "columns": [
             {
               "expression": "assignment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "conversation_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -6987,35 +7446,7 @@
           }
         }
       },
-      "indexes": {
-        "assistant_sources_key_idx": {
-          "name": "assistant_sources_key_idx",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "citation_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "position",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "assistant_sources_conversation_id_assistant_conversations_id_fk": {
           "name": "assistant_sources_conversation_id_assistant_conversations_id_fk",
@@ -7033,12 +7464,22 @@
           "columns": ["conversation_id", "position"]
         }
       },
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "assistant_sources_key_idx": {
+          "name": "assistant_sources_key_idx",
+          "nullsNotDistinct": false,
+          "columns": ["conversation_id", "citation_key"]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "assistant_sources_position_check": {
           "name": "assistant_sources_position_check",
           "value": "\"assistant_sources\".\"position\" >= 0"
+        },
+        "assistant_sources_citation_key_check": {
+          "name": "assistant_sources_citation_key_check",
+          "value": "length(btrim(\"assistant_sources\".\"citation_key\")) > 0"
         }
       },
       "isRLSEnabled": false
@@ -7098,6 +7539,15 @@
           "columnsTo": ["conversation_id", "position"],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "assistant_message_citations_source_fk": {
+          "name": "assistant_message_citations_source_fk",
+          "tableFrom": "assistant_message_citations",
+          "tableTo": "assistant_sources",
+          "columnsFrom": ["conversation_id", "key"],
+          "columnsTo": ["conversation_id", "citation_key"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -7136,7 +7586,7 @@
         },
         "amount_micros": {
           "name": "amount_micros",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         }
@@ -7157,17 +7607,11 @@
           "method": "btree",
           "with": {}
         },
-        "ai_provider_spend_demo_time_idx": {
-          "name": "ai_provider_spend_demo_time_idx",
+        "ai_provider_spend_demo_organization_idx": {
+          "name": "ai_provider_spend_demo_organization_idx",
           "columns": [
             {
               "expression": "demo_organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "reserved_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

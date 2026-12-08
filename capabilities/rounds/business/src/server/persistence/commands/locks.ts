@@ -50,7 +50,7 @@ const readPreparationRound = async ({ tx, organizationId, roundId }: LockedFundi
       id: fundingRounds.id,
       organizationId: fundingRounds.organizationId,
       revision: fundingRounds.revision,
-      budgetEstablished: fundingRounds.budgetEstablished,
+      budgetPreviouslyEstablished: fundingRounds.budgetPreviouslyEstablished,
     })
     .from(fundingRounds)
     .where(and(eq(fundingRounds.organizationId, organizationId), eq(fundingRounds.id, roundId)));
@@ -67,7 +67,7 @@ const readPreparationRound = async ({ tx, organizationId, roundId }: LockedFundi
     organizationId: row.organizationId,
     revision: row.revision,
     round: decodeRound(snapshot),
-    budgetEstablished: row.budgetEstablished,
+    budgetPreviouslyEstablished: row.budgetPreviouslyEstablished,
   };
 };
 

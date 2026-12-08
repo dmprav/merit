@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 import { enumCheck, nonNegativeCheck, recordedAt } from "@merit/db/schema";
 
@@ -42,6 +42,10 @@ export const aiProviderAttempts = pgTable(
     enumCheck("ai_provider_attempts_provider_check", t.provider, aiProviderIds),
     enumCheck("ai_provider_attempts_outcome_check", t.outcome, providerAttemptOutcomes),
     check(
+      "ai_provider_attempts_completion_check",
+      sql`${t.completedAt} IS NULL OR ${t.completedAt} >= ${t.startedAt}`,
+    ),
+    check(
       "ai_provider_attempts_origin_check",
       sql`(${t.feature} = 'assistant' AND ${t.conversationId} IS NOT NULL AND ${t.turnNumber} IS NOT NULL AND ${t.turnNumber} > 0 AND ${t.runId} IS NULL)
         OR (${t.feature} = 'ai_review' AND ${t.runId} IS NOT NULL AND ${t.conversationId} IS NULL AND ${t.turnNumber} IS NULL)`,
@@ -67,7 +71,7 @@ export const aiProviderAttempts = pgTable(
     nonNegativeCheck("ai_provider_attempts_cached_check", t.cachedInputTokens),
     check(
       "ai_provider_attempts_cached_input_check",
-      sql`${t.cachedInputTokens} <= ${t.inputTokens}`,
+      sql`${t.cachedInputTokens} IS NULL OR (${t.inputTokens} IS NOT NULL AND ${t.cachedInputTokens} <= ${t.inputTokens})`,
     ),
   ],
 );
@@ -82,11 +86,11 @@ export const aiProviderSpend = pgTable(
       onDelete: "set null",
     }),
     reservedAt: recordedAt("reserved_at"),
-    amountMicros: integer("amount_micros").notNull(),
+    amountMicros: bigint("amount_micros", { mode: "bigint" }).notNull(),
   },
   (t) => [
     index("ai_provider_spend_time_idx").on(t.reservedAt),
-    index("ai_provider_spend_demo_time_idx").on(t.demoOrganizationId, t.reservedAt),
+    index("ai_provider_spend_demo_organization_idx").on(t.demoOrganizationId),
     nonNegativeCheck("ai_provider_spend_amount_check", t.amountMicros),
   ],
 );

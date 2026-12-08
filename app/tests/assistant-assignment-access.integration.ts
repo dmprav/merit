@@ -212,6 +212,37 @@ it("closes an invitation chat even when the invitation is reinstated before reop
   expect(await s.store.list(reviewer, workspaceSlug)).toEqual({ entries: [], next: null });
 });
 
+it("invalidates assignment history chats when ended-round access is revoked", async ({
+  database,
+  reviewerScenario: { address },
+  scenario: s,
+}) => {
+  expect(await s.respond("accept", 0)).toMatchObject({ status: "ok" });
+  const chat = await s.store.create(reviewer, workspaceSlug, {
+    status: "awaiting_approval",
+    state: {
+      ...initialState(),
+      dependencies: [{ kind: "assignment", assignmentId: s.assignmentId, evidence: false }],
+    },
+  });
+  await database.client.query(
+    `UPDATE funding_rounds SET ended_at = now()
+     WHERE id = (SELECT round_id FROM application_cases WHERE id = $1)`,
+    [address.publicId],
+  );
+
+  await database.client.query(
+    "UPDATE review_assignments SET access_revoked_at = now() WHERE id = $1",
+    [s.assignmentId],
+  );
+
+  const { rows } = await database.client.query(
+    "SELECT status, revision FROM assistant_conversations WHERE id = $1",
+    [chat.id],
+  );
+  expect(rows).toEqual([{ status: "unavailable", revision: chat.revision + 1 }]);
+});
+
 it("keeps an evidence chat unavailable after a conflict is cleared and the reviewer accepts again", async ({
   scenario: s,
 }) => {

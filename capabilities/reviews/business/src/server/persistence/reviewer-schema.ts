@@ -15,7 +15,13 @@ import {
 
 import { applicationCases } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, nonNegativeCheck, optimisticRevision, sqlStringList } from "@merit/db/schema";
+import {
+  enumCheck,
+  nonNegativeCheck,
+  normalizedEmailCheck,
+  optimisticRevision,
+  sqlStringList,
+} from "@merit/db/schema";
 
 import { assessmentPositions } from "../../domain/review-state";
 import {
@@ -54,6 +60,7 @@ export const reviewAssignments = pgTable(
   },
   (t) => [
     unique("review_assignments_request_key").on(t.caseId, t.requestId),
+    normalizedEmailCheck("review_assignments_email_check", t.email),
     foreignKey({
       columns: [t.organizationId, t.caseId],
       foreignColumns: [applicationCases.organizationId, applicationCases.id],
@@ -77,6 +84,7 @@ export const reviewAssignments = pgTable(
       sql`${t.status} <> 'submitted' OR ${t.assessmentId} IS NOT NULL`,
     ),
     index("review_assignments_case_idx").on(t.organizationId, t.caseId),
+    index("review_assignments_membership_idx").on(t.organizationId, t.membershipId),
     index("review_assignments_manager_idx").on(t.managerUserId),
     index("review_assignments_assessment_idx").on(t.caseId, t.assessmentId),
     index("review_assignments_reviewer").on(t.reviewerUserId),
@@ -170,7 +178,8 @@ export const reviewerMessages = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index("reviewer_messages_assignment").on(t.assignmentId),
+    index("reviewer_messages_assignment").on(t.assignmentId, t.kind, t.createdAt, t.id),
+    index("reviewer_messages_kind_time_idx").on(t.kind, t.createdAt),
     index("reviewer_messages_delivery_manager").on(t.deliveryManagerUserId, t.assignmentId),
     index("reviewer_messages_pending")
       .on(t.id)

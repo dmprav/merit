@@ -1,7 +1,35 @@
-import { expect, test } from "vite-plus/test";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
+import { assert, expect, test } from "vite-plus/test";
 
-import { organizations } from "@merit/organizations/schema";
+import {
+  applicationCases,
+  applicationPdfs,
+  materialVersions,
+  pendingFileDeletions,
+} from "@merit/applications/schema";
+import {
+  assistantActions,
+  assistantConversations,
+  assistantDependencies,
+  assistantMessageCitations,
+  assistantSources,
+} from "@merit/assistant/schema";
+import { auditEvents } from "@merit/audit/schema";
+import { guestSessions } from "@merit/auth/schema";
+import { committeeDecisionVersions, decisionConditionConfirmations } from "@merit/decisions/schema";
+import { memberships, organizations, providerAdmissions } from "@merit/organizations/schema";
 import { publicIdSchema } from "@merit/public-id";
+import { recommendationVersions } from "@merit/recommendations/schema";
+import { reviewAssignments, reviewerMessages } from "@merit/reviews/participation-schema";
+import {
+  aiReviewRunLeases,
+  aiReviewRuns,
+  aiReviews,
+  assessments,
+  assessmentVersions,
+  reviewRequests,
+} from "@merit/reviews/schema";
+import { fundingRounds } from "@merit/rounds/schema";
 import { databaseTest as it } from "@merit/test-support/database";
 
 it("generates public IDs accepted by the shared contract", async ({ database }) => {
@@ -170,47 +198,115 @@ it("enforces SQL CHECK constraints on status, kind, role, and delivery columns",
   expect(uncheckedColumns.rows).toEqual([]);
 });
 
+it("installs the declared constraints and indexes in the baseline", async ({ database }) => {
+  const { rows } = await database.client.query<{ table_name: string; name: string }>(`
+    SELECT c.relname AS table_name, con.conname AS name
+    FROM pg_constraint con
+    JOIN pg_class c ON c.oid = con.conrelid
+    WHERE con.connamespace = 'public'::regnamespace
+    UNION ALL
+    SELECT tablename, indexname FROM pg_indexes WHERE schemaname = 'public'
+  `);
+  const installed = new Set(rows.map(({ table_name, name }) => `${table_name}.${name}`));
+  const tables = [
+    applicationCases,
+    applicationPdfs,
+    pendingFileDeletions,
+    assistantActions,
+    assistantConversations,
+    assistantDependencies,
+    assistantMessageCitations,
+    assistantSources,
+    auditEvents,
+    committeeDecisionVersions,
+    decisionConditionConfirmations,
+    guestSessions,
+    memberships,
+    organizations,
+    providerAdmissions,
+    aiReviewRuns,
+    aiReviews,
+    aiReviewRunLeases,
+    reviewAssignments,
+    reviewerMessages,
+    reviewRequests,
+    assessments,
+    assessmentVersions,
+  ];
+  const declared = tables.flatMap((table) => {
+    const config = getTableConfig(table);
+    // PostgreSQL truncates these ASCII identifiers at 63 bytes.
+    return [
+      ...config.checks.map(({ name }) => name),
+      ...config.uniqueConstraints.map((constraint) => constraint.getName()),
+      ...config.foreignKeys.map((key) => key.getName()),
+      ...config.indexes.map(({ config: index }) => index.name),
+    ]
+      .filter((name) => name !== undefined)
+      .map((name) => `${config.name}.${name.slice(0, 63)}`);
+  });
+
+  expect(declared.filter((name) => !installed.has(name))).toEqual([]);
+});
+
+test.each([
+  {
+    table: fundingRounds,
+    column: fundingRounds.budgetMinorUnits,
+    constraint: "funding_rounds_budget_check",
+  },
+  {
+    table: materialVersions,
+    column: materialVersions.requestedMinorUnits,
+    constraint: "material_requested_check",
+  },
+  {
+    table: recommendationVersions,
+    column: recommendationVersions.allocationMinorUnits,
+    constraint: "recommendation_allocation_check",
+  },
+])("generates a nonnegative, NaN-rejecting Drizzle CHECK for $constraint", (entry) => {
+  const { checks, name } = getTableConfig(entry.table);
+  const check = checks.find((candidate) => candidate.name === entry.constraint);
+  assert(check);
+  const qualifiedColumn = `"${name}"."${entry.column.name}"`;
+
+  expect(new PgDialect().sqlToQuery(check.value).sql).toContain(
+    `${qualifiedColumn} >= 0 AND ${qualifiedColumn} <> 'NaN'`,
+  );
+});
+
 it("stores committed money as constrained numeric(30,0) minor units and checks currency columns", async ({
   database,
 }) => {
-  const invalidMoneyColumns = await database.client.query<{
+  const moneyColumns = await database.client.query<{
     table_name: string;
     column_name: string;
     column_type: string;
-    has_check: boolean;
+    checks: string[];
   }>(`
     SELECT
       c.relname AS table_name,
-      a.attname AS column_name,
+      quote_ident(a.attname) AS column_name,
       format_type(a.atttypid, a.atttypmod) AS column_type,
-      EXISTS (
-        SELECT 1
+      ARRAY(
+        SELECT pg_get_constraintdef(con.oid)
         FROM pg_constraint con
         WHERE con.conrelid = c.oid
           AND con.contype = 'c'
+          AND con.convalidated
           AND a.attnum = ANY(con.conkey)
-      ) AS has_check
+        ORDER BY con.conname
+      ) AS checks
     FROM pg_attribute a
     JOIN pg_class c ON c.oid = a.attrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
-      AND c.relkind = 'r'
+      AND c.relkind IN ('r', 'p')
       AND a.attnum > 0
       AND NOT a.attisdropped
       AND (
-        (
-          a.attname ~ '_minor_units$'
-          AND (
-            format_type(a.atttypid, a.atttypmod) <> 'numeric(30,0)'
-            OR NOT EXISTS (
-              SELECT 1
-              FROM pg_constraint con
-              WHERE con.conrelid = c.oid
-                AND con.contype = 'c'
-                AND a.attnum = ANY(con.conkey)
-            )
-          )
-        )
+        a.attname ~ '_minor_units$'
         OR (
           a.attname ~ '(^|_)(amount|budget|allocation|grant_amount|eur|cents)(_|$)'
           AND format_type(a.atttypid, a.atttypmod) IN ('real', 'double precision')
@@ -277,13 +373,19 @@ it("stores committed money as constrained numeric(30,0) minor units and checks c
     [otherCurrencyCode],
   );
 
-  expect(invalidMoneyColumns.rows).toEqual([]);
+  expect(
+    moneyColumns.rows.filter(
+      ({ column_name, column_type, checks }) =>
+        column_type !== "numeric(30,0)" ||
+        !checks.some((check) => rejectsMoneyNaN(column_name, check)),
+    ),
+  ).toEqual([]);
   expect(uncheckedCurrencyColumns.rows).toEqual([]);
   expect(nonEuroCurrencyChecks.rows).toEqual([]);
   expect(admitsUsd.rows).toEqual([{ matches: true }]);
 });
 
-it("enables row-level security with at least one policy on every tenant-scoped table", async ({
+it("enables row-level security on every public table outside the runtime allowlist", async ({
   database,
 }) => {
   const unprotectedTables = await database.client.query<{
@@ -299,20 +401,14 @@ it("enables row-level security with at least one policy on every tenant-scoped t
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
       AND c.relkind IN ('r', 'p')
-      AND (
-        c.relname = 'organizations'
-        OR EXISTS (
-          SELECT 1
-          FROM pg_attribute a
-          WHERE a.attrelid = c.oid
-            AND a.attnum > 0
-            AND NOT a.attisdropped
-            AND a.attname = 'organization_id'
-        )
-      )
+      -- Keep this list aligned with createRuntimeDatabasePool.
+      AND c.relname NOT IN ('app_users', 'guest_sessions', 'access_requests',
+                            'access_request_limits', 'demo_entry_limits', 'pending_file_deletions')
       AND (
         NOT c.relrowsecurity
-        OR NOT EXISTS (SELECT 1 FROM pg_policy pol WHERE pol.polrelid = c.oid)
+        -- These tables intentionally use RLS's default-deny behavior.
+        OR (c.relname NOT IN ('version_recordings', 'ai_provider_spend')
+          AND NOT EXISTS (SELECT 1 FROM pg_policy pol WHERE pol.polrelid = c.oid))
       )
     ORDER BY c.relname
   `);
@@ -320,48 +416,73 @@ it("enables row-level security with at least one policy on every tenant-scoped t
   expect(unprotectedTables.rows).toEqual([]);
 });
 
-// RLS policies evaluate these two scope helpers directly under the calling role;
+// RLS policies evaluate these scope helpers directly under the calling role;
 // every other SECURITY DEFINER function must revoke PUBLIC execute explicitly.
 const PUBLIC_RLS_SCOPE_HELPERS = new Set([
   "merit_onboarding_ids()",
   "merit_workspace_ids()",
-  "merit_assignment_context()",
+  "merit_workspace_membership()",
+  "merit_assignment_context(boolean)",
   "merit_reviewer_assignment_ids()",
   "merit_managed_assignment_ids()",
-  "merit_live_invitation(text)",
+  "merit_live_invitation(text,text,text,text)",
 ]);
 
-it("pins search_path and revokes PUBLIC execute on every SECURITY DEFINER function", async ({
+it("pins search_path on Merit routines and restricts PUBLIC execute on SECURITY DEFINER functions", async ({
   database,
 }) => {
-  const definerFunctions = await database.client.query<{
+  const { rows } = await database.client.query<{
     function_name: string;
-    has_search_path: boolean;
+    search_path: string | null;
+    security_definer: boolean;
     public_executable: boolean;
   }>(`
     SELECT
       p.oid::regprocedure::text AS function_name,
-      EXISTS (
-        SELECT 1
-        FROM unnest(coalesce(p.proconfig, ARRAY[]::text[])) AS cfg
-        WHERE cfg LIKE 'search_path=%'
-      ) AS has_search_path,
+      (
+        SELECT right(cfg, -length('search_path='))
+        FROM unnest(p.proconfig) AS cfg
+        WHERE starts_with(cfg, 'search_path=')
+      ) AS search_path,
+      p.prosecdef AS security_definer,
       has_function_privilege('public', p.oid, 'EXECUTE') AS public_executable
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
-      AND p.prosecdef
+      AND p.prokind IN ('f', 'p', 'w')
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_depend d
+        WHERE d.classid = 'pg_proc'::regclass
+          AND d.objid = p.oid
+          AND d.refclassid = 'pg_extension'::regclass
+          AND d.deptype = 'e'
+      )
     ORDER BY function_name
   `);
 
-  const unsafeFunctions = definerFunctions.rows.filter(
+  const unsafeFunctions = rows.filter(
     (fn) =>
-      !fn.has_search_path ||
-      (fn.public_executable && !PUBLIC_RLS_SCOPE_HELPERS.has(fn.function_name)),
+      fn.search_path !== "pg_catalog, pg_temp" ||
+      (fn.security_definer &&
+        fn.public_executable &&
+        !PUBLIC_RLS_SCOPE_HELPERS.has(fn.function_name)),
   );
 
-  expect(definerFunctions.rows.length).toBeGreaterThan(0);
+  expect(rows.length).toBeGreaterThan(0);
   expect(unsafeFunctions).toEqual([]);
+});
+
+it("uses the statement clock for pending reviewer message discovery", async ({ database }) => {
+  const { rows } = await database.client.query<{ volatility: string; source: string }>(`
+    SELECT provolatile AS volatility, prosrc AS source
+    FROM pg_proc
+    WHERE oid = 'public.merit_pending_reviewer_messages(integer, uuid)'::regprocedure
+  `);
+
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.volatility).toBe("s");
+  expect(rows[0]?.source).toContain("statement_timestamp()");
+  expect(rows[0]?.source).not.toContain("clock_timestamp()");
 });
 
 // `memberships.version` is a 0-based optimistic revision counter; all other `version`
@@ -441,14 +562,40 @@ const splitTopLevelAnd = (expr: string): string[] => {
   return parts;
 };
 
+const checkConjuncts = (checkDef: string) =>
+  splitTopLevelAnd(stripOuterParens(checkDef.replace(/^CHECK\s*/iu, ""))).map(stripOuterParens);
+
+const rejectsMoneyNaN = (column: string, checkDef: string) => {
+  const rejectsNaN = `${column} <> 'NaN'::numeric`;
+  const nullBranch = `(${column} IS NULL) OR `;
+  return checkConjuncts(checkDef).some(
+    (conjunct) =>
+      conjunct === rejectsNaN ||
+      (conjunct.startsWith(nullBranch) &&
+        checkConjuncts(conjunct.slice(nullBranch.length)).includes(rejectsNaN)),
+  );
+};
+
+test("allows a null-only bypass of a money NaN guard", () => {
+  const rejection = "amount_minor_units <> 'NaN'::numeric";
+  expect(rejectsMoneyNaN("amount_minor_units", `CHECK ((${rejection}))`)).toBe(true);
+  expect(
+    rejectsMoneyNaN(
+      "amount_minor_units",
+      `CHECK (((amount_minor_units IS NULL) OR (${rejection})))`,
+    ),
+  ).toBe(true);
+  expect(rejectsMoneyNaN("amount_minor_units", `CHECK (((allow_any) OR (${rejection})))`)).toBe(
+    false,
+  );
+});
+
 const satisfiesLowerBound = (column: string, checkDef: string, requiresPositive: boolean) => {
-  const withoutPrefix = checkDef.replace(/^CHECK\s*/iu, "").trim();
-  const body = stripOuterParens(withoutPrefix);
   const quotedCol = `"?${column}"?`;
   const boundPattern = requiresPositive
     ? new RegExp(`^${quotedCol}\\s*>\\s*0$`, "iu")
     : new RegExp(`^${quotedCol}\\s*(?:>=\\s*0|>\\s*0)$`, "iu");
-  return splitTopLevelAnd(body).some((conjunct) => boundPattern.test(stripOuterParens(conjunct)));
+  return checkConjuncts(checkDef).some((conjunct) => boundPattern.test(conjunct));
 };
 
 test("recognizes top-level lower bounds while rejecting OR bypasses and ignoring quoted parens", () => {
@@ -564,9 +711,7 @@ it("enforces provenance CHECK semantics on every interface and client ID pair", 
   ).toEqual([]);
 });
 
-it("enforces bounds on integer version/revision/position columns and keeps audit_events immutable", async ({
-  database,
-}) => {
+it("enforces bounds on integer version/revision/position columns", async ({ database }) => {
   const counterColumns = await database.client.query<{
     table_name: string;
     column_name: string;
@@ -637,24 +782,89 @@ it("enforces bounds on integer version/revision/position columns and keeps audit
     );
   });
 
-  const auditImmutabilityTriggers = await database.client.query<{ trigger_name: string }>(`
-    SELECT tg.tgname AS trigger_name
-    FROM pg_trigger tg
-    JOIN pg_class c ON c.oid = tg.tgrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public'
-      AND c.relname = 'audit_events'
-      AND NOT tg.tgisinternal
-      AND tg.tgenabled IN ('O', 'A')
-      AND (tg.tgtype & 2) <> 0
-      AND (tg.tgtype & 8) <> 0
-      AND (tg.tgtype & 16) <> 0
-    ORDER BY tg.tgname
-  `);
-
   expect(counterColumns.rows.length).toBeGreaterThan(0);
   expect(uncheckedCounterColumns).toEqual([]);
-  expect(auditImmutabilityTriggers.rows.length).toBeGreaterThan(0);
+});
+
+it("guards audit events and immutable grantmaking and AI review records with row triggers", async ({
+  database,
+}) => {
+  // pg_trigger.tgtype flags for row triggers before changes and after child inserts.
+  const beforeUpdateOrDelete = 1 | 2 | 8 | 16;
+  const beforeInsertUpdateOrDelete = beforeUpdateOrDelete | 4;
+  const afterInsert = 1 | 4;
+  const versionChildren = [
+    "assessment_version_observations",
+    "criteria_version_items",
+    "material_version_answers",
+    "material_version_evidence",
+  ];
+  const expectedTriggers = [
+    {
+      functionName: "audit_preserve_event",
+      type: beforeUpdateOrDelete,
+      tables: ["audit_events"],
+    },
+    {
+      functionName: "grantmaking_preserve_version",
+      type: beforeUpdateOrDelete,
+      tables: [
+        ...versionChildren,
+        "assessment_versions",
+        "committee_decision_versions",
+        "criteria_versions",
+        "decision_condition_confirmations",
+        "material_versions",
+        "recommendation_versions",
+      ],
+    },
+    {
+      functionName: "grantmaking_preserve_version",
+      type: afterInsert,
+      tables: versionChildren,
+    },
+    {
+      functionName: "ai_reviews_preserve",
+      type: beforeUpdateOrDelete,
+      tables: ["ai_reviews"],
+    },
+    {
+      functionName: "ai_reviews_preserve",
+      type: beforeInsertUpdateOrDelete,
+      tables: [
+        "ai_review_citations",
+        "ai_review_items",
+        "ai_review_questions",
+        "ai_review_sections",
+      ],
+    },
+  ];
+  const { rows } = await database.client.query<{
+    table_name: string;
+    function_name: string;
+    trigger_type: number;
+  }>(`
+    SELECT c.relname AS table_name, p.proname AS function_name, tg.tgtype AS trigger_type
+    FROM pg_trigger tg
+    JOIN pg_class c ON c.oid = tg.tgrelid
+    JOIN pg_proc p ON p.oid = tg.tgfoid
+    WHERE c.relnamespace = 'public'::regnamespace
+      AND p.pronamespace = 'public'::regnamespace
+      AND NOT tg.tgisinternal
+      AND tg.tgenabled IN ('O', 'A')
+      AND tg.tgqual IS NULL
+      AND tg.tgattr = ''::int2vector
+  `);
+
+  for (const { functionName, type, tables } of expectedTriggers) {
+    expect(
+      rows
+        .filter((row) => row.function_name === functionName && row.trigger_type === type)
+        .map((row) => row.table_name)
+        .sort(),
+      `${functionName}, pg_trigger.tgtype = ${type}`,
+    ).toEqual(tables.toSorted());
+  }
 });
 
 it("requires demo lifetime and seed metadata at the database boundary", async ({ db }) => {
@@ -728,6 +938,403 @@ reviewTest("rejects negative review revisions", async ({ reviewCases }) => {
   await expect(
     reviewCases.query("UPDATE review_states SET revision=-1 WHERE case_id='reviewed'"),
   ).rejects.toThrow("review_states_revision_check");
+});
+
+reviewTest("rejects records tied to a case from another round", async ({ reviewCases }) => {
+  await reviewCases.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+  await reviewCases.query("BEGIN");
+  await reviewCases.query(`
+    INSERT INTO funding_rounds (id, organization_id, manager_name, title, purpose, snapshot_date, decision_status, criteria_version)
+    VALUES ('round-2', 'alder', 'Dana', 'Other round', 'Purpose', '2026-11-01', 'open', 1)
+  `);
+  await reviewCases.query(
+    "INSERT INTO criteria_versions (round_id, version) VALUES ('round-2', 1)",
+  );
+  await reviewCases.query("COMMIT");
+  await reviewCases.query(
+    "INSERT INTO contacts (organization_id, name) VALUES ('alder', 'Reviewer')",
+  );
+  await reviewCases.query(`
+    INSERT INTO assessments (organization_id, case_id, id, contact_id, reviewer, position)
+    SELECT 'alder', 'reviewed', gen_random_uuid(), id, name, 0 FROM contacts
+  `);
+
+  const insertRun = (round: string, caseId = "reviewed") =>
+    reviewCases.query<{ run_id: string }>(
+      `INSERT INTO ai_review_runs (organization_id, run_id, case_id, round_id, application_version,
+          criteria_version, user_id, provenance_interface, provider, model, state)
+       VALUES ('alder', gen_random_uuid(), $2, $1, 1, 1, 'manager', 'web', 'openai', 'model', 'saved')
+       RETURNING run_id`,
+      [round, caseId],
+    );
+
+  const run = (await insertRun("round-1")).rows[0];
+  assert(run);
+
+  const cases = [
+    [
+      "application_pdfs_case_fk",
+      `
+      INSERT INTO application_pdfs (organization_id, round_id, case_id, uploader_id, filename, byte_length, sample, attached_at)
+      VALUES ('alder', 'round-2', 'reviewed', 'manager', 'proposal.pdf', 100, 'proposal', now())
+    `,
+    ],
+    [
+      "review_requests_case_fk",
+      `
+      INSERT INTO review_requests (organization_id, case_id, id, contact_id, reviewer, material_version,
+        criteria_round_id, criteria_version, status, position)
+      SELECT 'alder', 'reviewed', gen_random_uuid(), id, name, 1, 'round-2', 1, 'outstanding', 0 FROM contacts
+    `,
+    ],
+    [
+      "assessment_versions_case_round_fk",
+      `
+      INSERT INTO assessment_versions (organization_id, case_id, assessment_id, version, criteria_round_id,
+        criteria_version, reasoning, note)
+      SELECT 'alder', 'reviewed', id, 1, 'round-2', 1, 'Judgment', '' FROM assessments
+    `,
+    ],
+  ] as const;
+  for (const [constraint, statement] of cases) {
+    await expect(reviewCases.query(statement)).rejects.toMatchObject({ constraint });
+  }
+  await expect(insertRun("round-2")).rejects.toMatchObject({
+    constraint: "ai_review_runs_case_fk",
+  });
+
+  const insertReview = (round: string, runId: string) =>
+    reviewCases.query(
+      `INSERT INTO ai_reviews (organization_id, run_id, case_id, round_id, application_version, criteria_version,
+          provider, model, run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units,
+          amount_currency, reasoning)
+       VALUES ('alder', $1, 'reviewed', $2, 1, 1, 'openai', 'model', 'manager', 'Dana', 'web', 'Fund', 1, 'EUR', 'Judgment')`,
+      [runId, round],
+    );
+
+  await expect(insertReview("round-2", run.run_id)).rejects.toMatchObject({
+    constraint: "ai_reviews_case_fk",
+  });
+  await expect(insertReview("round-1", crypto.randomUUID())).rejects.toMatchObject({
+    constraint: "ai_reviews_run_fk",
+  });
+  const otherCaseRun = (await insertRun("round-1", "empty")).rows[0];
+  assert(otherCaseRun);
+  await expect(insertReview("round-1", otherCaseRun.run_id)).rejects.toMatchObject({
+    constraint: "ai_reviews_run_fk",
+  });
+});
+
+reviewTest(
+  "checks PDF keys and attachment dates while permitting staging",
+  async ({ reviewCases }) => {
+    await reviewCases.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+    const pdf = await reviewCases.query<{ id: string }>(`
+    INSERT INTO application_pdfs (organization_id, round_id, case_id, uploader_id, filename, byte_length, sample)
+    VALUES ('alder', 'round-1', 'reviewed', 'manager', 'proposal.pdf', 100, 'proposal') RETURNING id
+  `);
+    const row = pdf.rows[0];
+    assert(row);
+    await expect(
+      reviewCases.query(
+        "UPDATE application_pdfs SET attached_at = created_at - interval '1 second' WHERE id = $1",
+        [row.id],
+      ),
+    ).rejects.toMatchObject({ constraint: "application_pdfs_attachment_check" });
+    await expect(
+      reviewCases.query(`
+      INSERT INTO application_pdfs (organization_id, round_id, uploader_id, filename, byte_length, object_key, sha256)
+      VALUES ('alder', 'round-1', 'manager', 'proposal.pdf', 100, 'files/invalid', repeat('a', 64))
+    `),
+    ).rejects.toMatchObject({ constraint: "application_pdfs_object_key_check" });
+  },
+);
+
+reviewTest(
+  "links AI review leases to runs and reserves each admission once",
+  async ({ reviewCases }) => {
+    await reviewCases.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+    const { rows } = await reviewCases.query<{ run_id: string }>(`
+    INSERT INTO ai_review_runs (organization_id, run_id, case_id, round_id, application_version,
+      criteria_version, user_id, provenance_interface, provider, model, state)
+    SELECT 'alder', gen_random_uuid(), 'reviewed', 'round-1', 1, 1, 'manager', 'web', 'openai', 'model', 'running'
+    FROM generate_series(1,2) RETURNING run_id
+  `);
+    const [first, second] = rows;
+    assert(first && second);
+    await reviewCases.query(`
+    INSERT INTO provider_admissions (organization_id, user_id, kind, started_at)
+    VALUES ('alder', 'manager', 'ai_review', now())
+  `);
+
+    const lease = (id: string, caseId = "reviewed") =>
+      reviewCases.query(
+        `INSERT INTO ai_review_run_leases (organization_id, run_id, case_id, user_id, admission_id, claimed_at)
+     SELECT 'alder', $1, $2, 'manager', id, now() FROM provider_admissions`,
+        [id, caseId],
+      );
+
+    await expect(lease(crypto.randomUUID())).rejects.toMatchObject({
+      constraint: "ai_review_run_leases_run_fk",
+    });
+    await expect(lease(first.run_id, "empty")).rejects.toMatchObject({
+      constraint: "ai_review_run_leases_run_fk",
+    });
+    await lease(first.run_id);
+    await expect(lease(second.run_id)).rejects.toMatchObject({
+      constraint: "ai_review_run_leases_admission_key",
+    });
+    await reviewCases.query("DELETE FROM ai_review_runs WHERE run_id = $1", [first.run_id]);
+    expect((await reviewCases.query("SELECT run_id FROM ai_review_run_leases")).rows).toEqual([]);
+  },
+);
+
+reviewTest(
+  "enforces closure attribution and causes on review requests",
+  async ({ reviewCases }) => {
+    await reviewCases.query(
+      "INSERT INTO contacts (organization_id, name) VALUES ('alder', 'Reviewer')",
+    );
+    await reviewCases.query(`
+    INSERT INTO review_requests (organization_id, case_id, id, contact_id, reviewer, material_version,
+      criteria_round_id, criteria_version, status, position)
+    SELECT 'alder', 'reviewed', gen_random_uuid(), id, name, 1, 'round-1', 1, 'outstanding', 0 FROM contacts
+  `);
+    const closure =
+      "closed_by_user_id = 'manager', closed_by_name = 'Dana', closed_by_recorded_at = now()";
+    for (const change of [
+      closure,
+      "status = 'cancelled'",
+      `status = 'received', closed_cause = 'round_ended', ${closure}`,
+    ]) {
+      await expect(reviewCases.query(`UPDATE review_requests SET ${change}`)).rejects.toMatchObject(
+        {
+          constraint: "review_requests_closure_status_check",
+        },
+      );
+    }
+    await reviewCases.query("UPDATE review_requests SET status = 'received'");
+  },
+);
+
+reviewTest("prevents self-links and forks in assessment history", async ({ reviewCases }) => {
+  await reviewCases.query(
+    "INSERT INTO contacts (organization_id, name) VALUES ('alder', 'Reviewer')",
+  );
+
+  const addAssessment = (id: string, previous: string | null) =>
+    reviewCases.query(
+      `INSERT INTO assessments (organization_id, case_id, id, previous_id, contact_id, reviewer, position)
+       SELECT 'alder', 'reviewed', $1, $2, id, name, 0 FROM contacts`,
+      [id, previous],
+    );
+
+  const first = crypto.randomUUID();
+  await expect(addAssessment(first, first)).rejects.toMatchObject({
+    constraint: "assessments_previous_check",
+  });
+  await addAssessment(first, null);
+  await addAssessment(crypto.randomUUID(), first);
+  await expect(addAssessment(crypto.randomUUID(), first)).rejects.toMatchObject({
+    constraint: "assessments_previous_key",
+  });
+});
+
+reviewTest(
+  "ties the current budget flag to the amount even after clearing a budget",
+  async ({ reviewCases }) => {
+    for (const change of ["budget_minor_units = 0", "budget_established = true"]) {
+      await expect(reviewCases.query(`UPDATE funding_rounds SET ${change}`)).rejects.toMatchObject({
+        constraint: "funding_rounds_budget_established_check",
+      });
+    }
+    await reviewCases.query(
+      "UPDATE funding_rounds SET budget_minor_units = 0, budget_established = true",
+    );
+    await reviewCases.query(
+      "UPDATE funding_rounds SET budget_minor_units = NULL, budget_established = false",
+    );
+  },
+);
+
+reviewTest(
+  "allows condition confirmations only for conditional decisions",
+  async ({ reviewCases }) => {
+    await reviewCases.query(`
+    INSERT INTO committee_decision_versions
+      (case_id, revision, outcome, amount_minor_units, conditions, reason, decided_by, decision_date, actor_name)
+    VALUES ('reviewed', 1, 'Fund', 1, NULL, 'Reason', 'Committee', '2026-11-02', 'Dana'),
+      ('empty', 1, 'Fund with conditions', 1, 'Match funding', 'Reason', 'Committee', '2026-11-02', 'Dana')
+  `);
+    await expect(
+      reviewCases.query(`
+    INSERT INTO decision_condition_confirmations (case_id, decision_revision) VALUES ('reviewed', 1)
+  `),
+    ).rejects.toMatchObject({ constraint: "decision_condition_confirmations_decision_fk" });
+    await expect(
+      reviewCases.query(`
+    INSERT INTO decision_condition_confirmations (case_id, decision_revision, outcome) VALUES ('reviewed', 1, 'Fund')
+  `),
+    ).rejects.toMatchObject({ constraint: "decision_condition_confirmations_outcome_check" });
+    await reviewCases.query(`
+    INSERT INTO decision_condition_confirmations (case_id, decision_revision) VALUES ('empty', 1)
+  `);
+  },
+);
+
+it("enforces assistant child keys within the conversation", async ({ database: { client } }) => {
+  await client.query(
+    "INSERT INTO organizations (id, name, slug) VALUES ('alder', 'Alder', 'alder')",
+  );
+  await client.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+  await client.query(`
+    INSERT INTO assistant_conversations (id, organization_id, user_id, membership_id, status, state)
+    VALUES ('first', 'alder', 'manager', gen_random_uuid(), 'idle', '{}'),
+      ('second', 'alder', 'manager', gen_random_uuid(), 'idle', '{}')
+  `);
+  await client.query(
+    "INSERT INTO assistant_messages (conversation_id, position, message) VALUES ('first', 0, '{}')",
+  );
+
+  const source = (chat: string, position: number, key: string) =>
+    client.query(
+      "INSERT INTO assistant_sources (conversation_id, position, source) VALUES ($1, $2, $3)",
+      [chat, position, { key }],
+    );
+
+  const action = (position: number, key: string) =>
+    client.query(
+      "INSERT INTO assistant_actions (conversation_id, group_position, position, action_id, status, details) VALUES ('first', 0, $1, $2, 'waiting', '{}')",
+      [position, key],
+    );
+
+  const cite = () =>
+    client.query(
+      "INSERT INTO assistant_message_citations (conversation_id, key, position) VALUES ('first', 'E1', 0)",
+    );
+
+  await source("second", 0, "E1");
+  await expect(cite()).rejects.toMatchObject({
+    constraint: "assistant_message_citations_source_fk",
+  });
+  await source("first", 0, "E1");
+  await cite();
+  await expect(source("first", 1, "E1")).rejects.toMatchObject({
+    constraint: "assistant_sources_key_idx",
+  });
+  await expect(source("first", 1, " ")).rejects.toMatchObject({
+    constraint: "assistant_sources_citation_key_check",
+  });
+  await action(0, "approve");
+  await expect(action(1, "approve")).rejects.toMatchObject({
+    constraint: "assistant_actions_action_key",
+  });
+  await expect(action(1, " ")).rejects.toMatchObject({
+    constraint: "assistant_actions_action_id_check",
+  });
+});
+
+reviewTest(
+  "enforces canonical emails, workspace membership identity, and owner role",
+  async ({ reviewCases }) => {
+    await reviewCases.query(
+      "INSERT INTO app_users (id, name) VALUES ('manager', 'Dana'), ('other', 'Other')",
+    );
+    await reviewCases.query(`
+    INSERT INTO memberships (organization_id, user_id, email, role)
+    VALUES ('alder', 'manager', 'dana@example.test', 'program_manager')
+  `);
+    await reviewCases.query(
+      "INSERT INTO contacts (organization_id, name) VALUES ('alder', 'Reviewer')",
+    );
+    await reviewCases.query(`
+    INSERT INTO review_requests (organization_id, case_id, id, contact_id, reviewer, material_version,
+      criteria_round_id, criteria_version, status, position)
+    SELECT 'alder', 'reviewed', gen_random_uuid(), id, name, 1, 'round-1', 1, 'outstanding', 0 FROM contacts
+  `);
+    const statements = [
+      [
+        "organization_invitations_email_check",
+        `
+      INSERT INTO organization_invitations (id, organization_id, email, token_hash, invited_by, expires_at)
+      VALUES ('invite', 'alder', 'Dana@Example.test', 'token', 'manager', now() + interval '1 day')
+    `,
+      ],
+      [
+        "access_requests_email_check",
+        "INSERT INTO access_requests (email) VALUES ('dana@example.test ')",
+      ],
+      ["memberships_email_check", "UPDATE memberships SET email = 'Dana@Example.test'"],
+      ["contacts_email_check", "UPDATE contacts SET email = 'Reviewer@Example.test'"],
+      ["contacts_identity_check", "UPDATE contacts SET name = '  '"],
+      [
+        "review_assignments_email_check",
+        `
+      INSERT INTO review_assignments (id, organization_id, case_id, request_id, email,
+        membership_id, manager_user_id, manager_name, manager_email, expires_at)
+      SELECT gen_random_uuid(), organization_id, case_id, id, 'Reviewer@Example.test',
+        (SELECT id FROM memberships), 'manager', 'Dana', 'dana@example.test', now() + interval '1 day'
+      FROM review_requests
+    `,
+      ],
+      [
+        "memberships_email_key",
+        `
+      INSERT INTO memberships (organization_id, user_id, email, role)
+      VALUES ('alder', 'other', 'dana@example.test', 'member')
+    `,
+      ],
+      [
+        "memberships_access_check",
+        "UPDATE memberships SET role = 'member', administration = 'owner'",
+      ],
+    ] as const;
+    for (const [constraint, statement] of statements) {
+      await expect(reviewCases.query(statement)).rejects.toMatchObject({ constraint });
+    }
+  },
+);
+
+it("rejects completion before a provider attempt started", async ({ database: { client } }) => {
+  await client.query(
+    "INSERT INTO organizations (id, name, slug) VALUES ('alder', 'Alder', 'alder')",
+  );
+  await expect(
+    client.query(`
+    INSERT INTO ai_provider_attempts (attempt_id, organization_id, feature, run_id, requested_model,
+      started_at, completed_at, outcome, elapsed_ms)
+    VALUES (gen_random_uuid(), 'alder', 'ai_review', gen_random_uuid(), 'model',
+      now(), now() - interval '1 second', 'succeeded', 0)
+  `),
+  ).rejects.toMatchObject({ constraint: "ai_provider_attempts_completion_check" });
+});
+
+reviewTest("rejects NaN funding round budgets", async ({ reviewCases }) => {
+  await expect(
+    reviewCases.query(
+      "UPDATE funding_rounds SET budget_minor_units = 'NaN', budget_established = true WHERE id = 'round-1'",
+    ),
+  ).rejects.toMatchObject({ constraint: "funding_rounds_budget_check" });
+});
+
+reviewTest("rejects NaN application requests", async ({ reviewCases }) => {
+  await expect(
+    reviewCases.query(`
+      INSERT INTO material_versions
+        (case_id, version, title, change_kind, source_kind, requested_minor_units, requested_currency)
+      VALUES ('reviewed', 2, 'Invalid amount', 'initial', 'recorded_external', 'NaN', 'EUR')
+    `),
+  ).rejects.toMatchObject({ constraint: "material_requested_check" });
+});
+
+reviewTest("rejects NaN recommendation allocations", async ({ reviewCases }) => {
+  await expect(
+    reviewCases.query(`
+      INSERT INTO recommendation_versions
+        (case_id, revision, position, allocation_minor_units, allocation_currency, reasoning)
+      VALUES ('reviewed', 1, 'Fund', 'NaN', 'EUR', 'Invalid amount')
+    `),
+  ).rejects.toMatchObject({ constraint: "recommendation_allocation_check" });
 });
 
 reviewTest("removes review state when its application is deleted", async ({ reviewCases }) => {

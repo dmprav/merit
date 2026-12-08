@@ -77,7 +77,6 @@ type LockedIntakeState = NonNullable<Awaited<ReturnType<typeof findLockedIntakeA
 // Search reads the current recorded title and applicant from the case row, so every write that
 // advances `material_version` stores them in the same statement.
 const caseContent = (snapshot: ApplicationData) => ({
-  id: snapshot.id,
   materialVersion: snapshot.version,
   searchTitle: snapshot.title,
   searchApplicant: snapshot.submission?.organization ?? "",
@@ -122,6 +121,7 @@ export const insertIntakeApplication = async (
   const [saved] = await db
     .insert(applicationCases)
     .values({
+      id: values.snapshot.id,
       ...caseContent(values.snapshot),
       organizationId: values.organizationId,
       roundId: values.roundId,
@@ -181,7 +181,6 @@ const writeIntakeApplication = async (
   } else {
     const draft = workingRevisionSchema.parse(values.workingRevision);
     const draftRow = {
-      caseId: publicId,
       baseMaterialVersion: values.snapshot.version,
       kind: draft.kind,
       title: draft.content.title,
@@ -194,7 +193,7 @@ const writeIntakeApplication = async (
     };
     await db
       .insert(materialDrafts)
-      .values(draftRow)
+      .values({ caseId: publicId, ...draftRow })
       .onConflictDoUpdate({ target: materialDrafts.caseId, set: draftRow });
     await db.delete(materialDraftAnswers).where(eq(materialDraftAnswers.caseId, publicId));
     if (draft.content.answers.length > 0) {

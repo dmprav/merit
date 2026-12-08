@@ -9,6 +9,7 @@ import { materialVersionEvidence } from "@merit/applications/schema";
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
 import { roundHasApplications } from "@merit/applications/server/integrations";
 import { changeWorkspaceContact } from "@merit/contacts/server";
+import { withDatabase } from "@merit/db";
 import {
   getFundingRoundPage,
   getFundingRoundOverview,
@@ -161,123 +162,76 @@ describe("funding-round preparation", () => {
     });
   });
 
-  it("supports preparation with the documented restricted runtime privileges", async ({
-    db,
-    database,
-  }) => {
-    const role = `round_runtime_${randomUUID().replaceAll("-", "")}`;
-    const rollback = new Error("Remove the temporary role and its grants");
+  it("supports preparation with the actual web runtime privileges", async ({ database }) => {
+    await withDatabase(await database.createRuntimeConnection("web"), async (runtime) => {
+      expect(
+        (await runtime.execute(sql`SELECT rolsuper FROM pg_roles WHERE rolname = current_user`))
+          .rows,
+      ).toEqual([{ rolsuper: false }]);
 
-    await expect(
-      db.transaction(async (tx) => {
-        // Rollback removes the cluster-scoped role even when an assertion fails.
-        await tx.execute(
-          sql.raw(
-            `CREATE ROLE ${role} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`,
-          ),
-        );
-        await tx.execute(sql.raw(`GRANT USAGE ON SCHEMA public TO ${role}`));
-        await tx.execute(
-          sql.raw(`GRANT EXECUTE ON FUNCTION merit_version_is_recording(oid, tid) TO ${role}`),
-        );
-        await tx.execute(
-          sql.raw(
-            `GRANT SELECT ON app_users, memberships, organizations, funding_rounds, criteria_versions, criteria_version_items, application_cases, committee_decision_versions TO ${role}`,
-          ),
-        );
-        await tx.execute(sql.raw(`GRANT UPDATE (name) ON organizations TO ${role}`));
-        await tx.execute(sql.raw(`GRANT UPDATE (id) ON app_users TO ${role}`));
-        await tx.execute(sql.raw(`GRANT UPDATE (user_id) ON memberships TO ${role}`));
-        await tx.execute(sql.raw(`GRANT INSERT, DELETE, UPDATE ON funding_rounds TO ${role}`));
-        await tx.execute(
-          sql.raw(`GRANT SELECT, INSERT ON audit_events, round_creation_receipts TO ${role}`),
-        );
-        await tx.execute(
-          sql.raw(`GRANT INSERT ON criteria_versions, criteria_version_items TO ${role}`),
-        );
-        await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
+      const request = { workspaceSlug, requestId: randomUUID(), title: "Runtime grants" };
+      const created = await createFundingRound(runtime, actor, request);
 
-        expect(
-          (await tx.execute(sql`SELECT rolsuper FROM pg_roles WHERE rolname = current_user`)).rows,
-        ).toEqual([{ rolsuper: false }]);
+      expect(created.status).toBe("ok");
+      if (created.status !== "ok") {
+        throw new Error("Creation failed");
+      }
+      expect(await createFundingRound(runtime, actor, request)).toEqual(created);
 
-        const request = { workspaceSlug, requestId: randomUUID(), title: "Runtime grants" };
-        const created = await createFundingRound(tx, actor, request);
+      const address = { workspaceSlug, publicId: created.publicId };
 
-        expect(created.status).toBe("ok");
-        if (created.status !== "ok") {
-          throw new Error("Creation failed");
-        }
-        expect(await createFundingRound(tx, actor, request)).toEqual(created);
+      expect(
+        await editFundingRound(
+          runtime,
+          actor,
+          {
+            ...address,
+            expectedRevision: 0,
+            change: { section: "budget", amount: "100.25", reason: "" },
+          },
+          roundCommitments,
+        ),
+      ).toEqual({ status: "ok", revision: 1 });
 
-        const address = { workspaceSlug, publicId: created.publicId };
+      const page = await getFundingRoundPage(runtime, actor, { ...address, kind: "round" });
 
-        expect(
-          await editFundingRound(
-            tx,
-            actor,
-            {
-              ...address,
-              expectedRevision: 0,
-              change: { section: "budget", amount: "100.25", reason: "" },
-            },
-            roundCommitments,
-          ),
-        ).toEqual({ status: "ok", revision: 1 });
-
-        // Editing needs only the round; the page also reads application content.
-        await tx.execute(sql.raw(`RESET ROLE`));
-        await tx.execute(
-          sql.raw(
-            `GRANT SELECT ON application_cases, contacts, material_versions, material_version_answers, material_version_evidence, material_drafts, material_draft_answers, review_states, review_requests, assessments, assessment_versions, assessment_version_observations, recommendation_versions, committee_decision_versions TO ${role}`,
-          ),
-        );
-        await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
-        const page = await getFundingRoundPage(tx, actor, { ...address, kind: "round" });
-
-        expect(page?.preparation.budgetHistory[0]).toMatchObject({
-          after: { minorUnits: "10025", currency: "EUR" },
-        });
-        expect(
-          await deleteFundingRound(
-            tx,
-            actor,
-            { ...address, expectedRevision: 1 },
-            roundHasApplications,
-          ),
-        ).toEqual({
-          status: "ok",
-        });
-        expect(await getFundingRoundPage(tx, actor, { ...address, kind: "round" })).toBeNull();
-        expect(await createFundingRound(tx, actor, request)).toEqual({
-          status: "invalid",
-          error: "round_deleted",
-        });
-        expect(
-          (
-            await readWorkspace(tx, actor.userId, workspaceSlug, (scoped) =>
-              scoped.execute(sql`SELECT action FROM audit_events ORDER BY target_revision`),
-            )
-          ).rows,
-        ).toEqual([
-          { action: "round.created" },
-          { action: "round.budget_changed" },
-          { action: "round.deleted" },
-        ]);
-        expect(
-          (
-            await tx.execute(
-              sql`SELECT has_table_privilege(current_user, 'audit_events', 'UPDATE') AS update, has_table_privilege(current_user, 'audit_events', 'DELETE') AS delete`,
-            )
-          ).rows,
-        ).toEqual([{ update: false, delete: false }]);
-
-        throw rollback;
-      }),
-    ).rejects.toBe(rollback);
-    expect(
-      (await database.client.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [role])).rows,
-    ).toEqual([]);
+      expect(page?.preparation.budgetHistory[0]).toMatchObject({
+        after: { minorUnits: "10025", currency: "EUR" },
+      });
+      expect(
+        await deleteFundingRound(
+          runtime,
+          actor,
+          { ...address, expectedRevision: 1 },
+          roundHasApplications,
+        ),
+      ).toEqual({
+        status: "ok",
+      });
+      expect(await getFundingRoundPage(runtime, actor, { ...address, kind: "round" })).toBeNull();
+      expect(await createFundingRound(runtime, actor, request)).toEqual({
+        status: "invalid",
+        error: "round_deleted",
+      });
+      expect(
+        (
+          await readWorkspace(runtime, actor.userId, workspaceSlug, (scoped) =>
+            scoped.execute(sql`SELECT action FROM audit_events ORDER BY target_revision`),
+          )
+        ).rows,
+      ).toEqual([
+        { action: "round.created" },
+        { action: "round.budget_changed" },
+        { action: "round.deleted" },
+      ]);
+      expect(
+        (
+          await runtime.execute(
+            sql`SELECT has_table_privilege(current_user, 'audit_events', 'UPDATE') AS update, has_table_privilege(current_user, 'audit_events', 'DELETE') AS delete`,
+          )
+        ).rows,
+      ).toEqual([{ update: false, delete: false }]);
+    });
   });
 
   it("reads a new round's undecided preparation through its page, overview, and list", async ({

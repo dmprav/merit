@@ -536,6 +536,37 @@ it("refuses a run identity that belongs to another application", async ({ db, ai
   expect(await rows()).toBe(1);
 });
 
+it.for(["expired demo", "disabled user"])(
+  "skips a queued AI review belonging to an %s during reconciliation",
+  async (reason, { aiReviewSetup, database }) => {
+    const { address, runtime } = await aiReviewSetup();
+    const { reviewer } = stub();
+    const service = createReviewService({ database: runtime, reviewer });
+    const runId = randomUUID();
+    expect(await service.startAiReviewRun(actor, { ...address, runId })).toMatchObject({
+      run: { runId, state: "queued" },
+    });
+
+    if (reason === "expired demo") {
+      await database.client.query(`
+        UPDATE organizations SET kind = 'demo', demo_expires_at = now() - interval '1 hour',
+          demo_seed_version = 1 WHERE id = 'alder'
+      `);
+    } else {
+      await database.client.query(
+        "INSERT INTO app_users (id, name, active) VALUES ('disabled', 'Disabled', false)",
+      );
+      await database.client.query(
+        "UPDATE ai_review_runs SET user_id = 'disabled' WHERE run_id = $1",
+        [runId],
+      );
+    }
+    const start = vi.fn(async () => true);
+    await reconcileAiReviewRuns({ database: runtime, start });
+    expect(start).not.toHaveBeenCalled();
+  },
+);
+
 it("claims a repeated submission once, discovers it across clients, and returns one saved review", async ({
   aiReviewSetup,
   database,
@@ -633,6 +664,9 @@ it("matches grant-work permissions for AI review visibility under row security",
 
     for (const role of membershipRoles) {
       for (const administration of administrationLevels) {
+        if (administration === "owner" && role !== "program_manager") {
+          continue;
+        }
         await database.client.query(
           "UPDATE memberships SET role = $1, administration = $2 WHERE organization_id = $3 AND user_id = $4",
           [role, administration, resource.organizationId, rita.userId],
@@ -691,6 +725,7 @@ it("keeps a saved run immutable, removing it only with its application", async (
 
   await database.client.query("DELETE FROM application_cases WHERE id = $1", [address.publicId]);
   for (const table of [
+    "ai_review_runs",
     "ai_reviews",
     "ai_review_sections",
     "ai_review_items",
@@ -702,11 +737,20 @@ it("keeps a saved run immutable, removing it only with its application", async (
 });
 
 /** Copies the saved run under a new identity, returning the new run's id. */
-const copyRun = `INSERT INTO ai_reviews (run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
-     run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units, amount_currency, reasoning)
-   SELECT gen_random_uuid(), organization_id, case_id, application_version, round_id, criteria_version, provider, model,
-     run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units, amount_currency, reasoning
-   FROM ai_reviews LIMIT 1 RETURNING id`;
+const copyRun = `
+  WITH source AS (SELECT * FROM ai_reviews LIMIT 1),
+  run AS (
+    INSERT INTO ai_review_runs (run_id, organization_id, case_id, application_version, round_id, criteria_version,
+      provider, model, user_id, provenance_interface, provenance_client_id, state)
+    SELECT gen_random_uuid(), organization_id, case_id, application_version, round_id, criteria_version,
+      provider, model, run_by_user_id, provenance_interface, provenance_client_id, 'saved'
+    FROM source RETURNING run_id
+  )
+  INSERT INTO ai_reviews (run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+    run_by_user_id, run_by_name, provenance_interface, provenance_client_id, position, amount_minor_units, amount_currency, reasoning)
+  SELECT run.run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+    run_by_user_id, run_by_name, provenance_interface, provenance_client_id, position, amount_minor_units, amount_currency, reasoning
+  FROM source CROSS JOIN run RETURNING id`;
 
 const lateQuestion = (id: string) =>
   `INSERT INTO ai_review_questions (organization_id, ai_review_id, ordinal, text) VALUES ('alder', '${id}', 9, 'Late')`;
@@ -986,6 +1030,46 @@ it("accepts a review while provider slots are full and runs it once a slot opens
   await database.client.query(
     `update provider_admissions set finished_at = statement_timestamp()
      where id = (select id from provider_admissions where kind = 'assistant_step' limit 1)`,
+  );
+  await execute();
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "saved" },
+  });
+  expect(calls).toHaveLength(1);
+});
+
+it("keeps a queued run waiting while its identity has a live lease", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup();
+  const work = { organizationId: "alder", runId: randomUUID() };
+  const request = { ...address, runId: work.runId };
+  const { reviewer, calls } = stub();
+  const service = createReviewService({ database: runtime, reviewer });
+  await service.startAiReviewRun(actor, request);
+  await database.client.query(
+    `WITH admission AS (
+       INSERT INTO provider_admissions (organization_id, user_id, kind, started_at)
+       VALUES ($1, $2, 'ai_review', statement_timestamp()) RETURNING id
+     )
+     INSERT INTO ai_review_run_leases (organization_id, case_id, run_id, user_id, admission_id, claimed_at)
+     SELECT organization_id, case_id, run_id, user_id, admission.id, statement_timestamp()
+     FROM ai_review_runs CROSS JOIN admission WHERE run_id = $3`,
+    [work.organizationId, actor.userId, work.runId],
+  );
+
+  const execute = () => executeAiReviewRun(runtime, work, { reviewer });
+
+  expect(await execute()).toBe("waiting");
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "queued" },
+  });
+  expect(calls).toHaveLength(0);
+
+  await database.client.query(
+    "UPDATE ai_review_run_leases SET claimed_at = statement_timestamp() - interval '3 minutes' WHERE run_id = $1",
+    [work.runId],
   );
   await execute();
   expect(await service.getAiReviewRun(actor, request)).toMatchObject({
@@ -1409,6 +1493,67 @@ it("serializes acceptance with workspace revocation and never revives the queued
   });
   expect(calls).toHaveLength(0);
   expect(await rows()).toEqual(0);
+});
+
+it("cancels the run when consent withdrawal overlaps disabling the chat owner", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup();
+  const service = createReviewService({ database: runtime, reviewer: stub().reviewer });
+  const runId = randomUUID();
+  expect(await service.startAiReviewRun(actor, { ...address, runId })).toMatchObject({
+    run: { runId, state: "queued" },
+  });
+  const holder = database.client;
+  await holder.query(`
+    INSERT INTO assistant_conversations (organization_id, user_id, membership_id, status, state)
+    SELECT organization_id, user_id, id, 'running', '{}' FROM memberships
+    WHERE organization_id = 'alder' AND user_id = 'dana'
+  `);
+  const disabling = new Client({
+    connectionString: database.connectionString,
+    statement_timeout: 5000,
+  });
+  await disabling.connect();
+  try {
+    const {
+      rows: [backend],
+    } = await disabling.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    assert(backend);
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM assistant_conversations ORDER BY id FOR UPDATE");
+    // Consent withdrawal holds the chat before cancelling its workspace's runs.
+    const disabled = disabling.query("UPDATE app_users SET active = false WHERE id = 'dana'");
+    void disabled.catch(() => {});
+    try {
+      await vi.waitFor(
+        async () => {
+          const {
+            rows: [wait],
+          } = await holder.query<{ blocked: boolean }>(
+            "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS blocked",
+            [backend.pid],
+          );
+          expect(wait?.blocked).toBe(true);
+        },
+        { timeout: 3000 },
+      );
+      await holder.query("DELETE FROM assistant_consents WHERE organization_id = 'alder'");
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK");
+      await disabled;
+    }
+  } finally {
+    await disabling.end();
+  }
+  expect(
+    (await holder.query("SELECT state FROM ai_review_runs WHERE run_id = $1", [runId])).rows,
+  ).toEqual([{ state: "cancelled" }]);
+  expect((await holder.query("SELECT status FROM assistant_conversations")).rows).toEqual([
+    { status: "unavailable" },
+  ]);
 });
 
 it.for(["cancel", "withdraw consent", "remove manager role"] as const)(

@@ -62,7 +62,6 @@ export const resumeConversationId = async (tx: Transaction, owner: AssistantOwne
         ),
       ),
   );
-  const cutoff = new Date(Date.now() - 3_600_000).toISOString();
   const [preferred] = await tx
     .select({ id: conversations.id })
     .from(conversations)
@@ -71,7 +70,10 @@ export const resumeConversationId = async (tx: Transaction, owner: AssistantOwne
       and(
         ne(conversations.status, "unavailable"),
         permitted,
-        or(unfinished, and(sql`${interaction} >= ${cutoff}::timestamptz`, hasQuestion)),
+        or(
+          unfinished,
+          and(sql`${interaction} >= statement_timestamp() - interval '1 hour'`, hasQuestion),
+        ),
       ),
     )
     .orderBy(

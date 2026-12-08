@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 
 import { migrate as migrateDatabase } from "@merit/db/migrate";
-import { grantRuntimePrivileges, grantWorkerPrivileges } from "@merit/db/runtime-grants";
+import {
+  grantRuntimePrivileges,
+  grantWebPrivileges,
+  grantWorkerPrivileges,
+} from "@merit/db/runtime-grants";
 
 import { loadRepoEnvLocal } from "../env.ts";
 
@@ -41,6 +45,9 @@ export const createTestDatabase = async () => {
     roles.add(role);
     await client.query(`CREATE ROLE "${role}" LOGIN NOBYPASSRLS PASSWORD '${password}'`);
     await grantRuntimePrivileges(client, role);
+    if (processRole !== "worker") {
+      await grantWebPrivileges(client, role);
+    }
     // Single-process integration tests exercise both sets of activities under one runtime.
     if (processRole !== "web") {
       await grantWorkerPrivileges(client, role);

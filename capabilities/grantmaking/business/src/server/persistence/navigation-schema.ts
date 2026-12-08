@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { applicationCases } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
@@ -24,9 +24,16 @@ export const navigationPins = pgTable(
     position: integer().notNull(),
   },
   (t) => [
-    unique("grant_navigation_pins_round").on(t.userId, t.roundId),
-    unique("grant_navigation_pins_application").on(t.userId, t.applicationId),
-    unique("grant_navigation_pins_review").on(t.userId, t.assignmentId),
+    uniqueIndex("grant_navigation_pins_round")
+      .on(t.userId, t.roundId)
+      .where(sql`${t.roundId} IS NOT NULL`),
+    uniqueIndex("grant_navigation_pins_application")
+      .on(t.userId, t.applicationId)
+      .where(sql`${t.applicationId} IS NOT NULL`),
+    uniqueIndex("grant_navigation_pins_review")
+      .on(t.userId, t.assignmentId)
+      .where(sql`${t.assignmentId} IS NOT NULL`),
+    index("grant_navigation_pins_user_position_idx").on(t.userId, t.position, t.id),
     index("grant_navigation_pins_round_idx").on(t.roundId),
     index("grant_navigation_pins_case_idx").on(t.applicationId),
     index("grant_navigation_pins_assignment_idx").on(t.assignmentId),

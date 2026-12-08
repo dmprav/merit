@@ -15,7 +15,13 @@ import {
 
 import { administrationLevels, membershipRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, nonNegativeCheck, sqlStringList, uuidPk } from "@merit/db/schema";
+import {
+  enumCheck,
+  nonNegativeCheck,
+  normalizedEmailCheck,
+  sqlStringList,
+  uuidPk,
+} from "@merit/db/schema";
 
 import { reservedWorkspaceSlugs } from "../../domain/workspace-slug";
 
@@ -44,6 +50,9 @@ export const organizations = pgTable(
     index("organizations_standard_name_idx")
       .on(table.name, table.id)
       .where(sql`${table.kind} = 'standard'`),
+    index("organizations_demo_expiry_idx")
+      .on(table.demoExpiresAt)
+      .where(sql`${table.kind} = 'demo'`),
   ],
 );
 
@@ -60,6 +69,8 @@ export const memberships = pgTable(
   },
   (table) => [
     unique("memberships_id_key").on(table.id),
+    unique("memberships_email_key").on(table.organizationId, table.email),
+    normalizedEmailCheck("memberships_email_check", table.email),
     uniqueIndex("memberships_owner_key")
       .on(table.organizationId)
       .where(sql`${table.administration} = 'owner'`),
@@ -76,7 +87,12 @@ export const memberships = pgTable(
       foreignColumns: [appUsers.id],
     }),
     index("memberships_user_id_idx").on(table.userId),
+    index("memberships_organization_id_idx").on(table.organizationId, table.id),
     enumCheck("memberships_role_check", table.role, membershipRoles),
+    check(
+      "memberships_access_check",
+      sql`${table.administration} <> 'owner' OR ${table.role} = 'program_manager'`,
+    ),
     nonNegativeCheck("memberships_version_check", table.version),
   ],
 );
@@ -109,9 +125,6 @@ export const providerAdmissions = pgTable(
     // The target of a lease's tenant-scoped foreign key.
     unique("provider_admissions_owner_key").on(table.organizationId, table.id),
     index("provider_admissions_started_idx").on(table.organizationId, table.startedAt),
-    index("provider_admissions_open_idx")
-      .on(table.organizationId)
-      .where(sql`${table.finishedAt} IS NULL`),
     index("provider_admissions_user_idx").on(table.userId),
   ],
 );

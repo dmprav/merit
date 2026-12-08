@@ -1,7 +1,13 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, pgTable, text, unique } from "drizzle-orm/pg-core";
 
-import { nonNegativeCheck, optimisticRevision, publicIdColumn, uuidPk } from "@merit/db/schema";
+import {
+  nonNegativeCheck,
+  normalizedEmailCheck,
+  optimisticRevision,
+  publicIdColumn,
+  uuidPk,
+} from "@merit/db/schema";
 import { organizations } from "@merit/organizations/schema";
 
 export const contacts = pgTable(
@@ -22,7 +28,11 @@ export const contacts = pgTable(
   (table) => [
     unique("contacts_owner_key").on(table.organizationId, table.id),
     unique("contacts_public_id_key").on(table.publicId),
-    check("contacts_identity_check", sql`${table.name} <> '' OR ${table.email} <> ''`),
+    check(
+      "contacts_identity_check",
+      sql`length(btrim(${table.name})) > 0 OR length(btrim(${table.email})) > 0`,
+    ),
+    normalizedEmailCheck("contacts_email_check", table.email),
     nonNegativeCheck("contacts_revision_check", table.revision),
   ],
 );

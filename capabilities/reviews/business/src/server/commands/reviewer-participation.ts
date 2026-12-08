@@ -82,13 +82,6 @@ export const respondToReview = async (db: Database, actor: Actor, input: Reviewe
     }
     const { status } = decision;
     const revision = assignment.revision + 1;
-    await updateReviewerAssignment(tx, assignment.id, {
-      status,
-      revision,
-      reviewerUserId: user.id,
-      ...responseAcceptanceUpdate(request.action, assignment.status),
-      ...(request.action === "report_conflict" ? { conflict: request.note } : {}),
-    });
     const name = user.name ?? record.reviewer;
     if (status === "declined") {
       const { caseId, requestId } = assignment;
@@ -101,6 +94,15 @@ export const respondToReview = async (db: Database, actor: Actor, input: Reviewe
       name,
       action: request.action,
       note: request.note,
+      revision,
+    });
+    // Record the response while the reviewer still holds write authority.
+    await updateReviewerAssignment(tx, assignment.id, {
+      status,
+      revision,
+      reviewerUserId: user.id,
+      ...responseAcceptanceUpdate(request.action, assignment.status),
+      ...(request.action === "report_conflict" ? { conflict: request.note } : {}),
     });
     return { status: "ok", id: assignment.id } as const;
   });

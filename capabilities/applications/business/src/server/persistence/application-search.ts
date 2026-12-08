@@ -26,8 +26,8 @@ export const applicationSearchMatch = (terms: SearchTerms) => containsEveryWord(
 
 /** The overview matches a contiguous phrase, preserving accents, spaces and punctuation. */
 export const applicationPhraseMatch = (phrase: string) => {
-  // ASCII trigrams narrow candidates through the folded index without changing literal matching.
-  const words = phrase.match(/[a-z0-9]{3,}/gi);
+  // Use three or more letters or numbers for the folded index, keeping combining marks with them.
+  const words = phrase.match(/(?:[\p{L}\p{N}]\p{M}*){3,}/gu);
   return and(
     words ? containsEveryWord(searchText, { words, whole: phrase }) : undefined,
     sql`strpos(lower(${searchText}), lower(${phrase})) > 0`,

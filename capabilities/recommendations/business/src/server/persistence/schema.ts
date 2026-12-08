@@ -7,6 +7,7 @@ import {
   enumCheck,
   moneyMinorUnits,
   nonBlankCheck,
+  nonNegativeMoney,
   positiveCheck,
   provenanceCheck,
   recordedAt,
@@ -49,7 +50,7 @@ export const recommendationVersions = pgTable(
     enumCheck("recommendation_position_check", t.position, recommendationPositions),
     check(
       "recommendation_allocation_check",
-      sql`${t.allocationMinorUnits} >= 0 AND ${t.allocationCurrency} = 'EUR' AND ((${t.position} = 'Defer' AND ${t.allocationMinorUnits} = 0) OR (${t.position} IN (${sqlStringList(fundingRecommendationPositions)}) AND ${t.allocationMinorUnits} > 0))`,
+      sql`${nonNegativeMoney(t.allocationMinorUnits)} AND ${t.allocationCurrency} = 'EUR' AND ((${t.position} = 'Defer' AND ${t.allocationMinorUnits} = 0) OR (${t.position} IN (${sqlStringList(fundingRecommendationPositions)}) AND ${t.allocationMinorUnits} > 0))`,
     ),
     nonBlankCheck("recommendation_reasoning_check", t.reasoning),
     check(
@@ -65,6 +66,13 @@ export const recommendationVersions = pgTable(
       t.authorProvenanceInterface,
       t.authorProvenanceClientId,
     ),
-    provenanceCheck("recommendation_provenance_check", t.provenanceInterface, t.provenanceClientId),
+    provenanceCheck(
+      "recommendation_provenance_check",
+      t.provenanceInterface,
+      t.provenanceClientId,
+      {
+        user: t.actorUserId,
+      },
+    ),
   ],
 );
