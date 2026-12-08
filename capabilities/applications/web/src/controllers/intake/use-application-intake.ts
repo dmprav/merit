@@ -60,9 +60,10 @@ export const useApplicationIntake = ({
       section: editing.section,
       draft: editing.draft,
       workingRevision: intake.workingRevision,
+      awaitingTitleCorrection: editing.awaitingTitleCorrection,
       pending: saving.pending,
       reason: editing.reason,
-      conflictRevision: intakeDraftConflict(editing, intake) ? intake.revision : undefined,
+      conflictRevision: editing.conflict ? intake.revision : undefined,
       needsRefresh: saving.needsRefresh,
       refresh: saving.refreshCurrent,
       discard: editing.discard,
@@ -158,10 +159,15 @@ const useIntakeEditing = (
   const store = useIntakeDrafts();
   const { setDraft, ready } = store;
   const [section, setSection] = useState<IntakeSection | null>(null);
+  const [correctionRevision, recordTitleCorrection] = useState<number>();
   const latest = intakeSnapshot(application, intake.workingRevision);
   const drafts = intakeEditorDrafts(store, data.draftKey);
   const draft = section ? drafts.draftFor(section) : undefined;
   const reasonDraft = section ? drafts.reasonFor(section) : undefined;
+  const basis = { draft, reasonDraft, latest };
+  const awaitingTitleCorrection =
+    section === "title" && intake.revision < (correctionRevision ?? 0);
+  const contentEditable = canEditIntakeContent(application, intake.workingRevision);
   useLayoutEffect(() => {
     if (ready && section && !draft) {
       setDraft(
@@ -204,9 +210,10 @@ const useIntakeEditing = (
         ? null
         : section,
     setSection,
-    draft,
-    latest,
-    reasonDraft,
+    recordTitleCorrection,
+    awaitingTitleCorrection,
+    conflict: !awaitingTitleCorrection && intakeDraftConflict(basis, intake),
+    ...basis,
     reason: reasonDraft?.section === "reason" ? reasonDraft.value.reason : latest.reason,
     discard: () => finish(true),
     updateDraft: drafts.updateDraft,
@@ -214,9 +221,7 @@ const useIntakeEditing = (
     canOpen: (target: IntakeSection) =>
       !isWithdrawn(application) &&
       section !== target &&
-      (target === "details" ||
-        drafts.changed(target) ||
-        canEditIntakeContent(application, intake.workingRevision)),
+      (target === "details" || drafts.changed(target) || contentEditable),
     preparing: application.intakeStatus === "in_preparation",
     unsavedContent: revisionSections.some(drafts.changed),
     changed: drafts.changed,
@@ -354,7 +359,10 @@ const intakeRenameAction = (
     }
 
     // Starting a correction copies the current submission; keep the entered title even if refresh fails.
-    return save(change, intake.revision, editTitle);
+    return save(change, intake.revision, (revision) => {
+      editing.recordTitleCorrection(revision);
+      editTitle(revision);
+    });
   };
 };
 

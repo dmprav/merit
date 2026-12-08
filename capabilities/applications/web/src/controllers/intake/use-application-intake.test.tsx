@@ -1,10 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { intakeContent } from "@merit/applications/domain";
 import { makeApplication } from "@merit/applications/testing/fixtures";
 import { createQueryClient } from "@merit/query";
+import { WorkflowRefreshRetryDelays } from "@merit/query/refresh";
 
 import type { CurrentIntake, IntakeData } from "../../contracts/intake";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
@@ -12,6 +13,67 @@ import { GrantmakingDrafts } from "../../testing/providers";
 import { useIntakeDrafts } from "./drafts";
 import { intakeSnapshot, newIntakeDraft } from "./intake-state";
 import { useApplicationIntake } from "./use-application-intake";
+
+it("reports a failed conflict read and resumes non-editor actions after Refresh", async () => {
+  const application = makeApplication({ intakeStatus: "ready" });
+  const state = { revision: 1, history: [], workingRevision: null };
+  const save = vi
+    .fn<IntakeData["save"]>()
+    .mockResolvedValueOnce({ status: "conflict" })
+    .mockResolvedValueOnce({ status: "ok", revision: 3 });
+  const refreshCurrent = vi
+    .fn<IntakeData["refreshCurrent"]>()
+    .mockRejectedValue(new Error("Offline"));
+  const data: IntakeData = {
+    draftKey: "application",
+    workspaceSlug: "alder",
+    publicId: application.id,
+    state,
+    save,
+    refresh: vi.fn().mockResolvedValue(undefined),
+    refreshCurrent,
+  };
+  const client = createQueryClient();
+  const { result, rerender } = renderHook(
+    ({ revision }) =>
+      useApplicationIntake({
+        activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
+        application,
+        data: { ...data, state: { ...state, revision } },
+        onDeleted: vi.fn(),
+      }),
+    {
+      initialProps: { revision: 1 },
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <GrantmakingMessagesProvider>
+            <GrantmakingDrafts>
+              <WorkflowRefreshRetryDelays value={[0, 0]}>{children}</WorkflowRefreshRetryDelays>
+            </GrantmakingDrafts>
+          </GrantmakingMessagesProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+
+  await act(() => result.current.startRevision());
+  await waitFor(() => expect(result.current.refreshError).toBe("read"));
+  expect(result.current.needsRefresh).toBe(true);
+  expect(save).toHaveBeenCalledOnce();
+
+  refreshCurrent.mockImplementationOnce(async () => {
+    rerender({ revision: 2 });
+    return { application, state: { ...state, revision: 2 } };
+  });
+  await act(() => result.current.refresh());
+  expect(result.current.refreshError).toBeNull();
+  expect(result.current.needsRefresh).toBe(false);
+  expect(save).toHaveBeenCalledOnce();
+
+  await act(() => result.current.startRevision());
+  expect(save).toHaveBeenLastCalledWith({ action: "start_revision", kind: "revision" }, 2);
+  expect(result.current.saved).toBe(1);
+});
 
 it.each(["delete", "discard_revision"] as const)(
   "refreshes %s in place and requires another confirmation",

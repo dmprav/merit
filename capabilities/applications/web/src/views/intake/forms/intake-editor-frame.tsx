@@ -187,6 +187,7 @@ const useIntakeFormFeedback = (
   const unavailable =
     isWithdrawn(editor.application) ||
     (editor.section !== "details" &&
+      !editor.awaitingTitleCorrection &&
       !canEditIntakeContent(editor.application, editor.workingRevision));
   useToastWhile(
     !unavailable && action.warning ? { tone: "warning", message: t(action.warning) } : null,
@@ -210,6 +211,7 @@ export const EditorFrame = ({
   const { section, conflictRevision } = editor;
   const conflict = conflictRevision !== undefined;
   const isRevision = Boolean(editor.workingRevision) && section !== "details";
+  const submitDisabled = disabled || editor.awaitingTitleCorrection;
   const frameRef = useConflictDismiss(conflict, editor.pending, onClose);
 
   const action = intakeFormAction(editor, submission.submit, isRevision);
@@ -227,7 +229,7 @@ export const EditorFrame = ({
         submission={{
           ...submission,
           error: submission.error === t("intake.conflict") ? null : submission.error,
-          submit: disabled ? async () => {} : action.submit,
+          submit: submitDisabled ? async () => {} : action.submit,
         }}
         scrollFields={false}
         submitOnModEnter
@@ -246,7 +248,7 @@ export const EditorFrame = ({
             cancelLabel={t("preparation.close")}
             submitLabel={t(action.label)}
             submittingLabel={t("editor.saving")}
-            isSubmitDisabled={disabled || editor.pending}
+            isSubmitDisabled={submitDisabled || editor.pending}
           />
         }
       >
