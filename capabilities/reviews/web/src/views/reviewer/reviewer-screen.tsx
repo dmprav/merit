@@ -163,11 +163,7 @@ const ReviewerReference = ({
       <div hidden={reference !== "material"}>
         <Section
           title={labels.material}
-          actions={
-            <Text variant="supporting">
-              {t("applicationVersion", { version: assignment.applicationVersion })}
-            </Text>
-          }
+          meta={t("applicationVersion", { version: assignment.applicationVersion })}
         >
           <Stack gap={4}>
             {assignment.materialChanged && <Notice tone="warning">{t("changed")}</Notice>}
@@ -180,31 +176,34 @@ const ReviewerReference = ({
           </Stack>
         </Section>
       </div>
-      <Stack as="section" gap={4} aria-label={labels.criteria} hidden={reference !== "criteria"}>
-        <ReferenceHeading
+      <div hidden={reference !== "criteria"}>
+        <Section
           title={labels.criteria}
-          version={t("criteriaVersion", { version: assignment.criteriaVersion })}
-        />
-        {assignment.criteriaChanged && <Notice tone="warning">{t("changed")}</Notice>}
-        {page.criteria?.length ? (
-          <Stack as="dl" gap={3}>
-            {page.criteria.map((criterion, index) => (
-              <Stack key={index} gap={1}>
-                <dt>
-                  <Reading>
-                    <Text variant="emphasis">{criterion.title}</Text>
-                  </Reading>
-                </dt>
-                {criterion.description && (
-                  <dd>
-                    <Reading as="p">{criterion.description}</Reading>
-                  </dd>
-                )}
+          meta={t("criteriaVersion", { version: assignment.criteriaVersion })}
+        >
+          <Stack gap={4}>
+            {assignment.criteriaChanged && <Notice tone="warning">{t("changed")}</Notice>}
+            {page.criteria?.length ? (
+              <Stack as="dl" gap={3}>
+                {page.criteria.map((criterion, index) => (
+                  <Stack key={index} gap={1}>
+                    <dt>
+                      <Reading>
+                        <Text variant="emphasis">{criterion.title}</Text>
+                      </Reading>
+                    </dt>
+                    {criterion.description && (
+                      <dd>
+                        <Reading as="p">{criterion.description}</Reading>
+                      </dd>
+                    )}
+                  </Stack>
+                ))}
               </Stack>
-            ))}
+            ) : null}
           </Stack>
-        ) : null}
-      </Stack>
+        </Section>
+      </div>
       <SubmittedPdfReferences
         pdfs={pdfs}
         workspaceSlug={assignment.workspaceSlug}
@@ -212,9 +211,9 @@ const ReviewerReference = ({
         selected={reference}
         heading={(filename) => (
           <>
-            <ReferenceHeading
+            <SectionHeader
               title={filename}
-              version={t("applicationVersion", { version: assignment.applicationVersion })}
+              meta={t("applicationVersion", { version: assignment.applicationVersion })}
             />
             {assignment.materialChanged && <Notice tone="warning">{t("changed")}</Notice>}
           </>
@@ -223,10 +222,6 @@ const ReviewerReference = ({
     </ReferencePane>
   );
 };
-
-const ReferenceHeading = ({ title, version }: { title: string; version: string }) => (
-  <SectionHeader title={title} aside={<Text variant="supporting">{version}</Text>} />
-);
 
 const ReviewerHeader = ({
   work,
