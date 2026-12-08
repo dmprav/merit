@@ -99,6 +99,9 @@ const readWrapper = (wrapper, valueFlags, tokens, index, { entryCwd, environment
   const isEnv = wrapper === "env";
   while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
     const option = tokens[index] ?? "";
+    if (wrapper === "command" && /^-p*[vV][pvV]*$/.test(option)) {
+      return { tokens, index: tokens.length, targetCwd };
+    }
     const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
     if (isEnv) {
       applyEnvOption(option, flag, value, environment);

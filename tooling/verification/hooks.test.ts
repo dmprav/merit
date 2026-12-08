@@ -255,6 +255,7 @@ it("blocks Git hook bypasses while allowing dry runs and flag-like arguments", (
       "VITE_GIT_HOOKS=0 git commit -m update",
       "env HUSKY=0 git commit -m update",
       "export HUSKY=0 && git commit -m update",
+      "export HUSKY=0; command -p git commit -m update",
       'env VP_GIT_HOOKS="0" git push origin main',
       "(export VITE_GIT_HOOKS=0; git push origin main)",
     ]) {
@@ -282,6 +283,9 @@ it("blocks Git hook bypasses while allowing dry runs and flag-like arguments", (
       "HUSKY=2 git commit -m update",
       "FOO=0 git commit -m update",
       "HUSKY=0 git status; git commit -m update",
+      "export HUSKY=0; command -v git commit",
+      "export HUSKY=0; command -V git push",
+      "export HUSKY=0; command -pv git commit",
       "export HUSKY=0; HUSKY=2 git commit -m update",
       "export HUSKY=0; HUSKY=2; git commit -m update",
       "export HUSKY=0; unset HUSKY; git commit -m update",
