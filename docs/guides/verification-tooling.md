@@ -400,10 +400,12 @@ that target applied SQL migrations. The Bash check inspects literal paths and Gi
 pathspecs.
 The first available ref in `origin/main`, `main`, and `HEAD` identifies the
 protected migrations in the checkout that owns the file. Bash commands can read
-those files and write new migrations. The Bash Git guard rejects hook bypass
-flags and `core.hooksPath` overrides on commits and pushes. It also guards
-`git config` writes to `core.hooksPath`. Set `MERIT_ALLOW_DESTRUCTIVE_GIT=1` to
-override the Git guard explicitly.
+those files and write new migrations. For recognized commit and push commands,
+the Bash Git guard rejects hook bypass flags, `HUSKY=0`, `VP_GIT_HOOKS=0`,
+`VITE_GIT_HOOKS=0`, and `core.hooksPath` overrides, including `GIT_CONFIG_KEY_<n>`
+assignments. It checks literal assignments inline, through `env`, or exported
+earlier in the command. It also guards `git config` writes to `core.hooksPath`.
+Set `MERIT_ALLOW_DESTRUCTIVE_GIT=1` to override the Git guard explicitly.
 
 The directory check counts regular files directly in or below a `src` directory,
 including colocated tests, styles, stories, and documentation. Git supplies tracked

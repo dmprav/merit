@@ -238,7 +238,7 @@ it("blocks destructive git commands unless explicitly overridden", () => {
   }
 });
 
-it("blocks Git hook bypass flags while allowing dry runs and flag-like arguments", () => {
+it("blocks Git hook bypasses while allowing dry runs and flag-like arguments", () => {
   const repo = initTempRepo();
   try {
     for (const command of [
@@ -250,6 +250,13 @@ it("blocks Git hook bypass flags while allowing dry runs and flag-like arguments
       "git -C . commit --no-veri",
       "true && git push --no-verify origin main",
       "git status; git push --no-verif origin main",
+      "HUSKY=0 git commit -m update",
+      "VP_GIT_HOOKS=0 git commit -m update",
+      "VITE_GIT_HOOKS=0 git commit -m update",
+      "env HUSKY=0 git commit -m update",
+      "export HUSKY=0 && git commit -m update",
+      'env VP_GIT_HOOKS="0" git push origin main',
+      "(export VITE_GIT_HOOKS=0; git push origin main)",
     ]) {
       const blocked = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
       expect(blocked.status, command).toBe(2);
@@ -272,6 +279,18 @@ it("blocks Git hook bypass flags while allowing dry runs and flag-like arguments
       "git commit --message -n",
       "git commit -- -n",
       "git push --push-option --no-verify origin main",
+      "HUSKY=2 git commit -m update",
+      "FOO=0 git commit -m update",
+      "HUSKY=0 git status; git commit -m update",
+      "export HUSKY=0; HUSKY=2 git commit -m update",
+      "export HUSKY=0; HUSKY=2; git commit -m update",
+      "export HUSKY=0; unset HUSKY; git commit -m update",
+      "export HUSKY=0; env --unset=HUSKY git commit -m update",
+      "export HUSKY=0; env -i git commit -m update",
+      "(export HUSKY=0); git commit -m update",
+      "export HUSKY=0 | cat; git commit -m update",
+      "{ export HUSKY=0; } | cat; git commit -m update",
+      "{ export HUSKY=0 | cat; git commit -m update; }",
     ]) {
       const allowed = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
       expect(allowed.status, `${command}: ${allowed.stderr}`).toBe(0);
@@ -283,12 +302,16 @@ it("blocks Git hook bypass flags while allowing dry runs and flag-like arguments
 
 it("blocks Git hooks-path overrides and writes while allowing config reads", () => {
   const repo = initTempRepo();
+  const hooksPathFromEnv =
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m update";
   try {
     for (const command of [
       'git -c "core.hooksPath=/tmp/example-hooks" commit -m update',
       "git -C . --config-env=CORE.HOOKSPATH=MERIT_TEST_HOOKS push origin main",
       "git -C '' --config-env=core.hooksPath=MERIT_TEST_HOOKS push origin main",
       "true && git --config-env core.hooksPath=MERIT_TEST_HOOKS commit -m update",
+      hooksPathFromEnv,
+      "export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Test GIT_CONFIG_KEY_1=CORE.HOOKSPATH GIT_CONFIG_VALUE_1=/dev/null; git push origin main",
       "git status; git config --local core.hookspath /tmp/example-hooks",
       "git config set core.hooksPath /tmp/example-hooks",
       'git config --replace-all core.hooksPath ""',
@@ -312,17 +335,20 @@ it("blocks Git hooks-path overrides and writes while allowing config reads", () 
       "git config set user.name core.hooksPath",
       "git -c user.name=Test commit -m core.hooksPath",
       "git -c core.hooksPath=.vite-hooks/_ status",
+      "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Test git commit -m update",
     ]) {
       const allowed = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
       expect(allowed.status, `${command}: ${allowed.stderr}`).toBe(0);
     }
 
-    const overridden = runHook(
-      "guard-git.mjs",
-      { tool_input: { command: "git config set core.hooksPath .vite-hooks/_" } },
-      { cwd: repo, env: { MERIT_ALLOW_DESTRUCTIVE_GIT: "1" } },
-    );
-    expect(overridden.status, overridden.stderr).toBe(0);
+    for (const command of ["git config set core.hooksPath .vite-hooks/_", hooksPathFromEnv]) {
+      const overridden = runHook(
+        "guard-git.mjs",
+        { tool_input: { command } },
+        { cwd: repo, env: { MERIT_ALLOW_DESTRUCTIVE_GIT: "1" } },
+      );
+      expect(overridden.status, overridden.stderr).toBe(0);
+    }
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

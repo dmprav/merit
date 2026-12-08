@@ -1,6 +1,6 @@
 import { basename, resolve } from "node:path";
 
-import { tokenizeSegments } from "./shell-command.mjs";
+import { tokenizeSegments, tokenizeShell } from "./shell-command.mjs";
 
 const GLOBAL_VALUE_FLAGS = new Set([
   "-C",
@@ -15,6 +15,16 @@ const GLOBAL_VALUE_FLAGS = new Set([
 
 /** Shell keywords that may precede a command in the same segment. */
 const SHELL_KEYWORDS = new Set(["if", "then", "do", "else", "elif", "while", "until", "!"]);
+const PIPE_SEPARATORS = new Set(["|", "|&"]);
+
+/** @param {string} token */
+const isShellPrefix = (token) => token === "{" || SHELL_KEYWORDS.has(token);
+
+/** @param {string} token @returns {[string, string] | null} */
+const readAssignment = (token) => {
+  const name = /^[A-Za-z_][A-Za-z0-9_]*(?==)/.exec(token)?.[0];
+  return name ? [name, token.slice(name.length + 1)] : null;
+};
 
 /**
  * Wrapper commands that run the following command, each mapped to its flags that consume the
@@ -65,19 +75,34 @@ const readWrapperOption = (tokens, index, valueFlags) => {
   return { next: index + 1 };
 };
 
+/** @param {string} option @param {string} flag @param {string} value @param {Map<string, string>} environment */
+const applyEnvOption = (option, flag, value, environment) => {
+  // Short flags before a value-taking option can include -i.
+  if (option === "-" || option === "--ignore-environment" || /^-[^-uCS]*i/.test(option)) {
+    environment.clear();
+  }
+  if (flag === "-u" || flag === "--unset") {
+    environment.delete(value);
+  }
+};
+
 /**
  * Consume a wrapper's options, including the arguments inserted by an env split string.
  * @param {string} wrapper
  * @param {Set<string>} valueFlags
  * @param {string[]} tokens
  * @param {number} index
- * @param {string} entryCwd
+ * @param {{ entryCwd: string; environment: Map<string, string> }} context
  */
-const readWrapper = (wrapper, valueFlags, tokens, index, entryCwd) => {
+const readWrapper = (wrapper, valueFlags, tokens, index, { entryCwd, environment }) => {
   let targetCwd = entryCwd;
   const isEnv = wrapper === "env";
   while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
+    const option = tokens[index] ?? "";
     const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
+    if (isEnv) {
+      applyEnvOption(option, flag, value, environment);
+    }
     if (isEnv && ENV_SPLIT_FLAGS.has(flag)) {
       // Read escaped backslashes before interpreting \_ as an argument separator.
       const words = tokenizeSegments(
@@ -98,22 +123,30 @@ const readWrapper = (wrapper, valueFlags, tokens, index, entryCwd) => {
 /**
  * @param {string[]} tokens
  * @param {string} targetCwd
+ * @param {ReadonlyMap<string, string>} [inheritedEnvironment]
  */
-export const unwrapCommand = (tokens, targetCwd) => {
+export const unwrapCommand = (tokens, targetCwd, inheritedEnvironment) => {
+  const environment = new Map(inheritedEnvironment);
   let index = 0;
   while (index < tokens.length) {
     const token = tokens[index] ?? "";
-    if (token === "{" || SHELL_KEYWORDS.has(token) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
-      index += 1;
+    const assignment = readAssignment(token);
+    if (assignment) {
+      environment.set(...assignment);
+    } else if (!isShellPrefix(token)) {
+      const valueFlags = WRAPPERS.get(token);
+      if (!valueFlags) {
+        break;
+      }
+      ({ tokens, index, targetCwd } = readWrapper(token, valueFlags, tokens, index + 1, {
+        entryCwd: targetCwd,
+        environment,
+      }));
       continue;
     }
-    const valueFlags = WRAPPERS.get(token);
-    if (!valueFlags) {
-      break;
-    }
-    ({ tokens, index, targetCwd } = readWrapper(token, valueFlags, tokens, index + 1, targetCwd));
+    index += 1;
   }
-  return { tokens, index, targetCwd };
+  return { tokens, index, targetCwd, environment };
 };
 
 /**
@@ -144,14 +177,25 @@ const readConfigKey = (token, next) => {
 };
 
 /**
+ * @typedef {{
+ *   subcommand: string;
+ *   subArgs: string[];
+ *   configKeys: string[];
+ *   targetCwd: string;
+ *   environment: Map<string, string>;
+ * }} GitInvocation
+ */
+
+/**
  * Parse a git invocation and resolve its working directory through wrappers and git options.
  * @param {string[]} segment
  * @param {string} cwd
- * @returns {{ subcommand: string; subArgs: string[]; configKeys: string[]; targetCwd: string } | null}
+ * @param {ReadonlyMap<string, string>} [inheritedEnvironment]
+ * @returns {GitInvocation | null}
  */
-export const parseGitInvocation = (segment, cwd) => {
-  const command = unwrapCommand(segment, cwd);
-  const { tokens } = command;
+export const parseGitInvocation = (segment, cwd, inheritedEnvironment) => {
+  const command = unwrapCommand(segment, cwd, inheritedEnvironment);
+  const { tokens, environment } = command;
   let { index, targetCwd } = command;
   if (basename(tokens[index] ?? "") !== "git") {
     return null;
@@ -167,6 +211,7 @@ export const parseGitInvocation = (segment, cwd) => {
         subArgs: tokens.slice(index + 1),
         configKeys: configKeys.filter(Boolean),
         targetCwd,
+        environment,
       };
     }
     if (!token.startsWith("-C")) {
@@ -182,4 +227,86 @@ export const parseGitInvocation = (segment, cwd) => {
     index = next;
   }
   return null;
+};
+
+/** @param {string[]} tokens @param {Map<string, string>} environment */
+const updateExportedEnvironment = (tokens, environment) => {
+  const start = tokens.findIndex((token) => !isShellPrefix(token));
+  if (start === -1) {
+    return;
+  }
+  const command = tokens[start] ?? "";
+  const args = tokens.slice(start + 1);
+  if (command === "unset" && !args.includes("-f")) {
+    for (const name of args) {
+      environment.delete(name);
+    }
+    return;
+  }
+  const isExport = command === "export";
+  const assignments = (isExport ? args : tokens.slice(start)).map(readAssignment);
+  if (!isExport && assignments.includes(null)) {
+    return;
+  }
+  for (const assignment of assignments) {
+    if (assignment && (isExport || environment.has(assignment[0]))) {
+      environment.set(...assignment);
+    }
+  }
+};
+
+/** @param {string} separator */
+const isolatesEnvironment = (separator) => PIPE_SEPARATORS.has(separator) || separator === "&";
+
+/** @typedef {{ environment: Map<string, string>; piped: boolean }} BraceScope */
+
+/**
+ * @param {{ tokens: string[]; separator: string }} segment
+ * @param {string} previousSeparator
+ * @param {Map<string, string>} environment
+ * @param {BraceScope[]} braces
+ */
+const readSegmentEnvironment = ({ tokens, separator }, previousSeparator, environment, braces) => {
+  const piped = PIPE_SEPARATORS.has(previousSeparator);
+  const startsBrace = tokens[0] === "{";
+  if (startsBrace) {
+    braces.push({ environment, piped });
+    environment = new Map(environment);
+  }
+  if ((startsBrace || !piped) && !isolatesEnvironment(separator)) {
+    updateExportedEnvironment(tokens, environment);
+  }
+  if (tokens[0] === "}") {
+    const scope = braces.pop();
+    if (scope && (scope.piped || isolatesEnvironment(separator))) {
+      return scope.environment;
+    }
+  }
+  return environment;
+};
+
+/** @param {string} command @param {string} cwd */
+export const parseGitInvocations = function* (command, cwd) {
+  /** @type {Map<string, string>[]} */
+  const subshells = [];
+  /** @type {BraceScope[]} */
+  const braces = [];
+  /** @type {Map<string, string>} */
+  let environment = new Map();
+  let previousSeparator = "";
+  for (const segment of tokenizeShell(command)) {
+    const { tokens, separator } = segment;
+    environment = readSegmentEnvironment(segment, previousSeparator, environment, braces);
+    const invocation = parseGitInvocation(tokens, cwd, environment);
+    if (invocation) {
+      yield invocation;
+    }
+    if (separator === "(") {
+      subshells.push(environment);
+      environment = new Map(environment);
+    } else if (separator === ")") {
+      environment = subshells.pop() ?? environment;
+    }
+    previousSeparator = separator;
+  }
 };
