@@ -373,10 +373,12 @@ are outside the rule's scope.
 | Shared components expose no escape hatches                                                    | `vp run @merit/ui#test`, `@merit/forms#test`, `@merit/tables#test` ([public contract](../../foundation/ui/src/public-contract.test.tsx)) |
 | Notice controls sit in its `actions`                                                          | `vp run test:stories` ([Storybook preview](../../tooling/storybook/.storybook/preview.tsx))                                              |
 | One labelled action per page header                                                           | `vp run test:stories` ([Storybook preview](../../tooling/storybook/.storybook/preview.tsx))                                              |
-| Pattern and component stories give `Sections` only sections and its footer                    | `vp run test:stories` ([Storybook preview](../../tooling/storybook/.storybook/preview.tsx))                                              |
+| Stories give `Sections` only sections and its footer                                          | `vp run test:stories` ([Storybook preview](../../tooling/storybook/.storybook/preview.tsx))                                              |
 | Feature CSS leaves type and color to the UI                                                   | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
 | Feature CSS leaves the section spacing token to `Sections`                                    | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
-| Sibling sections are separated by `Sections` (fails pattern stories, reports feature stories) | Storybook browser sweep ([story sweep](../../tooling/storybook/tests/browser/sweep.spec.ts))                                             |
+| Sibling sections are separated by `Sections`, evenly and by twice the largest gap inside each | Storybook browser sweep ([story sweep](../../tooling/storybook/tests/browser/sweep.spec.ts))                                             |
+| No section opens with a divider                                                               | `vp run check:code` ([`merit/no-leading-section-divider`](../../tooling/verification/lint-sections.ts))                                  |
+| Product and admin headings come from shared heading components                                | `vp run check:code` ([`merit/no-raw-section-heading`](../../tooling/verification/lint-sections.ts))                                      |
 | Shared UI CSS takes spacing, corners, motion, layers and icon sizes from tokens               | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
 | Overlay enter and exit animations use distinct keyframes                                      | `vp run check:css` ([Stylelint rule](../../tooling/stylelint/overlay-animation-names.mjs))                                               |
 | Documentation links, headings, agent budgets, review-config alignment                         | `vp run check:docs`, `vp run test:docs`, `vp run test:ci` ([verification record](../../tooling/verification/verification-record.ts))     |
@@ -390,10 +392,12 @@ are outside the rule's scope.
 | Single-behavior tests, UI parity, benchmarks                                                  | Prose/review ([testing](testing.md), [UI verification](ui-verification.md), [verification](verification.md))                             |
 
 The section spacing lint guards only against setting `--space-section` by hand in
-feature CSS. Other spacing drift between sections, such as a hand-drawn rule or a
-gap that differs from its siblings, is the story sweep's job: each sweep chunk
-attaches its `section-findings` JSON and annotations, failing for `Patterns/`
-stories and reporting `Features/` stories until their screens move to `Sections`.
+feature CSS, and the two section lint rules against a section that opens with a
+`Divider` and a raw `h2`–`h5` in product and admin code. Other drift between
+sections, such as a hand-drawn rule, a gap that differs from its siblings, or a
+boundary, ruled or spaced, under twice the largest gap inside the section before it,
+is the story sweep's job. Any finding fails the feature or pattern story, and each
+sweep chunk attaches its `section-findings` JSON and annotations to list them.
 
 Claude checks file edits, recognized Bash write commands, and output redirections
 that target applied SQL migrations. The Bash check inspects literal paths and Git

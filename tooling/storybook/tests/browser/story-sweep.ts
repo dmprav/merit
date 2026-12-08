@@ -158,13 +158,14 @@ export const headerActions = (page: Page) =>
   });
 
 /**
- * Where a ruled boundary must be clearly larger than the space inside the section before it: at
- * least this many times the largest gap between consecutive stacked boxes in that section.
+ * Where a boundary, ruled or spaced, must be clearly larger than the space inside the section
+ * before it: at least this many times the largest gap between consecutive stacked boxes in that
+ * section.
  */
 const WEAK_BOUNDARY_RATIO = 2;
 
 export type SectionFinding =
-  /** Two sibling sections that each start with a heading, separated outside `Sections`. */
+  /** Two stacked sibling sections that each start with a heading, separated outside `Sections`. */
   | { kind: "unmanaged"; heading: string; gap: number; rule: boolean }
   /** A section whose first visible child is a rule. */
   | { kind: "leading-divider"; heading: string }
@@ -172,8 +173,8 @@ export type SectionFinding =
   | { kind: "stray-child"; element: string }
   /** Separations within one `Sections` that differ by more than 1px. */
   | { kind: "uneven"; heading: string; separations: number[] }
-  /** A ruled separation smaller than the ratio times the largest gap inside the earlier section. */
-  | { kind: "weak"; heading: string; separation: number; largestGap: number }
+  /** A separation smaller than the ratio times the largest gap inside the earlier section. */
+  | { kind: "weak"; heading: string; boundary: string; separation: number; largestGap: number }
   /** A painted border that disagrees with the container's `data-boundary`. */
   | { kind: "treatment-mismatch"; heading: string; boundary: string; painted: boolean };
 
@@ -225,20 +226,28 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
       );
     };
 
+    // The second box starts below the first and overlaps it horizontally: side-by-side boxes,
+    // such as sections set in columns, never form a vertical run.
+    const stacked = (above: Element, below: Element) => {
+      const a = above.getBoundingClientRect();
+      const b = below.getBoundingClientRect();
+      return a.left < b.right && b.left < a.right && b.top >= a.bottom - 0.5;
+    };
+
     // The largest gap between consecutive, horizontally overlapping boxes stacked inside the
-    // section's content, not counting its header or sections nested in their own container.
+    // section's content, not counting its header, the row of a form's own actions, or sections
+    // nested in their own container.
     const largestInnerGap = (section: Element) => {
       let largest = 0;
 
       const measure = (boxes: Element[]) => {
         boxes.forEach((box, index) => {
           const next = boxes[index + 1];
-          if (next) {
-            const a = box.getBoundingClientRect();
-            const b = next.getBoundingClientRect();
-            if (a.left < b.right && b.left < a.right && b.top >= a.bottom) {
-              largest = Math.max(largest, b.top - a.bottom);
-            }
+          if (next && !next.matches("[data-form-actions]") && stacked(box, next)) {
+            largest = Math.max(
+              largest,
+              next.getBoundingClientRect().top - box.getBoundingClientRect().bottom,
+            );
           }
 
           if (!box.matches("[data-sections]")) {
@@ -263,6 +272,7 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
         !section.parentElement?.matches("[data-sections]") &&
         visible(section) &&
         visible(next) &&
+        stacked(section, next) &&
         startsWithHeading(section) &&
         startsWithHeading(next)
       ) {
@@ -295,6 +305,10 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
       const separations: number[] = [];
       sections.slice(1).forEach((section, index) => {
         const before = sections[index]!;
+        if (!stacked(before, section)) {
+          return;
+        }
+
         const space = separation(before, section);
         separations.push(Math.round(space * 10) / 10);
         const ruled = painted(getComputedStyle(section), "Top");
@@ -308,17 +322,18 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
         }
 
         const largestGap = largestInnerGap(before);
-        if (boundary === "rule" && space < ratio * largestGap) {
+        if (space < ratio * largestGap) {
           findings.push({
             kind: "weak",
             heading: name(section),
+            boundary,
             separation: Math.round(space),
             largestGap: Math.round(largestGap),
           });
         }
       });
 
-      if (Math.max(...separations) - Math.min(...separations) > 1) {
+      if (separations.length > 0 && Math.max(...separations) - Math.min(...separations) > 1) {
         findings.push({ kind: "uneven", heading: name(sections[0]!), separations });
       }
     }
