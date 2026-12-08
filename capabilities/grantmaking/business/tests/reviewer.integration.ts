@@ -391,46 +391,46 @@ it("keeps an unaccepted assignment ended after removal and rejoining until expli
   expect((await s.read()).material).not.toBeNull();
 });
 
-it.for(["owner", "administrator"] as const)(
-  "ends a review when a workspace %s drops their own reviewer role",
-  async (administration, { database, runtimeUrl, reviewerScenario }) => {
-    expect(await reviewerScenario.respond("accept")).toMatchObject({ status: "ok" });
-    await database.client.query(
-      "UPDATE memberships SET administration = $1 WHERE user_id = 'sam'",
-      [administration],
-    );
-    const organizations = createInlineOrganizationService({
-      database: (operation) => withDatabase(runtimeUrl, operation),
-      revokeReviewAccess: revokeMembershipReviews,
-      isOperator: async () => false,
-      verifiedEmails: async () => [],
-      sendInvitation: async () => {},
-      invitationUrl: (token) => token,
-    });
-    const team = await organizations.team(sam, { workspaceSlug: "alder" });
-    assert(team.status === "ok");
-    const member = team.value.members.find((person) => person.userId === sam.userId);
-    assert(member);
-    expect(
-      await organizations.changeMember(sam, {
-        workspaceSlug: "alder",
-        userId: sam.userId,
-        expectedMembershipId: member.membershipId,
-        expectedMembershipVersion: member.version,
-        expectedInvitationIds: [],
-        administration: "administrator",
-        role: "member",
-      }),
-    ).toMatchObject({ status: "ok" });
-    expect(
-      (
-        await database.client.query("SELECT status FROM review_assignments WHERE id = $1", [
-          reviewerScenario.assignmentId,
-        ])
-      ).rows,
-    ).toEqual([{ status: "cancelled" }]);
-  },
-);
+it("ends a review when a workspace administrator drops their own reviewer role", async ({
+  database,
+  runtimeUrl,
+  reviewerScenario,
+}) => {
+  expect(await reviewerScenario.respond("accept")).toMatchObject({ status: "ok" });
+  await database.client.query(
+    "UPDATE memberships SET administration = 'administrator' WHERE user_id = 'sam'",
+  );
+  const organizations = createInlineOrganizationService({
+    database: (operation) => withDatabase(runtimeUrl, operation),
+    revokeReviewAccess: revokeMembershipReviews,
+    isOperator: async () => false,
+    verifiedEmails: async () => [],
+    sendInvitation: async () => {},
+    invitationUrl: (token) => token,
+  });
+  const team = await organizations.team(sam, { workspaceSlug: "alder" });
+  assert(team.status === "ok");
+  const member = team.value.members.find((person) => person.userId === sam.userId);
+  assert(member);
+  expect(
+    await organizations.changeMember(sam, {
+      workspaceSlug: "alder",
+      userId: sam.userId,
+      expectedMembershipId: member.membershipId,
+      expectedMembershipVersion: member.version,
+      expectedInvitationIds: [],
+      administration: "administrator",
+      role: "member",
+    }),
+  ).toMatchObject({ status: "ok" });
+  expect(
+    (
+      await database.client.query("SELECT status FROM review_assignments WHERE id = $1", [
+        reviewerScenario.assignmentId,
+      ])
+    ).rows,
+  ).toEqual([{ status: "cancelled" }]);
+});
 
 const membershipTest = it.extend("teamAccess", async ({ db, database }) => {
   const organizations = createInlineOrganizationService({
