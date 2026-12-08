@@ -7,7 +7,12 @@ import {
 } from "react-aria-components/Disclosure";
 
 import { Count } from "../count/count";
-import { FrameOutlineContext, nextHeadingLevel, useFrameOutline } from "../dialog/frame";
+import {
+  FrameOutlineContext,
+  nextHeadingLevel,
+  useFrameOutline,
+  type FrameOutline,
+} from "../dialog/frame";
 import { IconBase } from "../icon/icon-base";
 import styles from "./disclosure.module.css";
 
@@ -41,7 +46,7 @@ export const Disclosure = ({
   count?: number;
   /** Replaces the trigger's accessible name, for repeated titles that must stay distinguishable. */
   "aria-label"?: string;
-  headingLevel?: 2 | 3 | 4;
+  headingLevel?: FrameOutline["level"];
   /**
    * Lines the panel up with the title. Turn off for content that must line up with rows outside
    * the disclosure, as in navigation.
