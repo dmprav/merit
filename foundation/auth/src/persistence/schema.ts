@@ -17,7 +17,7 @@ export const guestSessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (table) => [
-    index("guest_sessions_expiry_idx").on(table.expiresAt),
-    index("guest_sessions_user_idx").on(table.userId),
+    index("guest_sessions_expiry_idx").on(table.expiresAt, table.userId),
+    index("guest_sessions_user_idx").on(table.userId, table.expiresAt),
   ],
 );

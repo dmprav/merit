@@ -90,7 +90,7 @@ export const aiProviderSpend = pgTable(
   },
   (t) => [
     index("ai_provider_spend_time_idx").on(t.reservedAt),
-    index("ai_provider_spend_demo_time_idx").on(t.demoOrganizationId, t.reservedAt),
+    index("ai_provider_spend_demo_organization_idx").on(t.demoOrganizationId),
     nonNegativeCheck("ai_provider_spend_amount_check", t.amountMicros),
   ],
 );

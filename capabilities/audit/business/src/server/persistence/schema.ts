@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 import { appUsers } from "@merit/auth/schema";
@@ -31,12 +32,9 @@ export const auditEvents = pgTable(
   },
   (table) => [
     index("audit_events_workspace_time_idx").on(table.organizationId, table.recordedAt, table.id),
-    index("audit_events_subject_idx").on(
-      table.organizationId,
-      table.targetType,
-      table.targetId,
-      table.targetRevision,
-    ),
+    index("audit_events_subject_idx")
+      .on(table.organizationId, table.targetType, table.targetId, table.targetRevision)
+      .where(sql`${table.targetRevision} IS NOT NULL`),
     index("audit_events_subject_time_idx").on(
       table.organizationId,
       table.targetType,
@@ -44,12 +42,9 @@ export const auditEvents = pgTable(
       table.recordedAt,
       table.id,
     ),
-    index("audit_events_round_time_idx").on(
-      table.organizationId,
-      table.roundId,
-      table.recordedAt,
-      table.id,
-    ),
+    index("audit_events_round_time_idx")
+      .on(table.organizationId, table.roundId, table.recordedAt, table.id)
+      .where(sql`${table.roundId} IS NOT NULL`),
     index("audit_events_actor_user_idx").on(table.actorUserId),
     index("audit_events_actor_time_idx").on(
       table.organizationId,
@@ -57,12 +52,9 @@ export const auditEvents = pgTable(
       table.recordedAt,
       table.id,
     ),
-    index("audit_events_assignment_idx").on(
-      table.organizationId,
-      table.assignmentId,
-      table.recordedAt,
-      table.id,
-    ),
+    index("audit_events_assignment_idx")
+      .on(table.organizationId, table.assignmentId, table.recordedAt, table.id)
+      .where(sql`${table.assignmentId} IS NOT NULL`),
     positiveCheck("audit_events_format_version_check", table.formatVersion),
   ],
 );

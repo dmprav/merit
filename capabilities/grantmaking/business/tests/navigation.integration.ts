@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 import { assert, expect } from "vite-plus/test";
 
@@ -12,6 +13,7 @@ import { createFundingRound } from "@merit/rounds/server";
 
 import type { NavigationTarget } from "../src/api/navigation";
 import { createNavigationService } from "../src/server";
+import { navigationPins } from "../src/server/persistence/navigation-schema";
 import { applicationWork } from "./application-work";
 import { roundTest as it } from "./round-test";
 
@@ -19,6 +21,17 @@ const service = (db: Database) =>
   createNavigationService({
     database: (operation) => operation(db),
   });
+
+it("installs the declared navigation pin indexes", async ({ database }) => {
+  const { name, indexes } = getTableConfig(navigationPins);
+  const { rows } = await database.client.query<{ indexname: string }>(
+    "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = $1",
+    [name],
+  );
+  expect(new Set(rows.map(({ indexname }) => indexname))).toEqual(
+    new Set([`${name}_pkey`, ...indexes.map(({ config }) => config.name)]),
+  );
+});
 
 it("supports personal pins with the documented restricted runtime privileges", async ({
   db,

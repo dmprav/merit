@@ -236,9 +236,6 @@ CREATE TABLE "grant_navigation_pins" (
 	"case_id" text,
 	"assignment_id" uuid,
 	"position" integer NOT NULL,
-	CONSTRAINT "grant_navigation_pins_round" UNIQUE("user_id","round_id"),
-	CONSTRAINT "grant_navigation_pins_application" UNIQUE("user_id","case_id"),
-	CONSTRAINT "grant_navigation_pins_review" UNIQUE("user_id","assignment_id"),
 	CONSTRAINT "grant_navigation_pins_target" CHECK (num_nonnulls("grant_navigation_pins"."round_id", "grant_navigation_pins"."case_id", "grant_navigation_pins"."assignment_id") = 1),
 	CONSTRAINT "grant_navigation_pins_position" CHECK ("grant_navigation_pins"."position" >= 0)
 );
@@ -790,28 +787,36 @@ CREATE INDEX "application_cases_current_material_idx" ON "application_cases" USI
 CREATE INDEX "application_pdfs_round_idx" ON "application_pdfs" USING btree ("organization_id","round_id","case_id");--> statement-breakpoint
 CREATE INDEX "application_pdfs_case_idx" ON "application_pdfs" USING btree ("organization_id","case_id");--> statement-breakpoint
 CREATE INDEX "application_pdfs_uploader_idx" ON "application_pdfs" USING btree ("uploader_id");--> statement-breakpoint
+CREATE INDEX "application_pdfs_staged_idx" ON "application_pdfs" USING btree ("organization_id","created_at") WHERE "application_pdfs"."attached_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "pending_file_deletions_queue_idx" ON "pending_file_deletions" USING btree ("enqueued_at","object_key");--> statement-breakpoint
 CREATE INDEX "material_drafts_base_material_idx" ON "material_drafts" USING btree ("case_id","base_material_version");--> statement-breakpoint
 CREATE INDEX "material_versions_recorded_by_idx" ON "material_versions" USING btree ("recorded_by_user_id");--> statement-breakpoint
 CREATE INDEX "audit_events_workspace_time_idx" ON "audit_events" USING btree ("organization_id","recorded_at","id");--> statement-breakpoint
-CREATE INDEX "audit_events_subject_idx" ON "audit_events" USING btree ("organization_id","target_type","target_id","target_revision");--> statement-breakpoint
+CREATE INDEX "audit_events_subject_idx" ON "audit_events" USING btree ("organization_id","target_type","target_id","target_revision") WHERE "audit_events"."target_revision" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "audit_events_subject_time_idx" ON "audit_events" USING btree ("organization_id","target_type","target_id","recorded_at","id");--> statement-breakpoint
-CREATE INDEX "audit_events_round_time_idx" ON "audit_events" USING btree ("organization_id","round_id","recorded_at","id");--> statement-breakpoint
+CREATE INDEX "audit_events_round_time_idx" ON "audit_events" USING btree ("organization_id","round_id","recorded_at","id") WHERE "audit_events"."round_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "audit_events_actor_user_idx" ON "audit_events" USING btree ("actor_user_id");--> statement-breakpoint
 CREATE INDEX "audit_events_actor_time_idx" ON "audit_events" USING btree ("organization_id","actor_user_id","recorded_at","id");--> statement-breakpoint
-CREATE INDEX "audit_events_assignment_idx" ON "audit_events" USING btree ("organization_id","assignment_id","recorded_at","id");--> statement-breakpoint
+CREATE INDEX "audit_events_assignment_idx" ON "audit_events" USING btree ("organization_id","assignment_id","recorded_at","id") WHERE "audit_events"."assignment_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "committee_decision_versions_material_idx" ON "committee_decision_versions" USING btree ("case_id","material_version");--> statement-breakpoint
 CREATE INDEX "committee_decision_versions_actor_user_idx" ON "committee_decision_versions" USING btree ("actor_user_id");--> statement-breakpoint
 CREATE INDEX "grant_navigation_pins_round_idx" ON "grant_navigation_pins" USING btree ("round_id");--> statement-breakpoint
 CREATE INDEX "grant_navigation_pins_case_idx" ON "grant_navigation_pins" USING btree ("case_id");--> statement-breakpoint
 CREATE INDEX "grant_navigation_pins_assignment_idx" ON "grant_navigation_pins" USING btree ("assignment_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "grant_navigation_pins_round" ON "grant_navigation_pins" USING btree ("user_id","round_id") WHERE "grant_navigation_pins"."round_id" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "grant_navigation_pins_application" ON "grant_navigation_pins" USING btree ("user_id","case_id") WHERE "grant_navigation_pins"."case_id" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "grant_navigation_pins_review" ON "grant_navigation_pins" USING btree ("user_id","assignment_id") WHERE "grant_navigation_pins"."assignment_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "grant_navigation_pins_user_position_idx" ON "grant_navigation_pins" USING btree ("user_id","position","id");--> statement-breakpoint
 CREATE INDEX "access_request_limits_expiry_idx" ON "access_request_limits" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "access_requests_reviewed_by_idx" ON "access_requests" USING btree ("reviewed_by");--> statement-breakpoint
 CREATE INDEX "demo_entry_limits_expiry_idx" ON "demo_entry_limits" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "organizations_standard_name_idx" ON "organizations" USING btree ("name","id") WHERE "organizations"."kind" = 'standard';--> statement-breakpoint
+CREATE INDEX "organizations_demo_expiry_idx" ON "organizations" USING btree ("demo_expires_at") WHERE "organizations"."kind" = 'demo';--> statement-breakpoint
 CREATE UNIQUE INDEX "memberships_owner_key" ON "memberships" USING btree ("organization_id") WHERE "memberships"."administration" = 'owner';--> statement-breakpoint
 CREATE INDEX "memberships_user_id_idx" ON "memberships" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "memberships_organization_id_idx" ON "memberships" USING btree ("organization_id","id");--> statement-breakpoint
 CREATE INDEX "organization_invitations_dispatch_idx" ON "organization_invitations" USING btree ("id") WHERE "organization_invitations"."dispatch_ciphertext" IS NOT NULL;--> statement-breakpoint
-CREATE INDEX "organization_invitations_organization_idx" ON "organization_invitations" USING btree ("organization_id");--> statement-breakpoint
+CREATE INDEX "organization_invitations_organization_idx" ON "organization_invitations" USING btree ("organization_id","created_at");--> statement-breakpoint
 CREATE INDEX "organization_invitations_invited_by_idx" ON "organization_invitations" USING btree ("invited_by");--> statement-breakpoint
 CREATE INDEX "organization_invitations_accepted_by_idx" ON "organization_invitations" USING btree ("accepted_by");--> statement-breakpoint
 CREATE UNIQUE INDEX "organization_invitations_pending_key" ON "organization_invitations" USING btree ("organization_id","email") WHERE "organization_invitations"."revoked_at" IS NULL AND "organization_invitations"."accepted_at" IS NULL;--> statement-breakpoint
@@ -819,12 +824,14 @@ CREATE UNIQUE INDEX "organization_invitations_provisioning_key" ON "organization
 CREATE INDEX "recommendation_versions_material_idx" ON "recommendation_versions" USING btree ("case_id","material_version");--> statement-breakpoint
 CREATE INDEX "recommendation_versions_actor_user_idx" ON "recommendation_versions" USING btree ("actor_user_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_case_idx" ON "review_assignments" USING btree ("organization_id","case_id");--> statement-breakpoint
+CREATE INDEX "review_assignments_membership_idx" ON "review_assignments" USING btree ("organization_id","membership_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_manager_idx" ON "review_assignments" USING btree ("manager_user_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_assessment_idx" ON "review_assignments" USING btree ("case_id","assessment_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_reviewer" ON "review_assignments" USING btree ("reviewer_user_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_email" ON "review_assignments" USING btree ("email");--> statement-breakpoint
 CREATE INDEX "reviewer_messages_delivery_manager" ON "reviewer_messages" USING btree ("delivery_manager_user_id","assignment_id");--> statement-breakpoint
-CREATE INDEX "reviewer_messages_assignment" ON "reviewer_messages" USING btree ("assignment_id");--> statement-breakpoint
+CREATE INDEX "reviewer_messages_assignment" ON "reviewer_messages" USING btree ("assignment_id","kind","created_at","id");--> statement-breakpoint
+CREATE INDEX "reviewer_messages_kind_time_idx" ON "reviewer_messages" USING btree ("kind","created_at");--> statement-breakpoint
 CREATE INDEX "assessment_versions_case_idx" ON "assessment_versions" USING btree ("organization_id","case_id");--> statement-breakpoint
 CREATE INDEX "assessment_versions_round_idx" ON "assessment_versions" USING btree ("organization_id","criteria_round_id","case_id");--> statement-breakpoint
 CREATE INDEX "assessment_versions_material_idx" ON "assessment_versions" USING btree ("case_id","material_version");--> statement-breakpoint
@@ -841,8 +848,8 @@ CREATE INDEX "review_requests_material_idx" ON "review_requests" USING btree ("c
 CREATE INDEX "review_requests_criteria_idx" ON "review_requests" USING btree ("criteria_round_id","criteria_version");--> statement-breakpoint
 CREATE INDEX "funding_rounds_manager_user_idx" ON "funding_rounds" USING btree ("manager_user_id");--> statement-breakpoint
 CREATE INDEX "funding_rounds_criteria_version_idx" ON "funding_rounds" USING btree ("id","criteria_version");--> statement-breakpoint
-CREATE INDEX "guest_sessions_expiry_idx" ON "guest_sessions" USING btree ("expires_at");--> statement-breakpoint
-CREATE INDEX "guest_sessions_user_idx" ON "guest_sessions" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "guest_sessions_expiry_idx" ON "guest_sessions" USING btree ("expires_at","user_id");--> statement-breakpoint
+CREATE INDEX "guest_sessions_user_idx" ON "guest_sessions" USING btree ("user_id","expires_at");--> statement-breakpoint
 ALTER TABLE audit_events ADD CONSTRAINT audit_events_organization_fk FOREIGN KEY (organization_id) REFERENCES organizations(id);
 --> statement-breakpoint
 -- Current pointers are checked at commit so a root and its first version can be inserted together.
@@ -981,10 +988,11 @@ CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 --> statement-breakpoint
 -- unaccent is only STABLE, so indexes need this IMMUTABLE wrapper. Every search comparison
 -- (stored text, typed words) goes through it so both sides are folded the same way.
+-- Lowercase first so characters with the same lowercase form also fold the same way.
 CREATE FUNCTION merit_search_normalize(value text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
   SET search_path = pg_catalog, pg_temp
-  RETURN pg_catalog.lower(public.unaccent('public.unaccent'::regdictionary, value));
+  RETURN pg_catalog.lower(public.unaccent('public.unaccent'::regdictionary, pg_catalog.lower(value)));
 --> statement-breakpoint
 CREATE INDEX funding_rounds_title_search_idx ON funding_rounds
   USING gin (merit_search_normalize(title) public.gin_trgm_ops);
@@ -1759,6 +1767,7 @@ ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_round_id_criteria_version_cr
 CREATE INDEX "assistant_conversations_owner_idx" ON "assistant_conversations" USING btree ("organization_id","user_id","membership_id","updated_at","id");--> statement-breakpoint
 CREATE INDEX "assistant_conversations_user_idx" ON "assistant_conversations" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "assistant_conversations_running_idx" ON "assistant_conversations" USING btree ("id") WHERE "assistant_conversations"."status" = 'running';
+CREATE INDEX "assistant_conversations_user_running_idx" ON "assistant_conversations" USING btree ("user_id") WHERE "assistant_conversations"."status" = 'running';
 CREATE INDEX "ai_review_citations_claim_idx" ON "ai_review_citations" USING btree ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal");
 CREATE INDEX "ai_review_runs_case_idx" ON "ai_review_runs" USING btree ("organization_id","case_id","recorded_at" DESC NULLS LAST);--> statement-breakpoint
 CREATE INDEX "ai_review_runs_round_idx" ON "ai_review_runs" USING btree ("organization_id","round_id","case_id");--> statement-breakpoint
@@ -1886,7 +1895,7 @@ ALTER TABLE "assistant_actions" ADD CONSTRAINT "assistant_actions_conversation_i
 --> statement-breakpoint
 ALTER TABLE "assistant_dependencies" ADD CONSTRAINT "assistant_dependencies_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
-CREATE INDEX "assistant_dependencies_assignment_idx" ON "assistant_dependencies" USING btree ("assignment_id") WHERE "assistant_dependencies"."assignment_id" IS NOT NULL;
+CREATE INDEX "assistant_dependencies_assignment_idx" ON "assistant_dependencies" USING btree ("assignment_id","conversation_id") WHERE "assistant_dependencies"."assignment_id" IS NOT NULL;
 --> statement-breakpoint
 ALTER TABLE assistant_conversations ENABLE ROW LEVEL SECURITY;
 CREATE POLICY private_conversation ON assistant_conversations USING (
@@ -2229,7 +2238,6 @@ CREATE TABLE "provider_admissions" (
 ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "provider_admissions_started_idx" ON "provider_admissions" USING btree ("organization_id","started_at");--> statement-breakpoint
-CREATE INDEX "provider_admissions_open_idx" ON "provider_admissions" USING btree ("organization_id") WHERE "provider_admissions"."finished_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "provider_admissions_user_idx" ON "provider_admissions" USING btree ("user_id");
 --> statement-breakpoint
 -- Any current member of the workspace can admit a call, including a reviewer using the assistant.
@@ -2450,7 +2458,7 @@ CREATE TABLE "ai_provider_spend" (
 --> statement-breakpoint
 ALTER TABLE "ai_provider_spend" ADD CONSTRAINT "ai_provider_spend_demo_organization_id_organizations_id_fk" FOREIGN KEY ("demo_organization_id") REFERENCES "public"."organizations"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "ai_provider_spend_time_idx" ON "ai_provider_spend" USING btree ("reserved_at");--> statement-breakpoint
-CREATE INDEX "ai_provider_spend_demo_time_idx" ON "ai_provider_spend" USING btree ("demo_organization_id","reserved_at");--> statement-breakpoint
+CREATE INDEX "ai_provider_spend_demo_organization_idx" ON "ai_provider_spend" USING btree ("demo_organization_id");--> statement-breakpoint
 ALTER TABLE ai_provider_spend ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE ai_provider_attempts ENABLE ROW LEVEL SECURITY;
