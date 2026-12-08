@@ -246,6 +246,7 @@ const sharedColumnUpdates: Record<string, string[]> = {
     "currency",
     "budget_minor_units",
     "budget_established",
+    "budget_previously_established",
     "meeting_date",
     "snapshot_date",
     "decision_status",

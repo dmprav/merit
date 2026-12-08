@@ -42,7 +42,8 @@ GRANT SELECT, INSERT ON contacts,
   ai_review_items, ai_review_citations, ai_review_questions TO :"runtime_role";
 GRANT UPDATE (name, email, affiliation, archived, revision) ON contacts TO :"runtime_role";
 GRANT UPDATE (title, purpose, manager_name, manager_user_id, currency, budget_minor_units,
-  budget_established, meeting_date, snapshot_date, decision_status, criteria_version, revision, ended_at)
+  budget_established, budget_previously_established, meeting_date, snapshot_date,
+  decision_status, criteria_version, revision, ended_at)
   ON funding_rounds TO :"runtime_role";
 GRANT UPDATE (material_version, search_title, search_applicant, intake_status, withdrawn_on,
   withdrawal_reason, withdrawal_recorder_user_id, withdrawal_recorder_name, withdrawal_recorded_at,
