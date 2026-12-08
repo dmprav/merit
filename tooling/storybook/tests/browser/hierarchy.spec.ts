@@ -345,13 +345,8 @@ test("consecutive sections are separated by the section spacing", async ({ page 
     }
   }
 
-  // Pages, reference panes and reading bodies separate sections by the token alone: moving it
-  // moves them.
-  for (const story of [
-    "patterns-sections--page",
-    "patterns-sections--reference-pane",
-    "patterns-sections--reading-dialog",
-  ]) {
+  // Pages and reading bodies separate sections by the token alone: moving it moves them.
+  for (const story of ["patterns-sections--page", "patterns-sections--reading-dialog"]) {
     await open(page, story);
     for (const length of [await tokenLength(page, "--space-section"), 40]) {
       if (length === 40) {
@@ -373,6 +368,26 @@ test("consecutive sections are separated by the section spacing", async ({ page 
         expect(footer.above, story).toBeCloseTo(length, 0);
       }
     }
+  }
+});
+
+test("a reference pane separates sections by twice the pane gap, without a rule", async ({
+  page,
+}) => {
+  const story = "patterns-sections--reference-pane";
+  await open(page, story);
+  const { boundary, separations } = await boundaries(
+    page.getByRole("group", { name: "Submission" }).locator("[data-sections]").first(),
+  );
+  const wide = (await tokenLength(page, "--space-6")) * 2;
+
+  expect(wide).toBe(48);
+  expect(boundary, story).toBe("wide");
+  expect(separations.length, story).toBeGreaterThan(0);
+  for (const { above, rule, below } of separations) {
+    expect(rule, story).toBe(0);
+    expect(below, story).toBe(0);
+    expect(above, story).toBeCloseTo(wide, 0);
   }
 });
 

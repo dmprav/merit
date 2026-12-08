@@ -9,12 +9,12 @@ import { Attribution } from "@merit/ui/attribution";
 import { Button } from "@merit/ui/button";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { Disclosure } from "@merit/ui/disclosure";
-import { Divider } from "@merit/ui/divider";
 import { Icon } from "@merit/ui/icon";
 import { Inline, Reading, Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { PersonIdentity } from "@merit/ui/person-identity";
 import { SectionHeader } from "@merit/ui/section-header";
+import { OutlineStep, Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 import { Timestamp } from "@merit/ui/timestamp";
@@ -25,7 +25,7 @@ import { AiReviewSummary } from "./ai-review-summary";
 import styles from "./ai-review.module.css";
 import type { AiReviewWork } from "./use-ai-review-work";
 
-type Section = AiReviewEntry["criteria"][number];
+type CriterionEntry = AiReviewEntry["criteria"][number];
 
 type Listed = "gaps" | "strengths" | "weaknesses" | "concerns";
 
@@ -51,65 +51,65 @@ export const AiReviewContent = ({
 
   return (
     <section ref={root} aria-label={t("details.label")} className={styles.content}>
-      <div className={styles.header}>
-        <Button variant="quiet" alignment="start" onPress={back}>
-          <Icon name="left" />
-          {t(previous ? "backReview" : "back")}
-        </Button>
-        <SectionHeader headingRef={heading} title={t("title")} />
+      <Button variant="quiet" alignment="start" onPress={back}>
+        <Icon name="left" />
+        {t(previous ? "backReview" : "back")}
+      </Button>
+      <OutlineStep title={t("title")} headingRef={heading}>
         <PersonIdentity
           name={t("author")}
           icon="assistant"
-          nameAs="h3"
+          nameAs="outline"
           description={t("entryMeta", {
             date: timestamp(selected.recordedAt),
             model: selected.model,
           })}
         />
-      </div>
-      <Outcome review={selected} />
-      <AiReviewBasisNotice review={selected} onInspectVersion={onInspectVersion} />
-      <Notice appearance="inline" tone="neutral">
-        {t("details.note")}
-      </Notice>
-      <Stack gap={2}>
-        <SectionHeader level={3} title={t("details.reasoning")} />
-        <Reading as="p">{selected.reasoning}</Reading>
-      </Stack>
-      {selected.criteria.map((section, index) => (
-        <CriterionSection key={index} section={section} />
-      ))}
-      <Stack gap={2}>
-        <SectionHeader level={3} title={t("details.questions")} />
-        {selected.questions.length ? (
-          <ol aria-label={t("details.questions")} className={styles.list}>
-            {selected.questions.map((question, index) => (
-              <li key={index}>{question}</li>
-            ))}
-          </ol>
-        ) : (
-          <Text as="p" variant="missing">
-            {t("details.noQuestions")}
-          </Text>
-        )}
-      </Stack>
-      <RunDetails review={selected} />
-      {earlier.length > 0 && (
-        <div className={styles.earlier}>
-          <Disclosure
-            title={t("earlier")}
-            count={earlier.length}
-            isExpanded={earlierOpen}
-            onExpandedChange={setEarlierOpen}
-          >
-            <Timeline label={t("earlier")}>
-              {earlier.map((review) => (
-                <EarlierRun key={review.id} review={review} onOpen={openEarlier} />
-              ))}
-            </Timeline>
-          </Disclosure>
-        </div>
-      )}
+        <Outcome review={selected} />
+        <AiReviewBasisNotice review={selected} onInspectVersion={onInspectVersion} />
+        <Notice appearance="inline" tone="neutral">
+          {t("details.note")}
+        </Notice>
+        <Sections
+          footer={
+            earlier.length > 0 && (
+              <Disclosure
+                title={t("earlier")}
+                count={earlier.length}
+                isExpanded={earlierOpen}
+                onExpandedChange={setEarlierOpen}
+              >
+                <Timeline label={t("earlier")}>
+                  {earlier.map((review) => (
+                    <EarlierRun key={review.id} review={review} onOpen={openEarlier} />
+                  ))}
+                </Timeline>
+              </Disclosure>
+            )
+          }
+        >
+          <Section title={t("details.reasoning")}>
+            <Reading as="p">{selected.reasoning}</Reading>
+          </Section>
+          {selected.criteria.map((section, index) => (
+            <CriterionSection key={index} section={section} />
+          ))}
+          <Section title={t("details.questions")}>
+            {selected.questions.length ? (
+              <ol aria-label={t("details.questions")} className={styles.list}>
+                {selected.questions.map((question, index) => (
+                  <li key={index}>{question}</li>
+                ))}
+              </ol>
+            ) : (
+              <Text as="p" variant="missing">
+                {t("details.noQuestions")}
+              </Text>
+            )}
+          </Section>
+          <RunDetails review={selected} />
+        </Sections>
+      </OutlineStep>
     </section>
   );
 };
@@ -118,7 +118,7 @@ export const AiReviewContent = ({
 const RunDetails = ({ review }: { review: AiReviewEntry }) => {
   const { t } = useTranslation("aiReview");
   return (
-    <section aria-label={t("details.runDetails")}>
+    <Section title={t("details.runDetails")}>
       <DescriptionList layout="rows">
         <DescriptionListItem label={t("details.model")}>{review.model}</DescriptionListItem>
         <DescriptionListItem label={t("details.provider")}>{review.provider}</DescriptionListItem>
@@ -136,7 +136,7 @@ const RunDetails = ({ review }: { review: AiReviewEntry }) => {
           {t("details.version", { version: review.criteriaVersion })}
         </DescriptionListItem>
       </DescriptionList>
-    </section>
+    </Section>
   );
 };
 
@@ -144,48 +144,52 @@ const Outcome = ({ review }: { review: AiReviewEntry }) => (
   <AssessmentOutcome position={review.position} amount={decodeMoney(review.amount)} />
 );
 
-const CriterionSection = ({ section }: { section: Section }) => {
+const CriterionSection = ({ section }: { section: CriterionEntry }) => {
   const { t } = useTranslation("aiReview");
   return (
-    <section className={styles.criterion} aria-label={section.title}>
-      <Divider />
-      <SectionHeader level={3} title={section.title} />
-      {section.claims.length > 0 && (
-        <div className={styles.group}>
-          <SectionHeader level={4} emphasis="quiet" title={t("section.claims")} />
-          <ul className={styles.claims}>
-            {section.claims.map((claim, index) => (
-              <li key={index} className={styles.claim}>
-                <Reading as="p" prose={false}>
-                  {claim.text}
-                </Reading>
-                {claim.citations.map((citation, position) => (
-                  <Citation key={position} citation={citation} />
-                ))}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {listed.map(
-        (kind) =>
-          section[kind].length > 0 && (
-            <div key={kind} className={styles.group}>
-              <SectionHeader level={4} emphasis="quiet" title={t(`section.${kind}`)} />
-              <ul className={styles.list}>
-                {section[kind].map((item, index) => (
-                  <li key={index}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          ),
-      )}
-    </section>
+    <Section title={section.title}>
+      <div className={styles.criterion}>
+        {section.claims.length > 0 && (
+          <div className={styles.group}>
+            <SectionHeader level={4} emphasis="quiet" title={t("section.claims")} />
+            <ul className={styles.claims}>
+              {section.claims.map((claim, index) => (
+                <li key={index} className={styles.claim}>
+                  <Reading as="p" prose={false}>
+                    {claim.text}
+                  </Reading>
+                  {claim.citations.map((citation, position) => (
+                    <Citation key={position} citation={citation} />
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {listed.map(
+          (kind) =>
+            section[kind].length > 0 && (
+              <div key={kind} className={styles.group}>
+                <SectionHeader level={4} emphasis="quiet" title={t(`section.${kind}`)} />
+                <ul className={styles.list}>
+                  {section[kind].map((item, index) => (
+                    <li key={index}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            ),
+        )}
+      </div>
+    </Section>
   );
 };
 
 /** A verbatim excerpt of the application, labelled with the field or question it came from. */
-const Citation = ({ citation }: { citation: Section["claims"][number]["citations"][number] }) => {
+const Citation = ({
+  citation,
+}: {
+  citation: CriterionEntry["claims"][number]["citations"][number];
+}) => {
   const { t } = useTranslation("aiReview");
   const fields = ["title", "applicant", "requested", "projectPeriod", "submittedOn"] as const;
   const field = fields.find((name) => name === citation.source);

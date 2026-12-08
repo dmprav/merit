@@ -819,9 +819,7 @@ test("split editor keeps the draft and reference available without moving save a
 
   await chooseReference("Reviewer assessments");
 
-  await expect(
-    page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
 
   await chooseReference("Application details");
 
@@ -976,9 +974,7 @@ test(
       .getByRole("link", { name: /outdated/ })
       .click();
 
-    await expect(
-      page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Workshop Saturdays", exact: true }),
     ).toBeVisible();
@@ -1071,9 +1067,7 @@ test("round overview keeps context visible and links to the right application se
 
   await page.keyboard.press("Enter");
 
-  await expect(
-    page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Workshop Saturdays", exact: true }),
   ).toBeVisible();
@@ -1183,9 +1177,7 @@ test(
     await expect(guide).toBeVisible();
     // Guided entry opens the first chapter: Workshop Saturdays' reviews.
     await expect(page).toHaveURL(/\/applications\/[^/?]+\?tab=reviews&guide=workshop$/);
-    await expect(
-      page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
     await expect(guide.getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
     const chapters = guide.getByRole("list").getByRole("link");
     await expect(chapters).toHaveText([
@@ -1229,9 +1221,7 @@ test(
 
     await page.getByRole("button", { name: "All assessments", exact: true }).click();
 
-    await expect(
-      page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
     await expect(guide).toHaveCount(0);
 
     await launcher.click();
@@ -1278,9 +1268,7 @@ test("demo guidance returns to its named scenario from another application", asy
 
   await expect(page).toHaveTitle("Workshop Saturdays · Merit");
   expect(new URL(page.url()).pathname.split("/applications/")[0]).toBe(workspacePath);
-  await expect(
-    page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
   await expect(guide).toHaveCount(0);
 
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
@@ -1293,9 +1281,7 @@ test("demo guidance returns to its named scenario from another application", asy
   await guide.getByRole("link", { name: "Commit within budget" }).click();
 
   await expect(page).toHaveTitle("Harbour Choir · Merit");
-  await expect(
-    page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
   await expect(guide).toHaveCount(0);
   expect(new URL(page.url()).pathname.split("/applications/")[0]).toBe(workspacePath);
   expect(documentRequests).toEqual([]);
@@ -1380,9 +1366,7 @@ test("workspace URLs preserve review state and canonicalize stale titles", async
 
   await expect(page).toHaveURL(canonical.href);
   await expect(page.getByRole("button", { name: "Demo guide", exact: true })).toBeEnabled();
-  await expect(
-    page.getByRole("region", { name: "Reviewer assessments", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
 
   await page.getByRole("button", { name: /^Reference material:/ }).click();
   await page.getByRole("menuitem", { name: "Applicant submission", exact: true }).click();

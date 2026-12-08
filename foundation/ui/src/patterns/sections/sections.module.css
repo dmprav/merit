@@ -1,6 +1,7 @@
 /*
- * Space frames (a page, a reference pane, a reading body) separate sections by the section
- * spacing alone; their headings outrank the text under them. Compact frames, whose quiet headings
+ * Space frames (a page, a reference pane, a reading body) separate sections by space alone: the
+ * section spacing, or in a reference pane twice `--space-6`, so ruled entries read as closer than
+ * sections; their headings outrank the text under them. Compact frames, whose quiet headings
  * share the size of the entries inside a section, add a subtle rule with equal space on both sides,
  * so the boundary between sections is clearly larger than the space between entries.
  */
@@ -10,6 +11,10 @@
   align-content: start;
   gap: var(--space-section);
   min-width: 0;
+}
+
+.sections[data-boundary="wide"] {
+  gap: calc(var(--space-6) * 2);
 }
 
 .sections[data-boundary="rule"] {

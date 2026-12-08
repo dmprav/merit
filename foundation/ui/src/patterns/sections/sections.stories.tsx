@@ -5,6 +5,7 @@ import { expect, fn, waitFor, within } from "storybook/test";
 import { MessagesProvider } from "@merit/i18n";
 
 import { Button } from "../../components/button/button";
+import { Count } from "../../components/count/count";
 import {
   DescriptionList,
   DescriptionListItem,
@@ -19,6 +20,7 @@ import { PageHeader } from "../page-header/page-header";
 import { PersonIdentity } from "../person-identity/person-identity";
 import {
   ReferencePane as ReferencePaneFrame,
+  ReferenceSwitcher,
   ReferenceWorkspace,
   WorkPane as WorkPaneFrame,
 } from "../reference-workspace/reference-workspace";
@@ -109,7 +111,15 @@ const ApplicationSummaries = ({ footer }: { footer?: ReactNode }) => (
   </Sections>
 );
 
-const Workspace = ({ reference, work }: { reference: ReactNode; work: ReactNode }) => (
+const Workspace = ({
+  reference,
+  work,
+  toolbar,
+}: {
+  reference: ReactNode;
+  work: ReactNode;
+  toolbar?: ReactNode;
+}) => (
   <ApplicationStage>
     <ApplicationPage
       contained
@@ -126,7 +136,9 @@ const Workspace = ({ reference, work }: { reference: ReactNode; work: ReactNode 
           />
         }
       >
-        <ReferencePaneFrame label="Submission">{reference}</ReferencePaneFrame>
+        <ReferencePaneFrame label="Submission" toolbar={toolbar}>
+          {reference}
+        </ReferencePaneFrame>
         <WorkPaneFrame label="Application work">{work}</WorkPaneFrame>
       </ReferenceWorkspace>
     </ApplicationPage>
@@ -164,6 +176,33 @@ const Answers = () => (
       <Text as="p" variant="missing">
         No answer given
       </Text>
+    </Section>
+  </Sections>
+);
+
+/** Assessments beside an application: ruled entries inside sections set wider apart. */
+const Assessments = () => (
+  <Sections
+    footer={
+      <Button variant="quiet" alignment="start">
+        Request history <Count>1</Count>
+      </Button>
+    }
+  >
+    <Section title="Reviewer assessments" count={2}>
+      <Stack gap={3} divided="between">
+        {["Sam Morgan", "Jules Patel"].map((reviewer) => (
+          <article key={reviewer} aria-label={`Assessment by ${reviewer}`}>
+            <PersonIdentity name={reviewer} nameAs="outline" />
+            <Reading as="p" prose={false}>
+              The activities fit the round and the free venue makes the budget credible.
+            </Reading>
+          </article>
+        ))}
+      </Stack>
+    </Section>
+    <Section title="Awaiting assessments" count={1}>
+      <PersonIdentity name="Dana Reed" nameAs="outline" description="Awaiting assessment" />
     </Section>
   </Sections>
 );
@@ -281,8 +320,41 @@ export const WorkPane: Story = {
   },
 };
 
-/** A reference pane keeps the scale of the material it shows, with space between sections. */
+/**
+ * A reference pane beside an application keeps the scale of the material it shows. Its bar holds
+ * a toolbar, so its sections start at h2 and are set 48px apart without a rule: the ruled entries
+ * inside a section read as closer than the sections.
+ */
 export const ReferencePane: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <Workspace
+      reference={<Assessments />}
+      work={<ApplicationSummaries />}
+      toolbar={
+        <ReferenceSwitcher
+          label="Reference"
+          triggerLabel={(name) => `Reference material: ${name}`}
+          options={{ assessments: "Reviewer assessments" }}
+          selected="assessments"
+          onChange={fn()}
+        />
+      }
+    />
+  ),
+  play: async ({ canvas }) => {
+    const reference = canvas.getByRole("group", { name: "Submission" });
+    await expect(
+      within(reference).getByRole("heading", { level: 2, name: "Reviewer assessments 2" }),
+    ).toBeVisible();
+    await expect(
+      within(reference).getByRole("heading", { level: 3, name: "Sam Morgan" }),
+    ).toBeVisible();
+  },
+};
+
+/** A reference pane titled in its own bar starts its sections one level lower, at h3. */
+export const TitledReferencePane: Story = {
   parameters: { layout: "fullscreen" },
   render: () => <Workspace reference={<Answers />} work={<ApplicationSummaries />} />,
   play: async ({ canvas }) => {
