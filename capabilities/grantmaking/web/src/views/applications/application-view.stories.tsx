@@ -121,7 +121,7 @@ export const NoReviewers: Story = {
     tab: "reviews",
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("region", { name: "Reviewer assessments" })).toHaveTextContent(
+    await expect(canvas.getByRole("region", { name: /^Reviewer assessments/ })).toHaveTextContent(
       "No assessments or review requests yet.",
     );
     await expect(canvas.queryByText("Sam Morgan")).not.toBeInTheDocument();
@@ -139,13 +139,13 @@ export const Reviews: Story = {
   args: { application: round.applications[2]!, tab: "reviews" },
   play: async ({ canvas }) => {
     await expect(
-      within(canvas.getByRole("region", { name: "Reviewer assessments" })).getByText(
+      within(canvas.getByRole("region", { name: /^Reviewer assessments/ })).getByText(
         "Based on an earlier submission",
         { exact: true },
       ),
     ).toBeVisible();
     await expect(
-      within(canvas.getByRole("region", { name: "Reviewer assessments" })).getByText(
+      within(canvas.getByRole("region", { name: /^Awaiting assessments/ })).getByText(
         "Awaiting assessment",
         { exact: true },
       ),
@@ -238,10 +238,12 @@ export const ExternalReferenceNavigation: Story = {
 export const ReviewDetails: Story = {
   args: Reviews.args,
   play: async ({ canvas, userEvent }) => {
-    const reviews = within(canvas.getByRole("region", { name: "Reviewer assessments" }));
-    await userEvent.click(reviews.getAllByRole("button", { name: "Review details" })[0]!);
-    await expect(reviews.getByRole("region", { name: "Review details" })).toBeVisible();
-    await expect(reviews.getByRole("button", { name: "Back to assessments" })).toBeVisible();
+    // The overview and the inspected view are different regions, named with and without a count.
+    const reviews = () => within(canvas.getByRole("region", { name: /^Reviewer assessments/ }));
+
+    await userEvent.click(reviews().getAllByRole("button", { name: "Review details" })[0]!);
+    await expect(reviews().getByRole("region", { name: "Review details" })).toBeVisible();
+    await expect(reviews().getByRole("button", { name: "Back to assessments" })).toBeVisible();
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
   },
 };

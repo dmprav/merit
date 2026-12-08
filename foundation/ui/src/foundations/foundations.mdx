@@ -63,8 +63,9 @@ Headings use `--weight-heading` and step down with the level:
 Inside a work pane or dialog, levels 3 to 5 render at `--text-body` so they never outrank the frame's title; a reference pane keeps the scale of the material it shows, and a reading body keeps headings no smaller than its reading text.
 
 Mark sections with `Sections` and `Section`; the frame around them sets each heading's level,
-keeping the DOM levels sequential, and its size. Consecutive sections on a page, in a reference
-pane and in a reading body are separated by `--space-section` (28px). In a work pane
+keeping the DOM levels sequential, and its size. Consecutive sections on a page and in a reading
+body are separated by `--space-section` (28px); in a reference pane, twice `--space-6` (48px) with no
+rule, so ruled entries inside a section read as closer than the sections. In a work pane
 or dialog, whose compact headings share the size of the text under them, `Sections` centres a
 subtle rule in `--space-6` above and below instead. In a reading body, levels 4 and 5 stay at
 `--text-reading`, no smaller than the text under them. The space under a section heading stays

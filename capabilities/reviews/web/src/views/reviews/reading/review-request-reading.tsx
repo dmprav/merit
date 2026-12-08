@@ -4,16 +4,16 @@ import { useTranslation } from "react-i18next";
 import { compareReviewBasis, reviewFreshness, type ReviewState } from "@merit/reviews/domain";
 import { Inline, Stack } from "@merit/ui/layout";
 import { PersonIdentity } from "@merit/ui/person-identity";
-import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
 
 import type { ReviewApplication, ReviewRound } from "../../../contracts/reviews";
 import styles from "../review-work.module.css";
 import { RequestDetails } from "./request-details";
 
+/** Outstanding review requests as ruled entries; the caller frames them as a section. */
 export const PendingRequests = ({
   pending,
-  focusedId,
+  showDetails,
   application,
   round,
   requestActions,
@@ -21,17 +21,13 @@ export const PendingRequests = ({
   application: ReviewApplication;
   round: ReviewRound;
   requestActions?: (request: ReviewState["requests"][number]) => ReactNode;
-  focusedId?: string;
+  /** Whether the request's own details follow the person, as in a single inspected request. */
+  showDetails: boolean;
   pending: ReviewState["requests"];
 }) => {
   const { t } = useTranslation("reviews");
   return (
-    <Stack as="section" gap={3} aria-label={t("awaitingTitle")}>
-      {!focusedId && (
-        <div className={styles.reviewHeader}>
-          <SectionHeader title={t("awaitingTitle")} count={pending.length} />
-        </div>
-      )}
+    <Stack gap={3} divided="between">
       {pending.map((request) => {
         const basis = compareReviewBasis(request, {
           applicationVersion: application.version,
@@ -43,7 +39,7 @@ export const PendingRequests = ({
           <article key={request.id} aria-label={request.reviewer} className={styles.pendingRow}>
             <div className={styles.requestPerson}>
               <PersonIdentity name={request.reviewer} description={t("outstanding")} />
-              {focusedId && <RequestDetails request={request} />}
+              {showDetails && <RequestDetails request={request} />}
               {freshness === "outdated" ? (
                 <div className={styles.requestChange}>
                   <Text as="p" variant="caption">

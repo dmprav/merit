@@ -79,13 +79,6 @@
   }
 }
 
-/* Keeps the header's height steady whether or not its actions are present. */
-.reviewHeader {
-  display: grid;
-  align-content: center;
-  min-height: calc(var(--control-height-small) + var(--space-3));
-}
-
 .requestDetails {
   display: grid;
   gap: var(--space-1);

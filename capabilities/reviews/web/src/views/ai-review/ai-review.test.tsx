@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { AiReviewEntry } from "@merit/reviews/domain";
 import { waitForWithTimers } from "@merit/test-support/ui/timers";
+import { ReferencePane, ReferenceWorkspace, WorkPane } from "@merit/ui/reference-workspace";
 import { Toasts } from "@merit/ui/toast";
 
 import type { AiReviewData } from "../../contracts/ai-review";
@@ -71,9 +72,18 @@ const show = (
   onInspectVersion?: (version: number) => void,
   readOnly?: boolean,
 ) =>
-  render(<Harness data={data} onInspectVersion={onInspectVersion} readOnly={readOnly} />, {
-    wrapper: GrantmakingMessagesProvider,
-  });
+  // Beside an application the reference pane's bar holds a toolbar, so its outline starts at h2.
+  render(
+    <ReferenceWorkspace>
+      <ReferencePane label="Reference" toolbar={<span>Reference</span>}>
+        <Harness data={data} onInspectVersion={onInspectVersion} readOnly={readOnly} />
+      </ReferencePane>
+      <WorkPane label="Application work">
+        <p>Notes</p>
+      </WorkPane>
+    </ReferenceWorkspace>,
+    { wrapper: GrantmakingMessagesProvider },
+  );
 
 const section = () => within(screen.getByRole("region", { name: "AI review details" }));
 
@@ -485,6 +495,48 @@ describe("AI review in full", () => {
     expect(demand.getByText("Quoted from the answer to Community need")).toBeVisible();
   });
 
+  it("sets reasoning, criteria, questions and run details one level below the AI review title, wide apart", async () => {
+    await open(aiReviewDataFixture({ reviews: [aiReviewFixture()] }));
+
+    expect(section().getByRole("heading", { level: 2, name: "AI review" })).toBeVisible();
+    const sections = section()
+      .getByRole("heading", { name: "Reasoning" })
+      .closest("[data-sections]");
+    expect(sections).toHaveAttribute("data-boundary", "wide");
+    const titles = [...sections!.children]
+      .filter((child) => child.matches("[data-section]"))
+      .map((child) => child.querySelector("h3")?.textContent);
+
+    expect(titles).toEqual([
+      "Reasoning",
+      "Community connection",
+      "Evidence of demand",
+      "Questions for the applicant",
+      "Run details",
+    ]);
+    expect(section().getByRole("region", { name: "Run details" })).toBeVisible();
+    // The frame's boundary replaces each criterion's own leading divider.
+    expect(sections!.querySelector("hr, [role=separator]")).toBeNull();
+    expect(
+      within(section().getByRole("region", { name: "Community connection" })).getByRole("heading", {
+        level: 4,
+        name: "Claims",
+      }),
+    ).toBeVisible();
+    expect(section().getByRole("heading", { level: 3, name: "Merit AI" })).toBeVisible();
+  });
+
+  it("puts the earlier runs in the footer of the sections, outside any section", async () => {
+    await open(aiReviewDataFixture({ reviews: [aiReviewFixture(), earlierAiReviewFixture()] }));
+
+    const earlier = section().getByRole("button", { name: /^Earlier AI reviews/ });
+    const footer = earlier.closest("[data-sections-footer]");
+
+    expect(footer).toHaveAttribute("data-sections-footer");
+    expect(footer!.parentElement).toHaveAttribute("data-boundary", "wide");
+    expect(earlier.closest("[data-section]")).toBeNull();
+  });
+
   it("reads like a recorded assessment: outcome, basis, note, reasoning, criteria, questions, then run details", async () => {
     await open(aiReviewDataFixture({ reviews: [outdatedAiReviewFixture()] }));
 
@@ -496,7 +548,7 @@ describe("AI review in full", () => {
       full.getByRole("heading", { name: "Reasoning" }),
       full.getByRole("region", { name: "Community connection" }),
       full.getByRole("heading", { name: "Questions for the applicant" }),
-      full.getByRole("region", { name: "Run details" }),
+      full.getByRole("heading", { name: "Run details" }),
     ];
     order.slice(1).forEach((element, index) => {
       expect(

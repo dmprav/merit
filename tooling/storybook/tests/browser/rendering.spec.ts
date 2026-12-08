@@ -28,7 +28,7 @@ for (const story of [
   { id: "features-applications-application-detail--changed-evidence", ready: "h1" },
   {
     id: "features-applications-application-detail--reviews",
-    ready: 'section[aria-label="Reviewer assessments"]',
+    ready: "[data-reference-body] section[data-section]",
   },
   { id: "features-applications-recommendation-editor--no-recommendation", ready: "button" },
   { id: "features-applications-recommendation-editor--validation", ready: '[aria-invalid="true"]' },
