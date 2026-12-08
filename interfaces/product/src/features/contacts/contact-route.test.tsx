@@ -162,7 +162,7 @@ it("shows a contact's details under its name, titled by name", async () => {
     "/app/alder/contacts",
   );
   expect(breadcrumb.getByText("Sam Morgan")).toBeVisible();
-  const list = screen.getByRole("main").querySelector("dl");
+  const list = screen.getByRole("region", { name: "Details" }).querySelector("dl");
   expect(list).not.toHaveTextContent("Name");
   expect(list).toHaveTextContent("Emailsam@example.test");
   expect(list).toHaveTextContent("AffiliationCommunity group");
@@ -228,7 +228,7 @@ it("names an email-only contact by email and marks missing details and archived 
   expect(
     await screen.findByRole("heading", { level: 1, name: "office@example.test" }),
   ).toBeVisible();
-  const list = screen.getByRole("main").querySelector("dl");
+  const list = screen.getByRole("region", { name: "Details" }).querySelector("dl");
   expect(list).toHaveTextContent("AffiliationNot provided");
   expect(list).toHaveTextContent("StatusArchived");
   expect(pageTitle(router)).toContainEqual({ title: "office@example.test · Merit" });

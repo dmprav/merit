@@ -50,6 +50,8 @@ export const Overview: Story = {
         name: "Contacts",
       }),
     ).toHaveAttribute("href", "/app/alder/contacts");
+    // The contact's facts and its applications are sibling sections of the page.
+    await expect(canvas.getByRole("heading", { level: 2, name: "Details" })).toBeVisible();
     await expect(canvas.getByRole("heading", { level: 2, name: "Applications" })).toBeVisible();
     await expect(
       await canvas.findByRole("link", {
