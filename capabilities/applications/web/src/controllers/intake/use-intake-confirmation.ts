@@ -66,7 +66,7 @@ export const useIntakeConfirmation = (
       confirmation &&
       refreshedRevision !== undefined &&
       refreshedRevision > confirmation.revision &&
-      refreshedRevision <= state.revision
+      refreshedRevision === state.revision
     ) {
       setOpened({ ...confirmation, revision: refreshedRevision, recovery: undefined });
     }

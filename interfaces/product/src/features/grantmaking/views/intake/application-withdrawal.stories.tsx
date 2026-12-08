@@ -91,14 +91,26 @@ export const WithdrawConflict: Story = {
   },
   play: async (context) => {
     const dialog = await openWithdrawal(context);
-    await context.userEvent.type(dialog.getByRole("textbox", { name: /Reason/ }), "Stepped back.");
-    await context.userEvent.click(dialog.getByRole("button", { name: "Withdraw application" }));
+    const date = dialog.getByRole("textbox", { name: /Withdrawal date/ });
+    const reason = dialog.getByRole("textbox", { name: /Reason/ });
+    const { userEvent } = context;
+    await userEvent.clear(date);
+    await userEvent.type(date, "2026-02-11");
+    await userEvent.type(reason, "Stepped back.");
+    await userEvent.click(dialog.getByRole("button", { name: "Withdraw application" }));
 
+    await expect(await dialog.findByRole("alert")).toBeVisible();
+    await userEvent.click(await dialog.findByRole("button", { name: "Refresh" }));
+
+    const confirm = await dialog.findByRole("button", { name: "Withdraw application" });
+    await expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+    await expect(date).toHaveValue("2026-02-11");
+    await expect(reason).toHaveValue("Stepped back.");
+    await expect(mocked(editApplication)).toHaveBeenCalledTimes(1);
+    await userEvent.click(confirm);
     await expect(
-      await dialog.findByText(/Review the current details before confirming again/),
+      await context.canvas.findByRole("button", { name: "Reinstate application" }),
     ).toBeVisible();
-    await expect(dialog.getByRole("textbox", { name: /Reason/ })).toHaveValue("Stepped back.");
-    await expect(dialog.getByRole("button", { name: "Withdraw application" })).toBeEnabled();
   },
 };
 export const Withdrawn: Story = {

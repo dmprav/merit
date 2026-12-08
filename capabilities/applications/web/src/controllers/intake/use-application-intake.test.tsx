@@ -6,7 +6,7 @@ import { intakeContent } from "@merit/applications/domain";
 import { makeApplication } from "@merit/applications/testing/fixtures";
 import { createQueryClient } from "@merit/query";
 
-import type { IntakeData } from "../../contracts/intake";
+import type { CurrentIntake, IntakeData } from "../../contracts/intake";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
 import { GrantmakingDrafts } from "../../testing/providers";
 import { useIntakeDrafts } from "./drafts";
@@ -19,6 +19,7 @@ it.each(["delete", "discard_revision"] as const)(
     const application = makeApplication({
       intakeStatus: action === "delete" ? "in_preparation" : "ready",
     });
+    const refreshedRevision = action === "delete" ? 3 : 2;
     const refreshCurrent = vi.fn<IntakeData["refreshCurrent"]>().mockResolvedValue(undefined);
     const data: IntakeData = {
       draftKey: "application",
@@ -36,7 +37,9 @@ it.each(["delete", "discard_revision"] as const)(
       save: vi
         .fn<IntakeData["save"]>()
         .mockImplementation(async (_, revision) =>
-          revision === 2 ? { status: "ok", revision: 3 } : { status: "conflict" },
+          revision === refreshedRevision
+            ? { status: "ok", revision: revision + 1 }
+            : { status: "conflict" },
         ),
       refresh: vi.fn().mockResolvedValue(undefined),
       refreshCurrent,
@@ -44,7 +47,7 @@ it.each(["delete", "discard_revision"] as const)(
     if (action === "delete") {
       refreshCurrent.mockResolvedValue({
         application,
-        state: { ...data.state, revision: 2 },
+        state: { ...data.state, revision: refreshedRevision },
       });
     }
     const onDeleted = vi.fn().mockResolvedValue(undefined);
@@ -87,10 +90,27 @@ it.each(["delete", "discard_revision"] as const)(
       await act(() => result.current.confirm());
       expect(result.current.needsRefresh).toBe(true);
       expect(result.current.error).toEqual({ status: "conflict" });
+
+      let resolveRead!: (current: CurrentIntake) => void;
+      const read = new Promise<CurrentIntake>((resolve) => {
+        resolveRead = resolve;
+      });
+      refreshCurrent.mockReturnValueOnce(read);
+      let refreshing!: Promise<void>;
+      act(() => {
+        refreshing = result.current.confirm();
+      });
+      rerender({ revision: refreshedRevision });
+      await act(async () => {
+        resolveRead({ application, state: { ...data.state, revision: 2 } });
+        await refreshing;
+      });
+      expect(result.current.needsRefresh).toBe(true);
+      expect(result.current.error).toEqual({ status: "conflict" });
     }
     await act(() => result.current.confirm());
     expect(data.save).toHaveBeenCalledOnce();
-    expect(refreshCurrent).toHaveBeenCalledTimes(action === "delete" ? 3 : 2);
+    expect(refreshCurrent).toHaveBeenCalledTimes(action === "delete" ? 4 : 2);
     if (action === "discard_revision") {
       // A void refresh publishes the updated intake through the parent render.
       expect(result.current.needsRefresh).toBe(true);
@@ -100,7 +120,7 @@ it.each(["delete", "discard_revision"] as const)(
     expect(result.current.error).toBeNull();
     expect(result.current.confirmationKey).toBe(opening);
     await act(() => result.current.confirm());
-    expect(data.save).toHaveBeenLastCalledWith({ action }, 2);
+    expect(data.save).toHaveBeenLastCalledWith({ action }, refreshedRevision);
     expect(result.current.confirmation).toBeNull();
     expect(result.current.saved).toBe(1);
     expect(onDeleted).toHaveBeenCalledTimes(action === "delete" ? 1 : 0);
