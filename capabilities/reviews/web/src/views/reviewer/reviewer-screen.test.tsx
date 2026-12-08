@@ -464,6 +464,7 @@ it("keeps focus on a retained draft action chosen while Refresh is pending", asy
 
   finishRefresh();
   expect(await screen.findByRole("heading", { name: "Access ended" })).toBeVisible();
+  await new Promise(requestAnimationFrame);
   expect(copy).toHaveFocus();
 });
 
