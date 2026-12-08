@@ -64,7 +64,6 @@ it.for(["none", "administrator", "owner"])(
     },
   ) => {
     const application = await createApplication("Recommended application");
-    await recommendApplication(application, "2500");
     if (administration === "owner") {
       await database.client.query(
         "UPDATE memberships SET administration='none' WHERE organization_id='alder'",
@@ -73,6 +72,7 @@ it.for(["none", "administrator", "owner"])(
     await database.client.query("UPDATE memberships SET administration=$1 WHERE user_id='dana'", [
       administration,
     ]);
+    await recommendApplication(application, "2500");
     const web = await loadFundingRoundPage(pageInput, services);
     const mcp = await callMcp(actor.userId, {
       workspaceSlug: pageInput.workspaceSlug,
@@ -291,7 +291,7 @@ it("conceals an empty workspace from a nonmember through both interfaces", async
   ).toEqual({ status: "not_found" });
 });
 
-it("requires program management for owner responsibility and denies web, MCP, and save access to administrators without it", async ({
+it("rejects a non-manager owner and denies grant access to a non-manager administrator", async ({
   db,
   database,
   rounds: { pageInput },
