@@ -205,7 +205,7 @@ it("keeps a failed revision recording beside its action without repeating it in 
   const { update } = renderControls(states[2]);
   update({ error: { status: "unavailable" } });
 
-  const preparation = within(screen.getByRole("region", { name: "Application preparation" }));
+  const preparation = within(screen.getByRole("region", { name: "Applicant submission" }));
   expect(preparation.getByRole("alert")).toHaveTextContent("Could not save the application");
   expect(preparation.getByRole("button", { name: "Record revision" })).toBeEnabled();
 

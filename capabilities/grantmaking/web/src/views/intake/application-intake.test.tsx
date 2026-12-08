@@ -363,6 +363,16 @@ it("keeps an inline submitted title change in a correction until it is explained
   ]);
 });
 
+it("keeps an empty staff summary's section in place, offering to add one", async () => {
+  const { user } = renderIntake({ base: { ...original, summary: "" } });
+
+  const summary = await screen.findByRole("region", { name: "Staff summary" });
+  expect(within(summary).getByRole("heading", { name: "Staff summary" })).toBeVisible();
+  await user.click(within(summary).getByRole("button", { name: "Add staff summary" }));
+
+  expect(screen.getByRole("textbox", { name: "Staff summary" })).toHaveValue("");
+});
+
 it("edits the summary inline with the standard field and preserves contact details", async () => {
   const { user, calls } = renderIntake();
 
