@@ -183,7 +183,7 @@ it("lists the contact's applications as links and offers edit and archive action
         roundId: "p7m2p9x4n6rt",
         title: "Neighbour Table",
         roundTitle: "Community grants 2026",
-        relationships: ["applicant_contact", "review_requested", "assessment_recorded"],
+        relationships: ["applicant_contact", "review_requested"],
         applicationVersion: materialVersionSchema.parse(1),
         intakeRevision: 0,
         reviewRevision: reviewRevisionSchema.parse(0),
@@ -203,7 +203,7 @@ it("lists the contact's applications as links and offers edit and archive action
   expect(await screen.findByRole("heading", { level: 2, name: "Applications" })).toBeVisible();
   expect(
     await screen.findByRole("link", {
-      name: "Neighbour Table Contact for the applicant, Asked to review, Provided an assessment in Community grants 2026",
+      name: "Neighbour Table Contact for the applicant, Asked to review in Community grants 2026",
     }),
   ).toHaveAttribute("href", "/app/alder/applications/n7m2p9x4n6rt");
   expect(readContactApplications).toHaveBeenCalledWith({
