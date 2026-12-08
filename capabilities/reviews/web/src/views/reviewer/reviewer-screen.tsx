@@ -35,6 +35,7 @@ import {
   useReferenceViewport,
 } from "@merit/ui/reference-workspace";
 import { SectionHeader } from "@merit/ui/section-header";
+import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
 import type { ReviewerData } from "../../contracts/reviewer";
@@ -158,33 +159,51 @@ const ReviewerReference = ({
         />
       }
     >
-      <Stack as="section" gap={4} aria-label={labels.material} hidden={reference !== "material"}>
-        <ReferenceHeading
+      {/* The material's answers are its sections, so its heading continues the outline above them. */}
+      <div hidden={reference !== "material"}>
+        <Section
           title={labels.material}
-          version={t("applicationVersion", { version: assignment.applicationVersion })}
-        />
-        {assignment.materialChanged && <Notice tone="warning">{t("changed")}</Notice>}
-        {material.submission && <SubmissionAnswers answers={material.submission.answers} />}
-        {material.evidence.map((evidence, index) => (
-          <blockquote key={index}>
-            <Reading>{evidence.passage}</Reading>
-          </blockquote>
-        ))}
-      </Stack>
+          actions={
+            <Text variant="supporting">
+              {t("applicationVersion", { version: assignment.applicationVersion })}
+            </Text>
+          }
+        >
+          <Stack gap={4}>
+            {assignment.materialChanged && <Notice tone="warning">{t("changed")}</Notice>}
+            {material.submission && <SubmissionAnswers answers={material.submission.answers} />}
+            {material.evidence.map((evidence, index) => (
+              <blockquote key={index}>
+                <Reading>{evidence.passage}</Reading>
+              </blockquote>
+            ))}
+          </Stack>
+        </Section>
+      </div>
       <Stack as="section" gap={4} aria-label={labels.criteria} hidden={reference !== "criteria"}>
         <ReferenceHeading
           title={labels.criteria}
           version={t("criteriaVersion", { version: assignment.criteriaVersion })}
         />
         {assignment.criteriaChanged && <Notice tone="warning">{t("changed")}</Notice>}
-        {page.criteria?.map((criterion, index) => (
-          <Stack as="section" gap={1} key={index}>
-            <h3>
-              <Text variant="emphasis">{criterion.title}</Text>
-            </h3>
-            <p>{criterion.description}</p>
+        {page.criteria?.length ? (
+          <Stack as="dl" gap={3}>
+            {page.criteria.map((criterion, index) => (
+              <Stack key={index} gap={1}>
+                <dt>
+                  <Reading>
+                    <Text variant="emphasis">{criterion.title}</Text>
+                  </Reading>
+                </dt>
+                {criterion.description && (
+                  <dd>
+                    <Reading as="p">{criterion.description}</Reading>
+                  </dd>
+                )}
+              </Stack>
+            ))}
           </Stack>
-        ))}
+        ) : null}
       </Stack>
       <SubmittedPdfReferences
         pdfs={pdfs}

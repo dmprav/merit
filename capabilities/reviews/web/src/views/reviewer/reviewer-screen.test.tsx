@@ -254,7 +254,13 @@ it("switches to the assessment criteria without changing the draft", async () =>
   );
   await user.click(await screen.findByRole("menuitem", { name: "Assessment criteria" }));
 
-  expect(screen.getByRole("region", { name: "Assessment criteria" })).toBeVisible();
+  const criteria = within(screen.getByRole("region", { name: "Assessment criteria" }));
+  expect(criteria.getByRole("heading", { name: "Assessment criteria" })).toBeVisible();
+  // Each criterion is a title and description entry, not a nested section.
+  const [first] = reviewerPage().criteria!;
+  expect(criteria.queryByRole("heading", { name: first!.title })).toBeNull();
+  expect(criteria.getByText(first!.title).closest("dt")).not.toBeNull();
+  expect(criteria.getByText(first!.description!).closest("dd")).not.toBeNull();
   expect(screen.queryByRole("region", { name: "Application material" })).not.toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Overall reasoning" })).toHaveValue(
     reviewerPage().draft!.content.reasoning,
