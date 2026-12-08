@@ -52,6 +52,7 @@
     "./toast": "./src/patterns/toast/toast.tsx",
     "./application-navigation": "./src/patterns/application-shell/application-navigation.tsx",
     "./application-shell": "./src/patterns/application-shell/application-shell.tsx",
+    "./is-composing": "./src/foundations/is-composing.ts",
     "./inline-name": "./src/patterns/editing/inline-name.tsx",
     "./property-button": "./src/patterns/editing/property-button.tsx",
     "./choice-list": "./src/patterns/editing/choice-list.tsx",

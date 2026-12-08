@@ -466,6 +466,31 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     });
   });
 
+  describe("keyboard composition boundary", () => {
+    test.each([
+      ["app/src/shell/probe.ts", "event.isComposing"],
+      [source, "event.nativeEvent.isComposing"],
+      ["foundation/forms/src/form/probe.ts", "event?.isComposing"],
+      ["interfaces/site/src/routes/probe.ts", 'event["isComposing"]'],
+    ])("rejects %s using %s", async (path, read) => {
+      const report = await check(
+        { [path]: `export const check = (event: KeyboardEvent) => ${read};` },
+        "Use isComposing from @merit/ui/is-composing to handle Safari IME keys.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(
+        "merit-architecture(keyboard-composition)",
+      );
+    });
+
+    test("allows raw composition properties in the shared helper and test doubles", async () => {
+      const read = "export const check = (event: KeyboardEvent) => event.isComposing;";
+      await check({
+        "foundation/ui/src/foundations/is-composing.ts": read,
+        "foundation/forms/src/form/probe.test.ts": read,
+      });
+    });
+  });
+
   describe("viewport media query boundary", () => {
     test.each([
       ["foundation/ui/src/patterns/probe.ts", "window.matchMedia"],

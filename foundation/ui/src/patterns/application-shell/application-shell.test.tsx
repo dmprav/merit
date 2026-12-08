@@ -713,19 +713,22 @@ it("makes the pushed panel's content reachable by keyboard so it can scroll", as
   expect(body).toHaveAttribute("tabindex", "0");
 });
 
-it("keeps the pushed panel open when Escape cancels an IME composition", async () => {
+it.each([
+  ["active composition", { isComposing: true }],
+  ["Safari composition cancellation", { isComposing: false, keyCode: 229 }],
+])("keeps the pushed panel open when Escape handles %s", async (_scenario, composition) => {
   changeViewport({ compact: false, wide: true });
   const onClose = vi.fn();
   const user = userEvent.setup();
-  render(<Companion onClose={onClose} />);
+  render(<Companion onClose={onClose} panelContent={<input aria-label="Message" />} />);
   await user.click(screen.getByRole("button", { name: "Open assistant" }));
-  const ask = screen.getByRole("button", { name: "Ask" });
+  const message = screen.getByRole("textbox", { name: "Message" });
 
-  fireEvent.keyDown(ask, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(message, { key: "Escape", ...composition });
 
   expect(onClose).not.toHaveBeenCalled();
 
-  fireEvent.keyDown(ask, { key: "Escape" });
+  fireEvent.keyDown(message, { key: "Escape" });
 
   expect(onClose).toHaveBeenCalledOnce();
 });
