@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Avatar } from "../../components/avatar/avatar";
+import { useFrameOutline } from "../../components/dialog/frame";
 import type { IconName } from "../../components/icon/icon-base";
 import styles from "./person-identity.module.css";
 
@@ -16,7 +17,9 @@ import styles from "./person-identity.module.css";
  * as a plain Badge "Account disabled", when there is no dedicated account column. `isPlaceholder`
  * with a visible label such as "Unassigned" shows a dashed, unfilled avatar and muted name in the
  * same slot, without presenting absence as a warning. `nameAs` makes the name a heading when it
- * introduces a section; names stay at regular body weight. Wrap it in a real Link for navigation.
+ * introduces a section; `"outline"` takes the level the surrounding frame or section gives its
+ * next heading, so names sit one level below the section that holds them. Names stay at regular
+ * body weight. Wrap it in a real Link for navigation.
  * Put workflow status, dates and actions in their own cells or adjacent content, and keep account
  * menus and domain status logic with the feature. Long names wrap and rows grow; never override
  * avatar dimensions locally.
@@ -28,7 +31,7 @@ export const PersonIdentity = ({
   annotation,
   status,
   isPlaceholder = false,
-  nameAs: Name = "span",
+  nameAs = "span",
 }: {
   name: string;
   /** A glyph in place of initials, for an author that is not a person, such as Merit AI. */
@@ -40,8 +43,10 @@ export const PersonIdentity = ({
   status?: ReactNode;
   /** No person is selected: a dashed avatar and muted name keep the alignment of a person. */
   isPlaceholder?: boolean;
-  nameAs?: "span" | "h2" | "h3";
+  nameAs?: "span" | "h2" | "h3" | "outline";
 }) => {
+  const { level } = useFrameOutline();
+  const Name = nameAs === "outline" ? (`h${level}` as const) : nameAs;
   const Container = Name === "span" ? "span" : "div";
 
   return (

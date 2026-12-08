@@ -762,28 +762,31 @@ describe("application workspace", () => {
       expect(editor).toHaveValue("Keep this reasoning");
       expect(screen.queryByRole("button", { name: "Back to application" })).not.toBeInTheDocument();
       if (name === "Reviewer assessments") {
-        const reviews = within(screen.getByRole("region", { name: "Reviewer assessments" }));
+        // The overview (named with its count) and each inspected view are different regions.
+        const reviews = () => within(screen.getByRole("region", { name: /^Reviewer assessments/ }));
+
         const reference = screen.getByRole("group", { name: "Reference" });
         await act(async () => {
           await new Promise(requestAnimationFrame);
         });
         reference.scrollTop = 275;
-        await user.click(reviews.getByRole("button", { name: "Review details" }));
-        expect(reviews.getByRole("region", { name: "Review details" })).toBeVisible();
-        expect(reviews.getByRole("heading", { name: "Review details" })).toHaveFocus();
+        await user.click(reviews().getByRole("button", { name: "Review details" }));
+        expect(reviews().getByRole("region", { name: "Review details" })).toBeVisible();
+        expect(reviews().getByRole("heading", { name: "Review details" })).toHaveFocus();
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
         expect(screen.getByRole("textbox", { name: "Recommendation draft" })).toBe(editor);
         reference.scrollTop = 0;
-        await user.click(reviews.getByRole("button", { name: "Back to assessments" }));
+        await user.click(reviews().getByRole("button", { name: "Back to assessments" }));
         expect(reference.scrollTop).toBe(275);
         await waitFor(() =>
-          expect(reviews.getByRole("button", { name: "Review details" })).toHaveFocus(),
+          expect(reviews().getByRole("button", { name: "Review details" })).toHaveFocus(),
         );
-        await user.click(reviews.getByRole("button", { name: /Request history/ }));
-        expect(reviews.getByRole("region", { name: "Request history" })).toBeVisible();
+        // Request history follows the sections, outside the assessments region.
+        await user.click(screen.getByRole("button", { name: /Request history/ }));
+        expect(reviews().getByRole("region", { name: "Request history" })).toBeVisible();
         expect(screen.getByRole("textbox", { name: "Recommendation draft" })).toBe(editor);
         expect(editor).toHaveValue("Keep this reasoning");
-        await user.click(reviews.getByRole("button", { name: "Back to assessments" }));
+        await user.click(reviews().getByRole("button", { name: "Back to assessments" }));
       }
     }
 
@@ -808,7 +811,7 @@ describe("application workspace", () => {
     // An independent navigation still selects the requested view.
     view.rerender(<ApplicationView {...props} tab="reviews" />);
 
-    expect(screen.getByRole("region", { name: "Reviewer assessments" })).toBeVisible();
+    expect(screen.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
   });
 
   it("reports missing historical material explicitly, including the selected review's exact basis", async () => {

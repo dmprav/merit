@@ -526,14 +526,14 @@ describe("workspace application sections", () => {
 
     await user.click(screen.getByRole("link", { name: /1 of 2 reviewed/ }));
 
-    expect(screen.getByRole("region", { name: "Reviewer assessments" })).toBeVisible();
+    expect(screen.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
     expect(router.state.location.pathname).toBe(applicationPath);
   });
 
   it("opens shared review URLs and replaces reference history while keeping the page in place", async () => {
     const { user, router, unmount } = await renderApplication();
 
-    expect(screen.getByRole("region", { name: "Reviewer assessments" })).toBeVisible();
+    expect(screen.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
 
     vi.mocked(readFundingApplicationPage).mockClear();
     vi.mocked(window.scrollTo).mockClear();
@@ -559,7 +559,7 @@ describe("workspace application sections", () => {
     unmount();
     await renderApplication(savedSearch);
 
-    expect(screen.getByRole("region", { name: "Reviewer assessments" })).toBeVisible();
+    expect(screen.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
   });
 
   it("falls back to the applicant submission for an unknown section", async () => {
@@ -578,7 +578,7 @@ it("redirects outdated title slugs without adding a history entry or losing the 
   expect(router.state.location.pathname).toBe(applicationPath);
   expect(router.state.location.search.tab).toBe("reviews");
   expect(router.history.length).toBe(2);
-  expect(screen.getByRole("region", { name: "Reviewer assessments" })).toBeVisible();
+  expect(screen.getByRole("region", { name: /^Reviewer assessments/ })).toBeVisible();
 });
 
 it("saves through the server and shows the committed recommendation using the shared editor", async () => {

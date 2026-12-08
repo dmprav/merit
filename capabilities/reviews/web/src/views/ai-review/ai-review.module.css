@@ -4,11 +4,6 @@
   min-width: 0;
 }
 
-.header {
-  display: grid;
-  gap: var(--space-3);
-}
-
 .criterion {
   display: grid;
   gap: var(--space-3);
@@ -62,8 +57,4 @@ ul.list {
 .quote p {
   margin: 0;
   white-space: pre-wrap;
-}
-
-.earlier {
-  min-width: 0;
 }

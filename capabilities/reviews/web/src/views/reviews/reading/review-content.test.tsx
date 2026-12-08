@@ -1,17 +1,19 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import { useEffect, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { formatTimestamp } from "@merit/i18n/format";
+import type { ReviewState } from "@merit/reviews/domain";
 import { makeAssessment, makeReviewRequest } from "@merit/reviews/testing/fixtures";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
+import { ReferencePane, ReferenceWorkspace, WorkPane } from "@merit/ui/reference-workspace";
 
 import { makeApplication, makeRound } from "../../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../../testing/providers";
 import { ReviewWork } from "../review-work";
 import { ReviewContent as ReviewPresentation } from "./review-content";
-import { useReviewReading } from "./use-review-reading";
+import { useReviewReading, type ReviewReading } from "./use-review-reading";
 
 const ReviewContent = ({
   selectedId,
@@ -374,6 +376,138 @@ describe("selected review", () => {
     expect(screen.getByRole("article", { name: "Jules Patel" })).toBeVisible();
     expect(screen.getByRole("button", { name: /Request history/ })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Compare changes" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the reference pane's sections", () => {
+  /** A pane whose bar holds a toolbar, as beside an application, or one titled in its bar. */
+  const inReference = (reviews: ReviewState, titled: boolean) => (
+    <ReferenceWorkspace>
+      <ReferencePane label="Reviews" toolbar={titled ? undefined : <span>Reviews</span>}>
+        <ReviewWork application={makeApplication({ reviews })} round={round} />
+      </ReferencePane>
+      <WorkPane label="Application work">
+        <p>Notes</p>
+      </WorkPane>
+    </ReferenceWorkspace>
+  );
+
+  const renderInReference = (reviews: ReviewState = application.reviews, titled = false) =>
+    render(inReference(reviews, titled), { wrapper: GrantmakingMessagesProvider });
+
+  it("groups assessments and awaiting requests in h2 sections named with their counts", () => {
+    renderInReference();
+
+    const assessments = screen.getByRole("region", { name: "Reviewer assessments 1" });
+    expect(assessments).toHaveAttribute("data-section");
+    expect(within(assessments).getByRole("heading", { level: 2 })).toHaveTextContent(
+      /^Reviewer assessments\s*1$/,
+    );
+    expect(
+      within(assessments).getByRole("heading", { level: 3, name: "Sam Morgan" }),
+    ).toBeVisible();
+    expect(within(assessments).queryByText("Jules Patel")).not.toBeInTheDocument();
+
+    const awaiting = screen.getByRole("region", { name: "Awaiting assessments 1" });
+    expect(within(awaiting).getByRole("article", { name: "Jules Patel" })).toBeVisible();
+    expect(screen.getAllByRole("region", { name: /^Reviewer assessments/ })).toHaveLength(1);
+  });
+
+  it("puts reviewer names one level below their section when the pane's bar is titled", () => {
+    renderInReference(application.reviews, true);
+
+    const assessments = screen.getByRole("region", { name: "Reviewer assessments 1" });
+    expect(within(assessments).getByRole("heading", { level: 3 })).toHaveTextContent(
+      /^Reviewer assessments/,
+    );
+    expect(
+      within(assessments).getByRole("heading", { level: 4, name: "Sam Morgan" }),
+    ).toBeVisible();
+  });
+
+  it("puts request history in the footer of the sections, after the last of them", () => {
+    renderInReference();
+
+    const footer = screen
+      .getByRole("button", { name: /Request history/ })
+      .closest("[data-sections-footer]");
+    const awaiting = screen.getByRole("region", { name: "Awaiting assessments 1" });
+
+    expect(footer).toHaveAttribute("data-sections-footer");
+    expect(footer!.parentElement).toHaveAttribute("data-sections");
+    expect(
+      awaiting.compareDocumentPosition(footer!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("shows only the assessments section when nothing is awaited", () => {
+    renderInReference({ ...application.reviews, requests: [] });
+
+    const sections = [...document.querySelectorAll("[data-section]")];
+    expect(sections).toHaveLength(1);
+    expect(sections[0]).toBe(screen.getByRole("region", { name: "Reviewer assessments 1" }));
+    expect(screen.queryByRole("button", { name: /Request history/ })).not.toBeInTheDocument();
+  });
+
+  it("shows only the awaiting section, as the first, when requests have no assessment yet", () => {
+    renderInReference({ ...application.reviews, assessments: [] });
+
+    expect(screen.queryByRole("region", { name: /^Reviewer assessments/ })).not.toBeInTheDocument();
+    const sections = [...document.querySelectorAll("[data-section]")];
+    expect(sections).toEqual([screen.getByRole("region", { name: "Awaiting assessments 1" })]);
+    expect(screen.getByRole("button", { name: /Request history/ })).toBeVisible();
+  });
+
+  it("moves the reading heading and header actions to the awaiting section when it comes first", () => {
+    const seen: ReviewReading[] = [];
+
+    const Probe = () => {
+      const reading = useReviewReading();
+      useEffect(() => {
+        seen.push(reading);
+      });
+
+      return (
+        <ReviewPresentation
+          application={makeApplication({ reviews: { ...application.reviews, assessments: [] } })}
+          round={round}
+          headerActions={<button type="button">Add assessment</button>}
+          reading={reading}
+        />
+      );
+    };
+
+    render(<Probe />, { wrapper: GrantmakingMessagesProvider });
+
+    const awaiting = screen.getByRole("region", { name: "Awaiting assessments 1" });
+    expect(within(awaiting).getByRole("button", { name: "Add assessment" })).toBeVisible();
+    expect(seen.at(-1)?.heading.current).toBe(
+      within(awaiting).getByRole("heading", { name: /^Awaiting assessments/ }),
+    );
+  });
+
+  it.each([
+    { placement: "a toolbar pane", titled: false, title: 2, name: 3 },
+    { placement: "a pane titled in its bar", titled: true, title: 3, name: 4 },
+  ])("sets an inspected view's title and names by the outline in $placement", async (frame) => {
+    renderInReference(application.reviews, frame.titled);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Review details" }));
+
+    expect(
+      screen.getByRole("heading", { level: frame.title, name: "Review details" }),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { level: frame.name, name: "Sam Morgan" })).toBeVisible();
+  });
+
+  it("keeps the request history view outside the sections", async () => {
+    renderInReference();
+    expect(document.querySelector("[data-sections]")).not.toBeNull();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /Request history/ }));
+
+    expect(screen.getByRole("region", { name: "Request history" })).toBeVisible();
+    expect(document.querySelector("[data-sections]")).toBeNull();
   });
 });
 
