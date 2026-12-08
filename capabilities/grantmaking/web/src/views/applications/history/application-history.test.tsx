@@ -11,6 +11,7 @@ import { GrantmakingMessagesProvider } from "../../../messages";
 import { ApplicationHistory } from "./application-history";
 import type { ApplicationHistoryEntry } from "./application-history-model";
 import { SnapshotComparison } from "./application-snapshots";
+import { entryOf, expectEntries } from "./comparison-entries.fixtures";
 
 const round = roundView(makeRound());
 const original = applicationView(makeApplication());
@@ -64,26 +65,6 @@ const renderComparison = (before: typeof original, after: typeof original) =>
     { wrapper: GrantmakingMessagesProvider },
   );
 
-const entryOf = (heading: HTMLElement) => {
-  const item = heading.closest("li");
-  expect(item, `${heading.textContent} is inside a list entry`).not.toBeNull();
-  return item!;
-};
-
-const section = (heading: string) =>
-  within(entryOf(screen.getByRole("heading", { name: heading })));
-
-const expectEntries = (headings: string[]) =>
-  expect(
-    within(screen.getByRole("tabpanel", { name: "Changes" }))
-      .getAllByRole("listitem")
-      .map((item) =>
-        within(item)
-          .getAllByRole("heading", { level: 3 })
-          .map((heading) => heading.textContent),
-      ),
-  ).toEqual(headings.map((heading) => [heading]));
-
 describe("application history comparison", () => {
   it("identifies a PDF replacement even when filename, file size and entered answers match", async () => {
     const before = application(1);
@@ -105,8 +86,8 @@ describe("application history comparison", () => {
       { wrapper: GrantmakingMessagesProvider },
     );
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    expect(section("Submitted PDFs").getByText("Changed")).toBeVisible();
-    expect(section("Submitted PDFs").getAllByText(pdf.filename)).toHaveLength(2);
+    expect(entryOf("Submitted PDFs").getByText("Changed")).toBeVisible();
+    expect(entryOf("Submitted PDFs").getAllByText(pdf.filename)).toHaveLength(2);
     expect(
       screen.queryByText("No changes to these recorded fields or submitted sections."),
     ).not.toBeInTheDocument();
@@ -181,16 +162,16 @@ describe("application history comparison", () => {
       ["Contact email", "sam@example.test", "Not recorded"],
       ["Submitted", "19 January 2027", "20 January 2027"],
     ] as const) {
-      expect(section(heading).getByText("Version 1").parentElement).toHaveTextContent(previous);
-      expect(section(heading).getByText("Version 2 (current)").parentElement).toHaveTextContent(
+      expect(entryOf(heading).getByText("Version 1").parentElement).toHaveTextContent(previous);
+      expect(entryOf(heading).getByText("Version 2 (current)").parentElement).toHaveTextContent(
         current,
       );
     }
-    expect(section("Project period").getByText("Version 1").parentElement).toHaveTextContent(
+    expect(entryOf("Project period").getByText("Version 1").parentElement).toHaveTextContent(
       "Spring 2027",
     );
     expect(
-      section("Project period").getByText("Version 2 (current)").parentElement?.querySelector("p"),
+      entryOf("Project period").getByText("Version 2 (current)").parentElement?.querySelector("p"),
     ).toBeEmptyDOMElement();
   });
 
@@ -284,26 +265,26 @@ describe("application history comparison", () => {
       screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
     ).toEqual(["Version 1 → Version 2", "Budget", "Access", "Old venue"]);
     expectEntries(["Budget", "Access", "Old venue"]);
-    expect(section("Budget").getByText("Version 1").parentElement).toHaveTextContent(
+    expect(entryOf("Budget").getByText("Version 1").parentElement).toHaveTextContent(
       "Original costs.",
     );
-    expect(section("Budget").getByText("Version 2 (current)").parentElement).toHaveTextContent(
+    expect(entryOf("Budget").getByText("Version 2 (current)").parentElement).toHaveTextContent(
       "Updated costs.",
     );
-    expect(section("Budget").getByText("Changed")).toBeVisible();
+    expect(entryOf("Budget").getByText("Changed")).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Purpose" })).not.toBeInTheDocument();
-    expect(section("Access").getByText("Added")).toBeVisible();
-    expect(section("Access").getByText("Version 1").parentElement).toHaveTextContent(
+    expect(entryOf("Access").getByText("Added")).toBeVisible();
+    expect(entryOf("Access").getByText("Version 1").parentElement).toHaveTextContent(
       "Not present in this version",
     );
-    expect(section("Access").getByText("Version 2 (current)").parentElement).toHaveTextContent(
+    expect(entryOf("Access").getByText("Version 2 (current)").parentElement).toHaveTextContent(
       "Step-free entrance.",
     );
-    expect(section("Old venue").getByText("Removed")).toBeVisible();
-    expect(section("Old venue").getByText("Version 1").parentElement).toHaveTextContent(
+    expect(entryOf("Old venue").getByText("Removed")).toBeVisible();
+    expect(entryOf("Old venue").getByText("Version 1").parentElement).toHaveTextContent(
       "The former venue.",
     );
-    expect(section("Old venue").getByText("Version 2 (current)").parentElement).toHaveTextContent(
+    expect(entryOf("Old venue").getByText("Version 2 (current)").parentElement).toHaveTextContent(
       "Not present in this version",
     );
     expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
@@ -322,7 +303,7 @@ describe("application history comparison", () => {
     expect(screen.getAllByText("Original costs.")).toHaveLength(1);
     expect(screen.queryByRole("tabpanel", { name: "Changes" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Changes" }));
-    expect(section("Budget").getByText("Changed")).toBeVisible();
+    expect(entryOf("Budget").getByText("Changed")).toBeVisible();
     expect(screen.queryByRole("region", { name: "Version 1" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Purpose" })).not.toBeInTheDocument();
   });
@@ -352,11 +333,11 @@ describe("application history comparison", () => {
       expect(screen.queryByRole("heading", { name: "Delivery plan" })).not.toBeInTheDocument();
       expect(screen.queryByText("Added")).not.toBeInTheDocument();
       expect(screen.queryByText("Removed")).not.toBeInTheDocument();
-      expect(section("Requested funding").getByText("Version 1").parentElement).toHaveTextContent(
+      expect(entryOf("Requested funding").getByText("Version 1").parentElement).toHaveTextContent(
         "Not recorded",
       );
       expect(
-        section("Requested funding").getByText("Version 2 (current)").parentElement,
+        entryOf("Requested funding").getByText("Version 2 (current)").parentElement,
       ).toHaveTextContent("€0");
     },
   );
@@ -558,7 +539,7 @@ it("shows both headings when an identified question is renamed without changing 
   before.submission!.answers = [{ questionId, question: "Old heading", response: "Same response" }];
   after.submission!.answers = [{ questionId, question: "New heading", response: "Same response" }];
   renderComparison(before, after);
-  const changed = section("New heading");
+  const changed = entryOf("New heading");
   expect(changed.getByText("Old heading")).toBeVisible();
   expect(changed.getByText("Old heading").tagName).toBe("P");
   expect(changed.getAllByText("Same response")).toHaveLength(2);

@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from "react";
+import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
@@ -24,7 +24,6 @@ import {
   ReferenceSwitcher,
   ReferenceWorkspace,
 } from "@merit/ui/reference-workspace";
-import { SectionHeader } from "@merit/ui/section-header";
 
 import type { ApplicationViewProps, ApplicationLayoutProps } from "./application-view-props";
 import { ApplicationWorkPane } from "./application-work-pane";
@@ -242,13 +241,11 @@ const ApplicationReferencePane = ({
       {Object.entries(labels).map(([key, label]) => (
         <div
           key={key}
-          role={key === "reviews" || key === "history" ? undefined : "region"}
-          aria-label={key === "reviews" || key === "history" ? undefined : label}
+          // These references name their own regions through their sections.
+          role={namedByContent.has(key) ? undefined : "region"}
+          aria-label={namedByContent.has(key) ? undefined : label}
           hidden={reference !== key}
         >
-          {key === "history" && (
-            <SectionHeader title={labels.history} headingRef={historyHeading} />
-          )}
           {key === "evidence" ? (
             content.evidence
           ) : key === "reviews" ? (
@@ -277,6 +274,7 @@ const ApplicationReferencePane = ({
                       history={entries}
                       hasMore={hasMore}
                       initialFromVersion={historyFrom}
+                      headingRef={historyHeading}
                     />
                   )}
                 </PagedContent>
@@ -297,16 +295,18 @@ const ApplicationReferencePane = ({
   );
 };
 
-const ApplicationHistoryContent = (props: ComponentProps<typeof ApplicationHistory>) => {
-  const [inspectingAudit, setInspectingAudit] = useState(false);
-  return (
-    <>
-      <div hidden={inspectingAudit}>
-        <ApplicationHistory {...props} />
-      </div>
-      {Boolean(props.history.length) && (
-        <ApplicationAuditHistory history={props.history} onInspect={setInspectingAudit} />
-      )}
-    </>
+const namedByContent: ReadonlySet<string> = new Set<ApplicationReference>([
+  "evidence",
+  "reviews",
+  "history",
+]);
+
+/** Version history, followed by the recorded intake activity once there is any. */
+const ApplicationHistoryContent = (props: ComponentProps<typeof ApplicationHistory>) =>
+  props.history.length ? (
+    <ApplicationAuditHistory history={props.history}>
+      <ApplicationHistory {...props} />
+    </ApplicationAuditHistory>
+  ) : (
+    <ApplicationHistory {...props} />
   );
-};

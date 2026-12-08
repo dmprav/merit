@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
+import { expect, within } from "storybook/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { encodeApplicationDetail } from "@merit/grantmaking/api";
@@ -94,7 +94,6 @@ const HistoryPreview = ({
         }
       >
         <ReferencePane label="Reference">
-          <SectionHeader title="Version history" />
           {scenario === "audit" || scenario === "missingEvent" ? (
             <ApplicationAuditHistory
               history={scenario === "missingEvent" ? [{ ...history[0], before: null }] : history}
@@ -174,7 +173,9 @@ export const RecordedChange: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getAllByRole("button", { name: "View recorded change" })[0]!);
     await expect(canvas.getByRole("heading", { name: "Project purpose and access" })).toBeVisible();
-    await expect(canvas.getByText(history[1].reason)).toBeVisible();
+    // The activity stays mounted, hidden, while the change is open in its place.
+    const change = within(canvas.getByRole("region", { name: "Application history" }));
+    await expect(change.getByText(history[1].reason)).toBeVisible();
     await expect(canvas.getByRole("tab", { name: "Full record" })).toBeVisible();
     await expect(
       canvas.queryByRole("region", { name: /^Previous material/ }),

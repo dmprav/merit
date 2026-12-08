@@ -10,6 +10,7 @@ import { formatTimestamp } from "@merit/i18n/format";
 
 import { GrantmakingMessagesProvider } from "../../../messages";
 import { ApplicationAuditHistory } from "./application-audit-history";
+import { entryOf, expectEntries } from "./comparison-entries.fixtures";
 
 it("keeps same-version contact and staff-summary changes inspectable with their recording provenance", async () => {
   const user = userEvent.setup();
@@ -58,22 +59,8 @@ it("keeps same-version contact and staff-summary changes inspectable with their 
   await user.click(screen.getByRole("button", { name: "View recorded change" }));
   expect(screen.queryByRole("region", { name: /^Previous material/ })).not.toBeInTheDocument();
 
-  const entryOf = (name: string) => {
-    const heading = screen.getByRole("heading", { name });
-    const item = heading.closest("li");
-    expect(item, `${name} is inside a list entry`).not.toBeNull();
-    return within(item!);
-  };
+  expectEntries(["Contact", "Contact email", "Staff summary"]);
 
-  expect(
-    within(screen.getByRole("tabpanel", { name: "Changes" }))
-      .getAllByRole("listitem")
-      .map((item) =>
-        within(item)
-          .getAllByRole("heading", { level: 3 })
-          .map((h) => h.textContent),
-      ),
-  ).toEqual([["Contact"], ["Contact email"], ["Staff summary"]]);
   const contact = entryOf("Contact");
   expect(contact.getByText("Previous material (Version 2)").parentElement).toHaveTextContent(
     "Alex Lee",
@@ -93,7 +80,9 @@ it("keeps same-version contact and staff-summary changes inspectable with their 
   expect(screen.queryByRole("tabpanel", { name: "Changes" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Contact" })).not.toBeInTheDocument();
   expect(screen.getAllByText(/Previous staff interpretation\./)).toHaveLength(1);
-  expect(screen.getByText("via MCP client grant-assistant")).toBeVisible();
+  // The activity stays mounted but hidden while the change is open in its place.
+  const change = within(screen.getByRole("region", { name: "Application history" }));
+  expect(change.getByText("via MCP client grant-assistant")).toBeVisible();
   const before = within(screen.getByRole("region", { name: /^Previous material/ }));
   const after = within(screen.getByRole("region", { name: /^Recorded material/ }));
   expect(before.getByText("Alex Lee", { exact: true })).toBeVisible();

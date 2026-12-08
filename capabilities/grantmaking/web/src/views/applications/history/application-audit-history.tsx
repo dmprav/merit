@@ -1,4 +1,4 @@
-import { useRef, type Ref } from "react";
+import { useRef, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
@@ -11,20 +11,24 @@ import { Icon } from "@merit/ui/icon";
 import { Reading } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { useReadingNavigation } from "@merit/ui/reference-workspace";
-import { SectionHeader } from "@merit/ui/section-header";
+import { OutlineStep, Section, Sections } from "@merit/ui/sections";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 
 import styles from "./application-audit-history.module.css";
 import type { HistorySnapshot } from "./application-history-model";
 import { HistoricalApplication, SnapshotComparison } from "./application-snapshots";
 
-/** Complete recorded intake activity, including changes within a submission version. */
+/**
+ * Complete recorded intake activity, including changes within a submission version. `children`
+ * are the sections that come before it in the same set, such as the version comparison; they stay
+ * mounted, hidden with the activity, while a recorded change is open in their place.
+ */
 export const ApplicationAuditHistory = ({
   history,
-  onInspect,
+  children,
 }: {
   history: readonly IntakeState["history"][number][];
-  onInspect?: (inspecting: boolean) => void;
+  children?: ReactNode;
 }) => {
   const { t } = useTranslation(["fundingRounds", "common"]);
   const { calendarDate } = useFormat();
@@ -38,75 +42,78 @@ export const ApplicationAuditHistory = ({
   const selected = history.find((entry) => entry.revision === selectedRevision);
   const triggers = useRef(new Map<number, HTMLButtonElement>());
 
-  if (selected) {
-    return (
-      <HistoricalChange
-        entry={selected}
-        rootRef={root}
-        headingRef={heading}
-        onBack={() => {
-          back();
-          onInspect?.(false);
-        }}
-      />
-    );
-  }
-
   return (
-    <section ref={root} className={styles.history} aria-label={t("intake.history")}>
-      <SectionHeader title={t("intake.history")} />
-      {history.length === 0 && <p>{t("intake.unrecordedHistory")}</p>}
-      <Timeline>
-        {history
-          .toSorted((left, right) => right.revision - left.revision)
-          .map((entry) => (
-            <TimelineEntry
-              key={entry.revision}
-              title={t(historyLabel(entry.action))}
-              attribution={
-                <Attribution
-                  actor={entry.actor}
-                  provenance={entry.provenance}
-                  recordedAt={entry.recordedAt}
-                />
+    <>
+      <div
+        ref={
+          selected
+            ? undefined
+            : (node) => {
+                root.current = node;
               }
-            >
-              {entry.action === "application.withdraw" && entry.after?.withdrawal && (
-                <p>
-                  {t("intake.withdrawnOn", {
-                    date: calendarDate(entry.after.withdrawal.withdrawnOn),
-                  })}
-                </p>
-              )}
-              {entry.reason && (
-                <Reading as="p" prose={false}>
-                  {entry.reason}
-                </Reading>
-              )}
-              {inspectableActions.has(entry.action) && (entry.before || entry.after) && (
-                <Button
-                  variant="quiet"
-                  alignment="start"
-                  ref={(element) => {
-                    if (element) {
-                      triggers.current.set(entry.revision, element);
-                    } else {
-                      triggers.current.delete(entry.revision);
+        }
+        hidden={Boolean(selected)}
+      >
+        <Sections>
+          {children}
+          <Section title={t("intake.history")}>
+            {history.length === 0 && <p>{t("intake.unrecordedHistory")}</p>}
+            <Timeline>
+              {history
+                .toSorted((left, right) => right.revision - left.revision)
+                .map((entry) => (
+                  <TimelineEntry
+                    key={entry.revision}
+                    title={t(historyLabel(entry.action))}
+                    attribution={
+                      <Attribution
+                        actor={entry.actor}
+                        provenance={entry.provenance}
+                        recordedAt={entry.recordedAt}
+                      />
                     }
-                  }}
-                  onPress={() => {
-                    open(entry.revision, () => triggers.current.get(entry.revision) ?? null);
-                    onInspect?.(true);
-                  }}
-                >
-                  {t("history.inspectEvent")}
-                  <Icon name="right" />
-                </Button>
-              )}
-            </TimelineEntry>
-          ))}
-      </Timeline>
-    </section>
+                  >
+                    {entry.action === "application.withdraw" && entry.after?.withdrawal && (
+                      <p>
+                        {t("intake.withdrawnOn", {
+                          date: calendarDate(entry.after.withdrawal.withdrawnOn),
+                        })}
+                      </p>
+                    )}
+                    {entry.reason && (
+                      <Reading as="p" prose={false}>
+                        {entry.reason}
+                      </Reading>
+                    )}
+                    {inspectableActions.has(entry.action) && (entry.before || entry.after) && (
+                      <Button
+                        variant="quiet"
+                        alignment="start"
+                        ref={(element) => {
+                          if (element) {
+                            triggers.current.set(entry.revision, element);
+                          } else {
+                            triggers.current.delete(entry.revision);
+                          }
+                        }}
+                        onPress={() =>
+                          open(entry.revision, () => triggers.current.get(entry.revision) ?? null)
+                        }
+                      >
+                        {t("history.inspectEvent")}
+                        <Icon name="right" />
+                      </Button>
+                    )}
+                  </TimelineEntry>
+                ))}
+            </Timeline>
+          </Section>
+        </Sections>
+      </div>
+      {selected && (
+        <HistoricalChange entry={selected} rootRef={root} headingRef={heading} onBack={back} />
+      )}
+    </>
   );
 };
 
@@ -125,52 +132,53 @@ const HistoricalChange = ({
   return (
     <section ref={rootRef} className={styles.change} aria-label={t("intake.history")}>
       {/* The way back, what happened, who recorded it, and why read as one heading group. */}
-      <div className={styles.changeHeader}>
+      <div>
         <Button variant="quiet" alignment="start" onPress={onBack}>
           <Icon name="left" />
           {t("history.backEvents")}
         </Button>
-        <div>
-          <SectionHeader title={t(historyLabel(entry.action))} headingRef={headingRef} />
-          <Attribution
-            actor={entry.actor}
-            provenance={entry.provenance}
-            recordedAt={entry.recordedAt}
-          />
-        </div>
+      </div>
+      <OutlineStep title={t(historyLabel(entry.action))} headingRef={headingRef}>
+        <Attribution
+          actor={entry.actor}
+          provenance={entry.provenance}
+          recordedAt={entry.recordedAt}
+        />
         {entry.reason && (
           <Reading as="p" prose={false}>
             {entry.reason}
           </Reading>
         )}
-      </div>
-      {entry.before && entry.after ? (
-        <SnapshotComparison
-          before={historySnapshot(entry.before)}
-          after={historySnapshot(entry.after)}
-          labels={{
-            fromLabel: t("history.previousRecord", { version: entry.before.version }),
-            toLabel: t("history.recordedRecord", { version: entry.after.version }),
-          }}
-          includeRecord
-        />
-      ) : (
-        <>
-          <Notice tone="neutral">{t("history.missingEventSnapshot")}</Notice>
-          {entry.before && (
-            <HistoricalApplication
-              value={historySnapshot(entry.before)}
-              label={t("history.previousRecord", { version: entry.before.version })}
+        <div className={styles.recorded}>
+          {entry.before && entry.after ? (
+            <SnapshotComparison
+              before={historySnapshot(entry.before)}
+              after={historySnapshot(entry.after)}
+              labels={{
+                fromLabel: t("history.previousRecord", { version: entry.before.version }),
+                toLabel: t("history.recordedRecord", { version: entry.after.version }),
+              }}
+              includeRecord
             />
+          ) : (
+            <>
+              <Notice tone="neutral">{t("history.missingEventSnapshot")}</Notice>
+              {entry.before && (
+                <HistoricalApplication
+                  value={historySnapshot(entry.before)}
+                  label={t("history.previousRecord", { version: entry.before.version })}
+                />
+              )}
+              {entry.after && (
+                <HistoricalApplication
+                  value={historySnapshot(entry.after)}
+                  label={t("history.recordedRecord", { version: entry.after.version })}
+                />
+              )}
+            </>
           )}
-          {entry.after && (
-            <HistoricalApplication
-              value={historySnapshot(entry.after)}
-              label={t("history.recordedRecord", { version: entry.after.version })}
-            />
-          )}
-        </>
-      )}
+        </div>
+      </OutlineStep>
     </section>
   );
 };

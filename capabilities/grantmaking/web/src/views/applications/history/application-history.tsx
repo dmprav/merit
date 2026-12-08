@@ -1,13 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { Attribution } from "@merit/ui/attribution";
 import { Stack, Reading } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
+import { Section, Sections } from "@merit/ui/sections";
 import { Select } from "@merit/ui/select";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
-import { VisuallyHidden } from "@merit/ui/visually-hidden";
 
 import {
   applicationHistorySnapshots,
@@ -20,19 +20,28 @@ import { HistoricalApplication, SnapshotComparison } from "./application-snapsho
 
 type ApplicationHistoryProps = {
   hasMore?: boolean;
+  /** Focuses the version history's title when the reference pane opens it. */
+  headingRef?: Ref<HTMLHeadingElement>;
   application: HistorySnapshot;
   history: readonly ApplicationHistoryEntry[];
   initialFromVersion?: number;
 };
 
-/** The history region; its heading names the region for assistive technology. */
-const HistoryFrame = ({ label, children }: { label: string; children: ReactNode }) => (
-  <section className={styles.history} aria-label={label}>
-    <Stack gap={6}>
-      <VisuallyHidden as="h2">{label}</VisuallyHidden>
-      {children}
-    </Stack>
-  </section>
+/** The version history section; `headingRef` lets the reference pane focus its title. */
+const HistoryFrame = ({
+  label,
+  headingRef,
+  children,
+}: {
+  label: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) => (
+  <Section title={label} headingRef={headingRef}>
+    <div className={styles.history}>
+      <Stack gap={6}>{children}</Stack>
+    </div>
+  </Section>
 );
 
 type VersionPair = { from: number; to: number };
@@ -57,6 +66,7 @@ export const ApplicationHistory = ({
   history,
   initialFromVersion,
   hasMore = false,
+  headingRef,
 }: ApplicationHistoryProps) => {
   const { t } = useTranslation(["fundingRounds", "common"]);
   const missing = hasMore ? missingHistoryMessages.partial : missingHistoryMessages.complete;
@@ -81,7 +91,7 @@ export const ApplicationHistory = ({
     (initialFromVersion === undefined || initialFromVersion === application.version)
   ) {
     return (
-      <HistoryFrame label={t("history.title")}>
+      <HistoryFrame label={t("history.title")} headingRef={headingRef}>
         <Notice tone="neutral">{t(missing.empty)}</Notice>
         <HistoricalApplication value={application} label={versionLabel(application.version)} />
       </HistoryFrame>
@@ -104,7 +114,7 @@ export const ApplicationHistory = ({
   const labels = { fromLabel: versionLabel(selection.from), toLabel: versionLabel(selection.to) };
 
   return (
-    <HistoryFrame label={t("history.title")}>
+    <HistoryFrame label={t("history.title")} headingRef={headingRef}>
       <div className={styles.controls}>
         <Select
           label={t("history.from")}
@@ -144,8 +154,10 @@ export const ApplicationHistory = ({
               version: !after ? selection.to : selection.from,
             })}
           </Notice>
-          {before && <HistoricalApplication value={before} label={labels.fromLabel} />}
-          {after && <HistoricalApplication value={after} label={labels.toLabel} />}
+          <Sections layout="columns">
+            {before && <HistoricalApplication value={before} label={labels.fromLabel} />}
+            {after && <HistoricalApplication value={after} label={labels.toLabel} />}
+          </Sections>
         </>
       ) : (
         <>
