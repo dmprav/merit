@@ -56,3 +56,38 @@ it("downloads the original representation and rejects forced HTTP compression", 
   expect(await objects.get(key, bytes.byteLength)).toEqual(new Uint8Array(bytes));
   await expect(objects.get(forcedKey, bytes.byteLength)).rejects.toThrow("content encoding");
 });
+
+it("rejects a storage redirect without contacting its target", async () => {
+  let targetRequests = 0;
+  await using target = createServer((_request, response) => {
+    targetRequests += 1;
+    response.setHeader("Content-Length", "0");
+    response.end();
+  });
+  target.listen(0, "127.0.0.1");
+  await once(target, "listening");
+  const targetAddress = target.address();
+  assert(targetAddress && typeof targetAddress !== "string");
+
+  let storageRequests = 0;
+  await using storage = createServer((_request, response) => {
+    storageRequests += 1;
+    response.writeHead(302, { Location: `http://127.0.0.1:${targetAddress.port}` });
+    response.end();
+  });
+  storage.listen(0, "127.0.0.1");
+  await once(storage, "listening");
+  const storageAddress = storage.address();
+  assert(storageAddress && typeof storageAddress !== "string");
+  const objects = createFileObjects({
+    ...local,
+    FILE_STORAGE_ENDPOINT: `http://127.0.0.1:${storageAddress.port}`,
+  });
+
+  await expect(objects.get(`files/${randomUUID()}`, 0)).rejects.toHaveProperty(
+    "cause.message",
+    expect.stringMatching(/\bredirect\b/iu),
+  );
+  expect(storageRequests).toBe(1);
+  expect(targetRequests).toBe(0);
+});
