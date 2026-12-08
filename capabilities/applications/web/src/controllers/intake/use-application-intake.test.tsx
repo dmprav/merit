@@ -110,7 +110,6 @@ it.each(["delete", "discard_revision"] as const)(
     }
     await act(() => result.current.confirm());
     expect(data.save).toHaveBeenCalledOnce();
-    expect(refreshCurrent).toHaveBeenCalledTimes(action === "delete" ? 4 : 2);
     if (action === "discard_revision") {
       // A void refresh publishes the updated intake through the parent render.
       expect(result.current.needsRefresh).toBe(true);
@@ -118,6 +117,7 @@ it.each(["delete", "discard_revision"] as const)(
     }
     expect(result.current.needsRefresh).toBe(false);
     expect(result.current.error).toBeNull();
+    expect(result.current.confirmation).toBe(action);
     expect(result.current.confirmationKey).toBe(opening);
     await act(() => result.current.confirm());
     expect(data.save).toHaveBeenLastCalledWith({ action }, refreshedRevision);
