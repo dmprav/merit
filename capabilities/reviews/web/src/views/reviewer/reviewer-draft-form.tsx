@@ -209,7 +209,7 @@ export const RetainedDraft = ({
   heading,
 }: {
   work: ReviewerWork;
-  heading?: RefObject<HTMLHeadingElement | null>;
+  heading: RefObject<HTMLHeadingElement | null>;
 }) => {
   const { t } = useTranslation("reviewer");
   const fields = useDraftFields(work.draft);
@@ -229,7 +229,7 @@ export const RetainedDraft = ({
       isDisabled={work.busy}
       onDiscard={() => {
         work.discardRetainedDraft();
-        heading?.current?.focus();
+        heading.current?.focus();
       }}
     >
       <DraftFields fields={fields} />
