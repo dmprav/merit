@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -341,7 +341,13 @@ it("shows RetainedDraftNotice with copy/discard when the working revision disapp
 it("adds, reorders, and removes applicant submission sections", async () => {
   const { user } = renderForm("content");
   await user.click(screen.getByRole("button", { name: "Edit" }));
+  const first = screen.getByRole("group", { name: "Section 1" });
+  expect(first.querySelector(":scope > legend")).toHaveTextContent("Section 1");
+  expect(within(first).getByRole("textbox", { name: "Heading or question" })).toHaveValue(
+    "Project plan",
+  );
   await user.click(screen.getByRole("button", { name: "Add section" }));
+  expect(screen.getByRole("group", { name: "Section 2" })).toBeVisible();
   await user.type(screen.getAllByRole("textbox", { name: "Heading or question" })[1]!, "Budget");
   await user.click(screen.getByRole("button", { name: "Section 2 actions" }));
   await user.click(screen.getByRole("menuitem", { name: "Move up" }));

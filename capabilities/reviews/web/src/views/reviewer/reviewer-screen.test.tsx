@@ -46,6 +46,10 @@ const dialog = (name: string) => screen.getByRole("dialog", { name });
 it("shows the private draft while a reviewer is writing", async () => {
   const { user } = renderReviewer();
 
+  const notes = within(screen.getByRole("group", { name: "Notes against criteria" }));
+  expect(notes.getByText("Notes against criteria").tagName).toBe("LEGEND");
+  expect(notes.getAllByRole("textbox").length).toBeGreaterThan(0);
+
   expect(screen.getByRole("textbox", { name: "Overall reasoning" })).toHaveValue(
     reviewerPage().draft!.content.reasoning,
   );
@@ -66,6 +70,19 @@ it("shows the private draft while a reviewer is writing", async () => {
     ),
   ).toBeVisible();
   expect(screen.queryByRole("link", { name: "Ask a question by email" })).not.toBeInTheDocument();
+});
+
+it("updates only the criterion note being written", async () => {
+  const { user } = renderReviewer();
+  const notes = within(screen.getByRole("group", { name: "Notes against criteria" }));
+  const [first, second] = notes.getAllByRole("textbox");
+  const firstBefore = (first as HTMLTextAreaElement).value;
+  const secondBefore = (second as HTMLTextAreaElement).value;
+
+  await user.type(first!, "Weekly meals bring neighbours together.");
+
+  expect(first).toHaveValue(`${firstBefore}Weekly meals bring neighbours together.`);
+  expect(second).toHaveValue(secondBefore);
 });
 
 it("keeps the assigned PDF viewer and assessment mounted across reference choices", async () => {

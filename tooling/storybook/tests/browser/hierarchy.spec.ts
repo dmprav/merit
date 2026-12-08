@@ -199,7 +199,7 @@ test("headings in a reading body stay as large as the reading text under them", 
   }
 });
 
-test("no subsection heading in a work pane or dialog body outsizes the frame title", async ({
+test("no subsection heading or field group legend in a work pane or dialog body outsizes the frame title", async ({
   page,
 }) => {
   let checked = 0;
@@ -215,7 +215,7 @@ test("no subsection heading in a work pane or dialog body outsizes the frame tit
       // Reference and reading bodies keep the scale of their material instead.
       const bodies = [
         ...document.querySelectorAll(
-          "[data-frame-body]:not([data-reference-body], [data-reading]) :is(h3, h4, h5)",
+          "[data-frame-body]:not([data-reference-body], [data-reading]) :is(h3, h4, h5, legend)",
         ),
       ]
         .filter(
@@ -570,4 +570,40 @@ test("a long action label does not squeeze the page title", async ({ page }, tes
     rem: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
   }));
   expect(title.width).toBeGreaterThanOrEqual(title.rem * 12);
+});
+
+test("a field group's legend is heavier than its first field label", async ({ page }) => {
+  for (const [story, name] of [
+    ["features-applications-intake-form--applicant-submission", "Section 1"],
+    ["features-applications-review-an-assigned-application--writing", "Notes against criteria"],
+    ["features-applications-manage-reviews--criterion-notes", "Notes by criterion"],
+  ] as const) {
+    await open(page, story);
+    const group = page.getByRole("group", { name }).first();
+    const weights = await group.evaluate((node) => {
+      const weight = (element: Element) => Number(getComputedStyle(element).fontWeight);
+
+      return {
+        legend: weight(node.querySelector(":scope > legend")!),
+        label: weight(node.querySelector("label")!),
+        border: getComputedStyle(node).borderTopWidth,
+      };
+    });
+    expect(weights.legend, story).toBeGreaterThan(weights.label);
+    expect(weights.border, story).toBe("0px");
+  }
+});
+
+test("a field group's actions share the legend's row, centred on its title", async ({ page }) => {
+  await open(page, "features-applications-intake-form--applicant-submission");
+  const group = page.getByRole("group", { name: "Section 1", exact: true });
+  const title = await group.locator("legend > span").first().boundingBox();
+  const actions = await group.getByRole("button", { name: "Section 1 actions" }).boundingBox();
+  const label = await group.locator("label").first().boundingBox();
+
+  expect(title && actions && label).toBeTruthy();
+  expect(
+    Math.abs(title!.y + title!.height / 2 - (actions!.y + actions!.height / 2)),
+  ).toBeLessThanOrEqual(1);
+  expect(actions!.y + actions!.height).toBeLessThanOrEqual(label!.y);
 });

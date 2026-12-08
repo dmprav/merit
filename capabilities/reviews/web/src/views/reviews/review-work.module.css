@@ -86,11 +86,6 @@
   margin-top: var(--space-3);
 }
 
-.criterionNotes {
-  display: grid;
-  gap: var(--space-4);
-}
-
 .requestHistory {
   padding-top: var(--space-3);
 }

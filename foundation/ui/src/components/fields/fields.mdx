@@ -1,5 +1,6 @@
 import { Canvas, Meta } from "@storybook/addon-docs/blocks";
 import * as TextFields from "./text-field/text-field.stories";
+import * as FieldGroups from "./field-group/field-group.stories";
 import * as MoneyFields from "./money-field/money-field.stories";
 
 <Meta title="Components/Fields" />
@@ -41,6 +42,23 @@ places a fixed responsibility beside an editable role. The
 explanations inside the menu where people compare options.
 
 <Canvas of={TextFields.ReadOnlyFocused} />
+
+## Group related fields
+
+Use `FieldGroup` when a form has several groups of fields, such as notes against each
+criterion or an applicant's submitted documents. Its visible legend names the group and
+leads its fields: the legend is semibold in the quiet section heading's type, the labels
+below it stay medium weight, and extra space above separates it from the previous group.
+It draws no rule or border; use a bordered [panel](?path=/docs/components-panel--docs)
+when the group needs a boundary of its own. The optional description sits under the legend.
+The extra space above a group adds to the container's gap and applies only when other
+content comes before it, so a group that opens its container gets none. The optional
+`actions` slot places a control, such as a section menu, on the legend's row at the end,
+inside the group; the group is still named by the legend text alone.
+
+<Canvas of={FieldGroups.Default} />
+
+<Canvas of={FieldGroups.WithActions} />
 
 ## Enter money without rounding
 

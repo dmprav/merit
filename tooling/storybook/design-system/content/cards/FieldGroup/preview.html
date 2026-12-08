@@ -1,0 +1,39 @@
+<!-- @dsCard group="Components" height=420 -->
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>FieldGroup — preview</title>
+  </head>
+  <body>
+    <div id="root" style="padding: 16px"></div>
+    <script>
+      var M = window.Merit,
+        h = React.createElement;
+      ReactDOM.createRoot(document.getElementById("root")).render(
+        h(
+          M.Provider,
+          null,
+          h(
+            "div",
+            { style: { maxWidth: "448px" } },
+            h(
+              M.Stack,
+              { gap: 4 },
+              h(M.TextField, { label: "Assessment", defaultValue: "Strong local support." }),
+              h(
+                M.FieldGroup,
+                {
+                  legend: "Notes against criteria",
+                  description: "Optional notes for each criterion in this round.",
+                },
+                h(M.TextField, { label: "Community connection", multiline: true, rows: 2 }),
+                h(M.TextField, { label: "Feasibility", multiline: true, rows: 2 }),
+              ),
+            ),
+          ),
+        ),
+      );
+    </script>
+  </body>
+</html>

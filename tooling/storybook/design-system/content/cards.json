@@ -39,6 +39,7 @@
   "Disclosure": ["Disclosure"],
   "Divider": ["Divider"],
   "EditorLoading": ["EditorLoading", "EditorClose"],
+  "FieldGroup": ["FieldGroup"],
   "FormDialog": ["FormDialog", "Form", "FormActions", "useForm", "useTranslatedSchema"],
   "FormFields": ["FormTextField", "FormMoneyField", "FormDateField", "FormSelect"],
   "Icon": ["Icon", "toneIcons", "IconName"],

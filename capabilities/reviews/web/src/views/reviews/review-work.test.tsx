@@ -1057,6 +1057,8 @@ it("adds criterion notes without losing them when the criteria basis changes or 
   let form = await openCorrection(user);
   await user.click(form.getByRole("button", { name: "Add criterion notes" }));
   const criterion = round.criteria![0]!.title;
+  const notes = form.getByRole("group", { name: "Notes by criterion" });
+  expect(within(notes).getByRole("textbox", { name: criterion })).toBeVisible();
   await user.type(form.getByRole("textbox", { name: criterion }), "Strong local participation.");
   await user.click(form.getByRole("button", { name: /Criteria used/ }));
   await user.click(await screen.findByRole("option", { name: "Not known" }));

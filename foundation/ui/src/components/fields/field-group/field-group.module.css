@@ -1,0 +1,59 @@
+.group {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+/* Extra space separates a group from the content before it, on top of the container's gap. */
+.group:not(:first-child) {
+  margin-block-start: var(--space-6);
+}
+
+/* Quiet section heading typography: the group's name outranks the medium-weight field labels. */
+.legend {
+  padding: 0;
+  margin-block-end: var(--space-3);
+  color: var(--foreground);
+  font-size: var(--text-detail);
+  font-weight: var(--weight-heading);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Actions share the legend's row, centred on the title; the row grows to fit a control. */
+.legend[data-actions] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-height: var(--button-height);
+}
+
+@media (pointer: coarse) {
+  .legend[data-actions] {
+    min-height: var(--target-touch);
+  }
+}
+
+.title {
+  min-width: 0;
+}
+
+.group[data-described] .legend {
+  margin-block-end: var(--space-1);
+}
+
+.description {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-4);
+}

@@ -5,12 +5,11 @@ import { intakeContentSchema, intakeLimits } from "@merit/applications/domain";
 import { FormTextField } from "@merit/forms";
 import { ActionMenu } from "@merit/ui/action-menu";
 import { Button } from "@merit/ui/button";
+import { FieldGroup } from "@merit/ui/field-group";
 import { Icon } from "@merit/ui/icon";
-import { Text } from "@merit/ui/text";
 
 import { SubmittedPdfField } from "../submitted-pdf/submitted-pdf-field";
 import { type SectionProps, useEditorForm, EditorFrame } from "./intake-editor-frame";
-import styles from "./intake-form.module.css";
 
 const submissionFormSchema = intakeContentSchema.pick({ answers: true, pdfs: true });
 
@@ -29,13 +28,10 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
         {(field) => (
           <>
             {field.state.value.map((answer, index) => (
-              <fieldset
+              <FieldGroup
                 key={answer.questionId}
-                className={styles.section}
-                aria-label={t("intake.section", { number: index + 1 })}
-              >
-                <div className={styles.sectionHeading}>
-                  <Text variant="caption">{t("intake.section", { number: index + 1 })}</Text>
+                legend={t("intake.section", { number: index + 1 })}
+                actions={
                   <ActionMenu
                     label={t("intake.sectionActions", { number: index + 1 })}
                     trigger={
@@ -62,7 +58,8 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
                       }
                     }}
                   />
-                </div>
+                }
+              >
                 <form.Field name={`answers[${index}].question`}>
                   {(heading) => (
                     <FormTextField
@@ -84,7 +81,7 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
                     />
                   )}
                 </form.Field>
-              </fieldset>
+              </FieldGroup>
             ))}
             <Button
               variant="quiet"

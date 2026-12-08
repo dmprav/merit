@@ -8,19 +8,6 @@
   padding-block-end: var(--space-2);
 }
 
-.section {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-3);
-}
-
-.sectionHeading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
 /* Editable details fill the value column so every field shares one width. */
 .detailField {
   align-self: stretch;
