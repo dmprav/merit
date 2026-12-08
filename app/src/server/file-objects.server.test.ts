@@ -39,6 +39,36 @@ it("rejects a bucket containing adjacent periods before requesting storage", asy
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("requires HTTPS before requesting a non-loopback storage endpoint", async () => {
+  using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
+  const objects = createFileObjects({
+    ...local,
+    FILE_STORAGE_ENDPOINT: "http://storage.example.test",
+  });
+
+  await expect(objects.get(`files/${randomUUID()}`, 0)).rejects.toThrow(
+    "Private file storage requires HTTPS outside localhost.",
+  );
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each(["127.0.0.1", "localhost", "[::1]"])(
+  "allows HTTP for the loopback storage endpoint %s",
+  async (host) => {
+    using fetch = vi
+      .spyOn(AwsClient.prototype, "fetch")
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const endpoint = `http://${host}:8333`;
+    const objects = createFileObjects({ ...local, FILE_STORAGE_ENDPOINT: endpoint });
+
+    await objects.delete(`files/${randomUUID()}`);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ origin: endpoint }),
+      expect.objectContaining({ method: "DELETE", redirect: "error" }),
+    );
+  },
+);
+
 it("uploads opaque bytes with an explicit binary content type", async () => {
   using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
   await createFileStorage(createFileObjects(local)).writeFile(Uint8Array.of(1));
