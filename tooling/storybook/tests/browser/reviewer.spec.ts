@@ -72,6 +72,11 @@ test("reviewer focus returns to the retained draft when Refresh disappears @cros
   await expect(notice).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(notice.getByRole("button", { name: "Copy draft", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(notice.getByRole("button", { name: "Discard draft", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notice).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Access ended", exact: true })).toBeFocused();
   await checkPage(page);
 });
 

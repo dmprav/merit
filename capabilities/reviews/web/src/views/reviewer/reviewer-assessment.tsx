@@ -29,11 +29,13 @@ import { ReviewerSubmitActions } from "./reviewer-submit-actions";
 /** The reviewer's own work: writing, amending, and reading what they submitted. */
 export const ReviewerAssessment = ({
   work,
+  heading,
   writing,
   retainedDraftRef,
   children,
 }: {
   work: ReviewerWork;
+  heading: RefObject<HTMLHeadingElement | null>;
   writing: boolean;
   retainedDraftRef: RefObject<HTMLElement | null>;
   children?: ReactNode;
@@ -42,7 +44,6 @@ export const ReviewerAssessment = ({
   const { page } = work;
   const writingHelp = page.assessment ? "amendmentHelp" : "privacy";
   const form = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   useEventToast(work.submittedVersion, {
     tone: "success",
     message: t(work.submittedVersion > 1 ? "amended" : "submitted"),

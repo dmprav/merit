@@ -83,6 +83,9 @@ editor. Any unsaved writing stays in the shared **Unsaved assessment** notice.
 and the amendment explanation. A confirmation follows a successful clipboard
 write; failure leaves the text visible with a retry or manual-copy explanation.
 The copied text includes invalid amounts. Submitted judgments use their validated summary.
+Using **Discard draft** on the page returns focus to **Your assessment** when the
+material is still readable, or to the participation heading when access has
+ended. This also applies to an unsent conflict report.
 
 ## Verify changes
 

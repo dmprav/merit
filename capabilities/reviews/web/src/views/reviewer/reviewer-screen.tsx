@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -64,7 +64,8 @@ export const ReviewerScreen = ({
   const work = useReviewer(initial, data, onDirtyChange, session);
   const { page } = work;
   const assignment = page.assignment;
-  const report = useConflictReport(work);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const report = useConflictReport(work, heading);
   const retainedReport = !report.open && report.retained;
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const expired = isInvitationExpired(assignment);
@@ -91,7 +92,12 @@ export const ReviewerScreen = ({
           toReferenceLabel={t("toMaterial")}
         >
           <ReviewerReference page={page} material={material} reference={reference} />
-          <ReviewerAssessment work={task} writing={writing} retainedDraftRef={retainedDraftRef}>
+          <ReviewerAssessment
+            work={task}
+            heading={heading}
+            writing={writing}
+            retainedDraftRef={retainedDraftRef}
+          >
             {retainedReport}
           </ReviewerAssessment>
         </ReferenceWorkspace>
@@ -104,6 +110,7 @@ export const ReviewerScreen = ({
         >
           <ReviewerParticipation
             work={task}
+            heading={heading}
             retainedReport={retainedReport}
             retainedDraftRef={retainedDraftRef}
             expired={expired}
@@ -283,7 +290,7 @@ const ReviewerHeader = ({
   );
 };
 
-const useConflictReport = (work: ReviewerWork) => {
+const useConflictReport = (work: ReviewerWork, heading: RefObject<HTMLHeadingElement | null>) => {
   const { t } = useTranslation("reviewer");
   const [open, setOpen] = useState(false);
   const { form, submission } = useForm({
@@ -309,7 +316,11 @@ const useConflictReport = (work: ReviewerWork) => {
             textToCopy={note}
             onDiscard={() => {
               form.reset();
-              setOpen(false);
+              if (open) {
+                setOpen(false);
+              } else {
+                heading.current?.focus();
+              }
             }}
           >
             {note}
