@@ -574,46 +574,48 @@ describe("Sections", () => {
   });
 
   it("keeps the sections repeated inside parallel sections from naming the same region twice", () => {
+    const record = (version: string) => (
+      <Section key={version} title={version}>
+        <Sections>
+          <Section title={`Community need in ${version}`}>
+            <p>Weekly shared meals.</p>
+          </Section>
+        </Sections>
+      </Section>
+    );
+
     render(
       workspace(
-        <Sections layout="columns">
-          {["Version 1", "Version 2 (current)"].map((version) => (
-            <Section key={version} title={version}>
-              <Sections>
-                <Section title="Community need">
-                  <p>Weekly shared meals.</p>
-                </Section>
-              </Sections>
-            </Section>
-          ))}
-        </Sections>,
+        <>
+          <Sections layout="columns">{["Version 1", "Version 2"].map(record)}</Sections>
+          <Sections>{record("Version 3")}</Sections>
+        </>,
       ),
     );
 
     expect(screen.getByRole("region", { name: "Version 1" })).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Community need" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: /^Community need in Version [12]$/ }),
+    ).not.toBeInTheDocument();
     // Still a section under its version, one heading level down.
-    const needs = screen.getAllByRole("heading", { name: "Community need" });
-    expect(needs).toHaveLength(2);
-    expect(needs[0]!.closest("[data-section]")).not.toBeNull();
+    const need = screen.getByRole("heading", { name: "Community need in Version 1" });
+    expect(need.closest("[data-section]")).not.toBeNull();
+    // The contrasting stacked record: its nested section stays a region. This fails if a section
+    // inside any Section loses its name, rather than only one inside a parallel column.
+    expect(screen.getByRole("region", { name: "Community need in Version 3" })).toBeVisible();
   });
 
-  it("names sections inside a stacked set's sections as regions", () => {
-    render(
-      workspace(
-        <Sections>
-          <Section title="Version 1">
-            <Sections>
-              <Section title="Community need">
-                <p>Weekly shared meals.</p>
-              </Section>
-            </Sections>
-          </Section>
-        </Sections>,
-      ),
+  it("takes no footer in a columns set", () => {
+    const columns = (
+      // @ts-expect-error A columns set's footer would become a column of its own.
+      <Sections layout="columns" footer={<button type="button">Compare</button>}>
+        <Section title="Version 1">
+          <p>Neighbour Table</p>
+        </Section>
+      </Sections>
     );
 
-    expect(screen.getByRole("region", { name: "Community need" })).toBeVisible();
+    expect(columns.props).toHaveProperty("layout", "columns");
   });
 
   it("stacks sections by default", () => {

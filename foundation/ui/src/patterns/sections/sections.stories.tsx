@@ -394,12 +394,19 @@ export const Columns: Story = {
       within(reference).queryByRole("region", { name: "Community need" }),
     ).not.toBeInTheDocument();
     await expect(within(before).getByRole("heading", { name: "Community need" })).toBeVisible();
-    // Side by side on a wide pane; stacked below the first on a narrow one.
+    // Side by side where the set is at least 36rem wide; stacked below the first otherwise.
+    const set = before.closest("[data-sections]")!;
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const wide = set.getBoundingClientRect().width >= 36 * rem;
     const [first, second] = [before.getBoundingClientRect(), after.getBoundingClientRect()];
-    await expect(
-      second.left >= first.right || second.top >= first.bottom,
-      "the versions sit side by side or stack, never overlap",
-    ).toBe(true);
+    if (wide) {
+      await expect(second.left, "the versions sit side by side").toBeGreaterThanOrEqual(
+        first.right,
+      );
+      await expect(second.top, "side-by-side versions share a top edge").toBe(first.top);
+    } else {
+      await expect(second.top, "the versions stack").toBeGreaterThanOrEqual(first.bottom);
+    }
   },
 };
 

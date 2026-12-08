@@ -25,8 +25,9 @@ export type FramePlacement = "center" | "end" | "popover" | "companion" | "pane"
  * What the surrounding frame decides for the sections inside it. `kind` sets their emphasis and
  * boundary: a page and a reference pane keep the scale of their material, a compact frame body
  * caps and quiets its headings, and a reading body keeps them no smaller than its text. `level` is
- * the next heading level, `insideSection` whether it comes from a section, and `regions` whether
- * sections are named regions (pages, panes and companions) or unnamed groups (dialogs and popovers).
+ * the next heading level, `insideSection` whether it comes from a section, `regions` whether
+ * sections are named regions (pages, panes and companions) or unnamed groups (dialogs and popovers),
+ * and `parallel` whether the next sections sit side by side in a columns set.
  */
 export type FrameOutline = {
   kind: "page" | "compact" | "reference" | "reading";
@@ -38,6 +39,12 @@ export type FrameOutline = {
    * whose bar holds only a toolbar, the body's sections start at h2.
    */
   barTitled: boolean;
+  /**
+   * Whether the next sections are parallel, side by side in a `Sections layout="columns"`. Parallel
+   * sections repeat one structure, so only they are named regions; the sections inside them are
+   * unnamed groups and the page never lists the same landmark twice.
+   */
+  parallel: boolean;
 };
 
 /**
@@ -51,6 +58,7 @@ export const FrameOutlineContext = createContext<FrameOutline>({
   insideSection: false,
   regions: true,
   barTitled: true,
+  parallel: false,
 });
 
 /** The outline of the frame around the caller. */
@@ -92,6 +100,7 @@ export const FrameRoot = ({
     insideSection: false,
     regions: outlinePlacement === "pane" || outlinePlacement === "companion",
     barTitled,
+    parallel: false,
   };
   const rootProps = {
     className: [placement && styles.frame, className].filter(Boolean).join(" "),

@@ -15,13 +15,13 @@ boundary between sections reads the same wherever a feature renders them.
 
 ## The frame decides
 
-| Where the sections render                         | Heading                   | Emphasis | Each section is                  | Between sibling sections                       |
-| ------------------------------------------------- | ------------------------- | -------- | -------------------------------- | ---------------------------------------------- |
-| A page, outside any frame                         | `h2`                      | default  | a region named by its heading    | the section spacing                            |
-| A reference pane                                  | `h3`, `h2` with a toolbar | default  | a region named by its heading    | wider space (48px), no rule                    |
-| A work pane or companion panel                    | `h3`                      | quiet    | a region named by its heading    | a subtle rule with equal space above and below |
-| A dialog or popover                               | `h3`                      | quiet    | an unnamed group, not a landmark | a subtle rule with equal space above and below |
-| A `reading` body, such as `DialogContent reading` | `h3`                      | default  | as its pane or dialog decides    | the section spacing                            |
+| Where the sections render                         | Heading                   | Emphasis | Each section is                    | Between sibling sections                       |
+| ------------------------------------------------- | ------------------------- | -------- | ---------------------------------- | ---------------------------------------------- |
+| A page, outside any frame                         | `h2`                      | default  | a region named by its heading      | the section spacing                            |
+| A reference pane                                  | `h3`, `h2` with a toolbar | default  | a region named by its heading      | wider space (48px), no rule                    |
+| A work pane or companion panel                    | `h3`                      | quiet    | a region named by its heading      | a subtle rule with equal space above and below |
+| A dialog or popover                               | `h3`                      | quiet    | an unnamed section, not a landmark | a subtle rule with equal space above and below |
+| A `reading` body, such as `DialogContent reading` | `h3`                      | default  | as its pane or dialog decides      | the section spacing                            |
 
 Compact frames use quiet headings that share the size of the entries inside a
 section, such as two reviews, so the rule keeps sections distinct from those entries.
@@ -36,7 +36,9 @@ Checks back each of these: `vp run check:css` rejects the section spacing token 
 feature styles, `vp run check:code` rejects a `Divider` that opens a section, and
 the Storybook story sweep fails a feature or pattern story whose sibling sections are
 separated by hand, unevenly, or by less than twice the largest gap inside the
-section before the boundary. In product and admin code, `vp run check:code` also
+section before the boundary. The sweep does not count the gap above a form's own action
+row (`data-form-actions`, such as Save and Cancel), which belongs to the form rather than
+an entry, just as it skips the gap under a section's header. In product and admin code, `vp run check:code` also
 rejects a raw `h2` to `h5`: head the part with `Section`, `SectionHeader`,
 `PageHeader` or the frame's title, so the frame sets its level.
 
@@ -73,12 +75,17 @@ stories fail when one appears.
 ## Parallel sections
 
 Sections read against each other, such as two versions of a record, take
-`layout="columns"`. They sit side by side in equal columns where the set is wider than
-36rem, with no boundary between them, and stack with the frame's boundary when it is
+`layout="columns"`. They sit side by side in equal columns where the set is at least
+36rem wide, with no boundary between them, and stack with the frame's boundary when it is
 narrower, even when the set sits inside another section. Keep columns to two or three
-sections; any other set stacks. Parallel sections repeat one structure, so each column is
-a named region and the sections inside it are unnamed groups: assistive technology never
-lists the same landmark twice.
+sections. A columns set takes no `footer`: the type rejects one, since it would become a
+column of its own. Parallel sections repeat one structure, so each column is a named
+region and the sections inside it render unnamed `section` elements, which are not
+landmarks: assistive technology never lists the same landmark twice.
+
+The set measures its own width: it is wrapped in an inline-size container, so give that
+wrapper a definite width. Inside a flex or grid item sized to its content, the container
+collapses to nothing.
 
 <Canvas of={Sections.Columns} />
 
