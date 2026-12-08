@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 
 import { subscribeMediaQuery } from "../../foundations/viewport";
 import styles from "./page-header.module.css";
@@ -13,7 +13,8 @@ import styles from "./page-header.module.css";
  * reference workspaces and dense tools. Compose InlineName as the `title` to rename the record in
  * place; the title row gives the editor room. Actions center on the title's first line, with or
  * without a kicker. Use SectionHeader for sections beneath it, not a second PageHeader. The header
- * spaces itself; do not add margins around it.
+ * spaces itself; do not add margins around it. Pass `headingRef` to make the title programmatically
+ * focusable without adding it to the tab order.
  */
 export const PageHeader = ({
   title,
@@ -22,6 +23,7 @@ export const PageHeader = ({
   description,
   actions,
   density = "comfortable",
+  headingRef,
 }: {
   title: ReactNode;
   status?: ReactNode;
@@ -29,6 +31,7 @@ export const PageHeader = ({
   description?: ReactNode;
   actions?: ReactNode;
   density?: "comfortable" | "compact";
+  headingRef?: Ref<HTMLHeadingElement>;
 }) => {
   const header = useStickyHeaderOffset();
 
@@ -37,7 +40,9 @@ export const PageHeader = ({
       <div className={styles.layout}>
         {kicker && <p className={styles.kicker}>{kicker}</p>}
         <div className={styles.titleRow}>
-          <h1 className={styles.title}>{title}</h1>
+          <h1 className={styles.title} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+            {title}
+          </h1>
           {status}
         </div>
         {description && <div className={styles.description}>{description}</div>}

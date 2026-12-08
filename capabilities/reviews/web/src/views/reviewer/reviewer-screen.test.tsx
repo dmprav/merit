@@ -313,9 +313,12 @@ it("closes a recorded report even when its confirmation page needs another read"
   expect(data.respond).toHaveBeenCalledOnce();
 });
 
-it.each([true, false])(
-  "keeps the explanation after the report dialog closes (readable material: %s)",
-  async (readable) => {
+it.each([
+  { readable: true, heading: "Your assessment" },
+  { readable: false, heading: "Access ended" },
+])(
+  "keeps the explanation after the report dialog closes and focuses $heading after discard",
+  async ({ readable, heading }) => {
     const page = reviewerPage();
     const data = reviewerTransport(page);
     const ended = {
@@ -356,6 +359,7 @@ it.each([true, false])(
     expect(
       screen.queryByRole("region", { name: "Unsaved conflict report" }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: heading })).toHaveFocus();
     expect(respond).toHaveBeenCalledOnce();
   },
 );
@@ -415,8 +419,12 @@ it("keeps unsaved writing visible after access ends", async () => {
   expect(screen.queryByRole("textbox", { name: "Overall reasoning" })).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Application material" })).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Unsaved assessment" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Copy draft" })).toBeVisible();
+  const retained = within(screen.getByRole("region", { name: "Unsaved assessment" }));
+  expect(retained.getByRole("button", { name: "Copy draft" })).toBeVisible();
+
+  await user.click(retained.getByRole("button", { name: "Discard draft" }));
+  expect(screen.queryByRole("region", { name: "Unsaved assessment" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Access ended" })).toHaveFocus();
 });
 
 it("shows when the assessment was submitted", () => {

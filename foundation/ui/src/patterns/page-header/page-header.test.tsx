@@ -1,4 +1,5 @@
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { mockViewport } from "@merit/test-support/ui/viewport";
@@ -8,6 +9,19 @@ import { PageHeader } from "./page-header";
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it("supports programmatic heading focus when given a ref", () => {
+  const headingRef = createRef<HTMLHeadingElement>();
+  const { rerender } = render(<PageHeader title="Round" />);
+  const heading = screen.getByRole("heading", { name: "Round", level: 1 });
+  expect(heading).not.toHaveAttribute("tabindex");
+
+  rerender(<PageHeader title="Round" headingRef={headingRef} />);
+  expect(heading).toHaveAttribute("tabindex", "-1");
+
+  headingRef.current?.focus();
+  expect(heading).toHaveFocus();
 });
 
 it("republishes its offset when the viewport height alone stops the header sticking", () => {
