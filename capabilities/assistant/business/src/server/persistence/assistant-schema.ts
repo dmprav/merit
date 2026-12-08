@@ -10,12 +10,14 @@ import {
   pgTable,
   primaryKey,
   text,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
 import { appUsers } from "@merit/auth/schema";
 import {
   enumCheck,
+  nonBlankCheck,
   nonNegativeCheck,
   optimisticRevision,
   publicId,
@@ -137,6 +139,11 @@ export const assistantMessageCitations = pgTable(
       columns: [table.conversationId, table.position],
       foreignColumns: [assistantMessages.conversationId, assistantMessages.position],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "assistant_message_citations_source_fk",
+      columns: [table.conversationId, table.key],
+      foreignColumns: [assistantSources.conversationId, assistantSources.key],
+    }).onDelete("cascade"),
     index("assistant_message_citations_message_idx").on(table.conversationId, table.position),
   ],
 );
@@ -153,7 +160,8 @@ export const assistantSources = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.conversationId, table.position] }),
-    index("assistant_sources_key_idx").on(table.conversationId, table.key, table.position),
+    unique("assistant_sources_key_idx").on(table.conversationId, table.key),
+    nonBlankCheck("assistant_sources_citation_key_check", table.key),
     nonNegativeCheck("assistant_sources_position_check", table.position),
   ],
 );
@@ -201,6 +209,8 @@ export const assistantActions = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.conversationId, table.groupPosition, table.position] }),
+    unique("assistant_actions_action_key").on(table.conversationId, table.actionId),
+    nonBlankCheck("assistant_actions_action_id_check", table.actionId),
     nonNegativeCheck("assistant_actions_group_position_check", table.groupPosition),
     nonNegativeCheck("assistant_actions_position_check", table.position),
     enumCheck("assistant_actions_status_check", table.status, actionStatuses),

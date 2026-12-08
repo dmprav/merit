@@ -146,6 +146,18 @@ describe("application workspace", () => {
     return pdf;
   };
 
+  it("gives version history one heading and nests PDF headings under Submitted PDFs", async () => {
+    const user = userEvent.setup();
+    const pdf = renderPdfIntake();
+    await user.click(screen.getByRole("button", { name: /^Reference material:/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Version history" }));
+
+    expect(screen.getByRole("heading", { name: "Version history" })).toBeVisible();
+    const history = within(screen.getByRole("region", { name: "Version history" }));
+    expect(history.getByRole("heading", { name: "Submitted PDFs", level: 4 })).toBeVisible();
+    expect(history.getByRole("heading", { name: pdf.filename, level: 5 })).toBeVisible();
+  });
+
   it("reads a saved working revision and its PDF after the round ends", async () => {
     const user = userEvent.setup();
     renderPdfIntake(

@@ -3,7 +3,11 @@ import { z } from "zod";
 export const contactDetailsSchema = z
   .strictObject({
     name: z.string().trim().max(200),
-    email: z.union([z.literal(""), z.email().max(320)]),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(z.union([z.literal(""), z.email().max(320)])),
     affiliation: z.string().trim().max(200),
   })
   .refine((value) => Boolean(value.name || value.email), {

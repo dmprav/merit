@@ -1,12 +1,12 @@
 -- The final 60 bits of a v4 UUID contain only random bits (no version/variant bits).
-CREATE FUNCTION merit_public_id() RETURNS text LANGUAGE plpgsql VOLATILE AS $$
+CREATE FUNCTION merit_public_id() RETURNS text LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-  bits bit(60) := ('x' || right(replace(gen_random_uuid()::text, '-', ''), 15))::bit(60);
+  bits bit(60) := ('x' || pg_catalog.right(pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', ''), 15))::bit(60);
   alphabet constant text := '0123456789abcdefghjkmnpqrstvwxyz';
   result text := '';
 BEGIN
   FOR i IN 0..11 LOOP
-    result := result || substr(alphabet, substring(bits FROM i * 5 + 1 FOR 5)::integer + 1, 1);
+    result := result || pg_catalog.substr(alphabet, pg_catalog.substring(bits, i * 5 + 1, 5)::integer + 1, 1);
   END LOOP;
   RETURN result;
 END $$;
@@ -39,7 +39,8 @@ CREATE TABLE "application_cases" (
 	CONSTRAINT "application_cases_revisions_check" CHECK ("application_cases"."revision" >= 0),
 	CONSTRAINT "application_cases_status_check" CHECK ("application_cases"."intake_status" IN ('in_preparation', 'ready')),
 	CONSTRAINT "application_cases_withdrawal_check" CHECK (("application_cases"."withdrawn_on" IS NULL AND "application_cases"."withdrawal_reason" IS NULL AND "application_cases"."withdrawal_recorder_user_id" IS NULL AND "application_cases"."withdrawal_recorder_name" IS NULL AND "application_cases"."withdrawal_recorded_at" IS NULL) OR ("application_cases"."withdrawn_on" IS NOT NULL AND "application_cases"."withdrawal_reason" IS NOT NULL AND "application_cases"."withdrawal_recorder_user_id" IS NOT NULL AND "application_cases"."withdrawal_recorder_name" IS NOT NULL AND "application_cases"."withdrawal_recorded_at" IS NOT NULL)),
-	CONSTRAINT "application_cases_summary_author_check" CHECK (("application_cases"."summary_author_user_id" IS NULL AND "application_cases"."summary_author_name" IS NULL AND "application_cases"."summary_recorded_at" IS NULL) OR ("application_cases"."summary_author_user_id" IS NOT NULL AND "application_cases"."summary_author_name" IS NOT NULL AND "application_cases"."summary_recorded_at" IS NOT NULL))
+	CONSTRAINT "application_cases_summary_author_check" CHECK (("application_cases"."summary_author_user_id" IS NULL AND "application_cases"."summary_author_name" IS NULL AND "application_cases"."summary_recorded_at" IS NULL) OR ("application_cases"."summary_author_user_id" IS NOT NULL AND "application_cases"."summary_author_name" IS NOT NULL AND "application_cases"."summary_recorded_at" IS NOT NULL)),
+	CONSTRAINT "application_cases_round_key" UNIQUE("organization_id","round_id","id")
 );
 --> statement-breakpoint
 CREATE TABLE "application_creation_receipts" (
@@ -66,9 +67,10 @@ CREATE TABLE "application_pdfs" (
 	CONSTRAINT "application_pdfs_filename_check" CHECK (length(btrim("application_pdfs"."filename")) BETWEEN 1 AND 255),
 	CONSTRAINT "application_pdfs_size_check" CHECK ("application_pdfs"."byte_length" BETWEEN 1 AND 25000000),
 	CONSTRAINT "application_pdfs_digest_check" CHECK ("application_pdfs"."sha256" ~ '^[a-f0-9]{64}$'),
-	CONSTRAINT "application_pdfs_attachment_check" CHECK ("application_pdfs"."attached_at" IS NULL OR "application_pdfs"."case_id" IS NOT NULL),
+	CONSTRAINT "application_pdfs_attachment_check" CHECK ("application_pdfs"."attached_at" IS NULL OR ("application_pdfs"."case_id" IS NOT NULL AND "application_pdfs"."attached_at" >= "application_pdfs"."created_at")),
 	CONSTRAINT "application_pdfs_sample_check" CHECK ("application_pdfs"."sample" IN ('proposal', 'budget', 'revised-budget')),
-	CONSTRAINT "application_pdfs_bytes_check" CHECK ((("application_pdfs"."sample" IS NOT NULL AND "application_pdfs"."object_key" IS NULL AND "application_pdfs"."sha256" IS NULL) OR ("application_pdfs"."sample" IS NULL AND "application_pdfs"."object_key" IS NOT NULL AND "application_pdfs"."sha256" IS NOT NULL)) IS TRUE)
+	CONSTRAINT "application_pdfs_bytes_check" CHECK ((("application_pdfs"."sample" IS NOT NULL AND "application_pdfs"."object_key" IS NULL AND "application_pdfs"."sha256" IS NULL) OR ("application_pdfs"."sample" IS NULL AND "application_pdfs"."object_key" IS NOT NULL AND "application_pdfs"."sha256" IS NOT NULL)) IS TRUE),
+	CONSTRAINT "application_pdfs_object_key_check" CHECK ("application_pdfs"."object_key" ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
 );
 --> statement-breakpoint
 CREATE TABLE "pending_file_deletions" (
@@ -146,7 +148,7 @@ CREATE TABLE "material_versions" (
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "material_versions_case_id_version_pk" PRIMARY KEY("case_id","version"),
 	CONSTRAINT "material_version_positive" CHECK ("material_versions"."version" > 0),
-	CONSTRAINT "material_requested_check" CHECK (("material_versions"."requested_minor_units" IS NULL) = ("material_versions"."requested_currency" IS NULL) AND ("material_versions"."requested_minor_units" IS NULL OR ("material_versions"."requested_minor_units" >= 0 AND "material_versions"."requested_currency" = 'EUR'))),
+	CONSTRAINT "material_requested_check" CHECK (("material_versions"."requested_minor_units" IS NULL) = ("material_versions"."requested_currency" IS NULL) AND ("material_versions"."requested_minor_units" IS NULL OR ("material_versions"."requested_minor_units" >= 0 AND "material_versions"."requested_minor_units" <> 'NaN' AND "material_versions"."requested_currency" = 'EUR'))),
 	CONSTRAINT "material_submission_check" CHECK (("material_versions"."submission_version" IS NULL AND "material_versions"."applicant_organization" IS NULL AND "material_versions"."submitted_on" IS NULL AND "material_versions"."project_period" IS NULL) OR ("material_versions"."submission_version" IS NOT NULL AND "material_versions"."submission_version" > 0)),
 	CONSTRAINT "material_versions_change_kind_check" CHECK ("material_versions"."change_kind" IN ('initial', 'recorded', 'save_content', 'correction', 'revision')),
 	CONSTRAINT "material_source_kind_check" CHECK ("material_versions"."source_kind" IN ('recorded_external', 'fictional_example')),
@@ -184,8 +186,9 @@ CREATE TABLE "contacts" (
 	"revision" integer DEFAULT 0 NOT NULL,
 	CONSTRAINT "contacts_owner_key" UNIQUE("organization_id","id"),
 	CONSTRAINT "contacts_public_id_key" UNIQUE("public_id"),
-	CONSTRAINT "contacts_identity_check" CHECK ("contacts"."name" <> '' OR "contacts"."email" <> ''),
-	CONSTRAINT "contacts_revision_check" CHECK ("contacts"."revision" >= 0)
+	CONSTRAINT "contacts_identity_check" CHECK (length(btrim("contacts"."name")) > 0 OR length(btrim("contacts"."email")) > 0),
+	CONSTRAINT "contacts_revision_check" CHECK ("contacts"."revision" >= 0),
+	CONSTRAINT "contacts_email_check" CHECK ("contacts"."email" = lower(btrim("contacts"."email")))
 );
 --> statement-breakpoint
 CREATE TABLE "committee_decision_versions" (
@@ -213,14 +216,17 @@ CREATE TABLE "committee_decision_versions" (
 	CONSTRAINT "committee_decision_reason_check" CHECK (length(btrim("committee_decision_versions"."reason")) > 0),
 	CONSTRAINT "committee_decision_decided_by_check" CHECK (length(btrim("committee_decision_versions"."decided_by")) > 0),
 	CONSTRAINT "committee_decision_explanation_check" CHECK (("committee_decision_versions"."revision" = 1) = ("committee_decision_versions"."change_explanation" IS NULL) AND ("committee_decision_versions"."change_explanation" IS NULL OR length(btrim("committee_decision_versions"."change_explanation")) > 0)),
-	CONSTRAINT "committee_decision_provenance_check" CHECK ((("committee_decision_versions"."provenance_interface" IS NULL AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ((("committee_decision_versions"."provenance_interface" IN ('web', 'assistant') AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."provenance_interface" = 'mcp' AND "committee_decision_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
+	CONSTRAINT "committee_decision_provenance_check" CHECK ((("committee_decision_versions"."provenance_interface" IS NULL AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."actor_user_id" IS NOT NULL AND (("committee_decision_versions"."provenance_interface" IN ('web', 'assistant') AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."provenance_interface" = 'mcp' AND "committee_decision_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
+	CONSTRAINT "committee_decision_versions_outcome_key" UNIQUE("case_id","revision","outcome")
 );
 --> statement-breakpoint
 CREATE TABLE "decision_condition_confirmations" (
 	"case_id" text NOT NULL,
 	"decision_revision" integer NOT NULL,
+	"outcome" text DEFAULT 'Fund with conditions' NOT NULL,
 	"confirmed_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "decision_condition_confirmations_case_id_decision_revision_pk" PRIMARY KEY("case_id","decision_revision")
+	CONSTRAINT "decision_condition_confirmations_case_id_decision_revision_pk" PRIMARY KEY("case_id","decision_revision"),
+	CONSTRAINT "decision_condition_confirmations_outcome_check" CHECK ("decision_condition_confirmations"."outcome" IN ('Fund with conditions'))
 );
 --> statement-breakpoint
 CREATE TABLE "grant_navigation_pins" (
@@ -250,7 +256,8 @@ CREATE TABLE "access_requests" (
 	"requested_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"reviewed_at" timestamp with time zone,
 	"reviewed_by" text,
-	CONSTRAINT "access_requests_email_key" UNIQUE("email")
+	CONSTRAINT "access_requests_email_key" UNIQUE("email"),
+	CONSTRAINT "access_requests_email_check" CHECK ("access_requests"."email" = lower(btrim("access_requests"."email")))
 );
 --> statement-breakpoint
 CREATE TABLE "demo_entry_limits" (
@@ -272,7 +279,10 @@ CREATE TABLE "memberships" (
 	CONSTRAINT "memberships_id_key" UNIQUE("id"),
 	CONSTRAINT "memberships_administration_check" CHECK ("memberships"."administration" IN ('none', 'administrator', 'owner')),
 	CONSTRAINT "memberships_role_check" CHECK ("memberships"."role" IN ('member', 'program_manager', 'reviewer', 'committee_reader')),
-	CONSTRAINT "memberships_version_check" CHECK ("memberships"."version" >= 0)
+	CONSTRAINT "memberships_version_check" CHECK ("memberships"."version" >= 0),
+	CONSTRAINT "memberships_email_check" CHECK ("memberships"."email" = lower(btrim("memberships"."email"))),
+	CONSTRAINT "memberships_access_check" CHECK ("memberships"."administration" <> 'owner' OR "memberships"."role" = 'program_manager'),
+	CONSTRAINT "memberships_email_key" UNIQUE("organization_id","email")
 );
 --> statement-breakpoint
 CREATE TABLE "organizations" (
@@ -305,7 +315,11 @@ CREATE TABLE "organization_invitations" (
 	"delivery" text DEFAULT 'pending' NOT NULL,
 	CONSTRAINT "organization_invitations_token_hash_unique" UNIQUE("token_hash"),
 	CONSTRAINT "organization_invitations_access_check" CHECK (("organization_invitations"."purpose" = 'provisioning' AND "organization_invitations"."administration" = 'owner' AND "organization_invitations"."role" = 'program_manager') OR ("organization_invitations"."purpose" = 'team' AND "organization_invitations"."administration" IN ('none', 'administrator') AND "organization_invitations"."role" IN ('member', 'program_manager', 'reviewer'))),
-	CONSTRAINT "organization_invitations_delivery_check" CHECK ("organization_invitations"."delivery" IN ('pending', 'sent', 'failed'))
+	CONSTRAINT "organization_invitations_delivery_check" CHECK ("organization_invitations"."delivery" IN ('pending', 'sent', 'failed')),
+	CONSTRAINT "organization_invitations_email_check" CHECK ("organization_invitations"."email" = lower(btrim("organization_invitations"."email"))),
+	CONSTRAINT "organization_invitations_lifecycle_check" CHECK (("organization_invitations"."revoked_at" IS NULL OR "organization_invitations"."accepted_at" IS NULL)
+        AND ("organization_invitations"."accepted_at" IS NULL) = ("organization_invitations"."accepted_by" IS NULL)),
+	CONSTRAINT "organization_invitations_expiry_check" CHECK ("organization_invitations"."expires_at" > "organization_invitations"."created_at")
 );
 --> statement-breakpoint
 CREATE TABLE "recommendation_versions" (
@@ -328,12 +342,12 @@ CREATE TABLE "recommendation_versions" (
 	CONSTRAINT "recommendation_versions_case_id_revision_pk" PRIMARY KEY("case_id","revision"),
 	CONSTRAINT "recommendation_version_positive" CHECK ("recommendation_versions"."revision" > 0),
 	CONSTRAINT "recommendation_position_check" CHECK ("recommendation_versions"."position" IN ('Fund', 'Fund with a condition', 'Defer')),
-	CONSTRAINT "recommendation_allocation_check" CHECK ("recommendation_versions"."allocation_minor_units" >= 0 AND "recommendation_versions"."allocation_currency" = 'EUR' AND (("recommendation_versions"."position" = 'Defer' AND "recommendation_versions"."allocation_minor_units" = 0) OR ("recommendation_versions"."position" IN ('Fund', 'Fund with a condition') AND "recommendation_versions"."allocation_minor_units" > 0))),
+	CONSTRAINT "recommendation_allocation_check" CHECK ("recommendation_versions"."allocation_minor_units" >= 0 AND "recommendation_versions"."allocation_minor_units" <> 'NaN' AND "recommendation_versions"."allocation_currency" = 'EUR' AND (("recommendation_versions"."position" = 'Defer' AND "recommendation_versions"."allocation_minor_units" = 0) OR ("recommendation_versions"."position" IN ('Fund', 'Fund with a condition') AND "recommendation_versions"."allocation_minor_units" > 0))),
 	CONSTRAINT "recommendation_reasoning_check" CHECK (length(btrim("recommendation_versions"."reasoning")) > 0),
 	CONSTRAINT "recommendation_recorded_check" CHECK (("recommendation_versions"."recorded_date" IS NULL) = ("recommendation_versions"."material_version" IS NULL)),
 	CONSTRAINT "recommendation_author_check" CHECK ("recommendation_versions"."author_name" IS NOT NULL OR ("recommendation_versions"."author_user_id" IS NULL AND "recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL)),
 	CONSTRAINT "recommendation_author_provenance_check" CHECK ((("recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ((("recommendation_versions"."author_provenance_interface" IN ('web', 'assistant') AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ("recommendation_versions"."author_provenance_interface" = 'mcp' AND "recommendation_versions"."author_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
-	CONSTRAINT "recommendation_provenance_check" CHECK ((("recommendation_versions"."provenance_interface" IS NULL AND "recommendation_versions"."provenance_client_id" IS NULL) OR ((("recommendation_versions"."provenance_interface" IN ('web', 'assistant') AND "recommendation_versions"."provenance_client_id" IS NULL) OR ("recommendation_versions"."provenance_interface" = 'mcp' AND "recommendation_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
+	CONSTRAINT "recommendation_provenance_check" CHECK ((("recommendation_versions"."provenance_interface" IS NULL AND "recommendation_versions"."provenance_client_id" IS NULL) OR ("recommendation_versions"."actor_user_id" IS NOT NULL AND (("recommendation_versions"."provenance_interface" IN ('web', 'assistant') AND "recommendation_versions"."provenance_client_id" IS NULL) OR ("recommendation_versions"."provenance_interface" = 'mcp' AND "recommendation_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 CREATE TABLE "review_assignments" (
@@ -360,7 +374,8 @@ CREATE TABLE "review_assignments" (
 	CONSTRAINT "review_assignment_status" CHECK ("review_assignments"."status" IN ('invited', 'accepted', 'submitted', 'conflict', 'cancelled', 'declined')),
 	CONSTRAINT "review_assignment_revision" CHECK ("review_assignments"."revision" >= 0),
 	CONSTRAINT "review_assignment_identity" CHECK ("review_assignments"."status" NOT IN ('accepted', 'submitted') OR ("review_assignments"."reviewer_user_id" IS NOT NULL AND "review_assignments"."accepted_at" IS NOT NULL)),
-	CONSTRAINT "review_assignment_submission" CHECK ("review_assignments"."status" <> 'submitted' OR "review_assignments"."assessment_id" IS NOT NULL)
+	CONSTRAINT "review_assignment_submission" CHECK ("review_assignments"."status" <> 'submitted' OR "review_assignments"."assessment_id" IS NOT NULL),
+	CONSTRAINT "review_assignments_email_check" CHECK ("review_assignments"."email" = lower(btrim("review_assignments"."email")))
 );
 --> statement-breakpoint
 CREATE TABLE "reviewer_command_receipts" (
@@ -473,7 +488,8 @@ CREATE TABLE "assessments" (
 	"position" integer NOT NULL,
 	CONSTRAINT "assessments_case_id_id_pk" PRIMARY KEY("case_id","id"),
 	CONSTRAINT "assessments_request_key" UNIQUE("case_id","request_id"),
-	CONSTRAINT "assessments_position_check" CHECK ("assessments"."position" >= 0)
+	CONSTRAINT "assessments_position_check" CHECK ("assessments"."position" >= 0),
+	CONSTRAINT "assessments_previous_check" CHECK ("assessments"."previous_id" IS NULL OR "assessments"."previous_id" <> "assessments"."id")
 );
 --> statement-breakpoint
 CREATE TABLE "review_requests" (
@@ -505,7 +521,10 @@ CREATE TABLE "review_requests" (
 	CONSTRAINT "review_requests_recorder_provenance_check" CHECK ((("review_requests"."recorder_provenance_interface" IS NULL AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_user_id" IS NOT NULL AND (("review_requests"."recorder_provenance_interface" IN ('web', 'assistant') AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_provenance_interface" = 'mcp' AND "review_requests"."recorder_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
 	CONSTRAINT "review_requests_closed_by_check" CHECK ((("review_requests"."closed_by_user_id" is null) = ("review_requests"."closed_by_name" is null)) and (("review_requests"."closed_by_user_id" is null) = ("review_requests"."closed_by_recorded_at" is null))),
 	CONSTRAINT "review_requests_closed_by_provenance_check" CHECK ((("review_requests"."closed_by_provenance_interface" IS NULL AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_user_id" IS NOT NULL AND (("review_requests"."closed_by_provenance_interface" IN ('web', 'assistant') AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_provenance_interface" = 'mcp' AND "review_requests"."closed_by_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
-	CONSTRAINT "review_requests_closed_cause_check" CHECK ("review_requests"."closed_cause" is null or ("review_requests"."closed_by_user_id" is not null and "review_requests"."closed_cause" in ('application_withdrawn', 'round_ended')))
+	CONSTRAINT "review_requests_closed_cause_check" CHECK ("review_requests"."closed_cause" is null or ("review_requests"."closed_by_user_id" is not null and "review_requests"."closed_cause" in ('application_withdrawn', 'round_ended'))),
+	CONSTRAINT "review_requests_closure_status_check" CHECK (("review_requests"."status" <> 'outstanding' OR "review_requests"."closed_by_user_id" IS NULL)
+        AND ("review_requests"."status" <> 'cancelled' OR "review_requests"."closed_by_user_id" IS NOT NULL)
+        AND ("review_requests"."status" = 'cancelled' OR "review_requests"."closed_cause" IS NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "review_states" (
@@ -545,6 +564,7 @@ CREATE TABLE "funding_rounds" (
 	"purpose" text NOT NULL,
 	"currency" text DEFAULT 'EUR' NOT NULL,
 	"budget_established" boolean DEFAULT false NOT NULL,
+	"budget_previously_established" boolean DEFAULT false NOT NULL,
 	"budget_minor_units" numeric(30, 0),
 	"meeting_date" date,
 	"snapshot_date" date NOT NULL,
@@ -554,9 +574,10 @@ CREATE TABLE "funding_rounds" (
 	CONSTRAINT "funding_rounds_owner_key" UNIQUE("organization_id","id"),
 	CONSTRAINT "funding_rounds_revision_check" CHECK ("funding_rounds"."revision" >= 0),
 	CONSTRAINT "funding_rounds_currency_check" CHECK ("funding_rounds"."currency" = 'EUR'),
-	CONSTRAINT "funding_rounds_budget_check" CHECK ("funding_rounds"."budget_minor_units" >= 0),
+	CONSTRAINT "funding_rounds_budget_check" CHECK ("funding_rounds"."budget_minor_units" >= 0 AND "funding_rounds"."budget_minor_units" <> 'NaN'),
 	CONSTRAINT "funding_rounds_decision_status_check" CHECK (length(btrim("funding_rounds"."decision_status")) > 0),
-	CONSTRAINT "funding_rounds_criteria_version_check" CHECK ("funding_rounds"."criteria_version" > 0)
+	CONSTRAINT "funding_rounds_criteria_version_check" CHECK ("funding_rounds"."criteria_version" > 0),
+	CONSTRAINT "funding_rounds_budget_established_check" CHECK ("funding_rounds"."budget_established" = ("funding_rounds"."budget_minor_units" IS NOT NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "round_creation_receipts" (
@@ -658,6 +679,7 @@ CREATE TABLE "ai_review_runs" (
 	"retry_at" timestamp with time zone,
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "ai_review_runs_organization_id_run_id_pk" PRIMARY KEY("organization_id","run_id"),
+	CONSTRAINT "ai_review_runs_case_key" UNIQUE("organization_id","run_id","case_id"),
 	CONSTRAINT "ai_review_runs_application_version_check" CHECK ("ai_review_runs"."application_version" > 0),
 	CONSTRAINT "ai_review_runs_criteria_version_check" CHECK ("ai_review_runs"."criteria_version" > 0),
 	CONSTRAINT "ai_review_runs_provider_check" CHECK (length(btrim("ai_review_runs"."provider")) > 0),
@@ -704,7 +726,7 @@ ALTER TABLE "application_cases" ADD CONSTRAINT "application_cases_organization_i
 ALTER TABLE "application_creation_receipts" ADD CONSTRAINT "application_creation_receipts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_uploader_id_app_users_id_fk" FOREIGN KEY ("uploader_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_case_fk" FOREIGN KEY ("organization_id","round_id","case_id") REFERENCES "public"."application_cases"("organization_id","round_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_draft_answers" ADD CONSTRAINT "material_draft_answers_case_id_material_drafts_case_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."material_drafts"("case_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_drafts" ADD CONSTRAINT "material_drafts_case_id_application_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."application_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_drafts" ADD CONSTRAINT "material_drafts_case_id_base_material_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","base_material_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -717,7 +739,8 @@ ALTER TABLE "contacts" ADD CONSTRAINT "contacts_organization_id_organizations_id
 ALTER TABLE "committee_decision_versions" ADD CONSTRAINT "committee_decision_versions_case_id_application_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."application_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "committee_decision_versions" ADD CONSTRAINT "committee_decision_versions_actor_user_id_app_users_id_fk" FOREIGN KEY ("actor_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "committee_decision_versions" ADD CONSTRAINT "committee_decision_versions_case_id_material_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","material_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "decision_condition_confirmations" ADD CONSTRAINT "decision_condition_confirmations_case_id_decision_revision_committee_decision_versions_case_id_revision_fk" FOREIGN KEY ("case_id","decision_revision") REFERENCES "public"."committee_decision_versions"("case_id","revision") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "decision_condition_confirmations" ADD CONSTRAINT "decision_condition_confirmations_decision_fk" FOREIGN KEY ("case_id","decision_revision","outcome") REFERENCES "public"."committee_decision_versions"("case_id","revision","outcome") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "decision_condition_confirmations_decision_idx" ON "decision_condition_confirmations" USING btree ("case_id","decision_revision","outcome");--> statement-breakpoint
 ALTER TABLE "grant_navigation_pins" ADD CONSTRAINT "grant_navigation_pins_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "grant_navigation_pins" ADD CONSTRAINT "grant_navigation_pins_round_id_funding_rounds_id_fk" FOREIGN KEY ("round_id") REFERENCES "public"."funding_rounds"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "grant_navigation_pins" ADD CONSTRAINT "grant_navigation_pins_case_id_application_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."application_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -743,7 +766,7 @@ ALTER TABLE "reviewer_messages" ADD CONSTRAINT "reviewer_messages_delivery_manag
 ALTER TABLE "reviewer_messages" ADD CONSTRAINT "reviewer_messages_assignment_id_review_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."review_assignments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_version_observations" ADD CONSTRAINT "assessment_version_observations_case_id_assessment_id_version_assessment_versions_case_id_assessment_id_version_fk" FOREIGN KEY ("case_id","assessment_id","version") REFERENCES "public"."assessment_versions"("case_id","assessment_id","version") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_versions" ADD CONSTRAINT "assessment_versions_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "assessment_versions" ADD CONSTRAINT "assessment_versions_organization_id_criteria_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","criteria_round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "assessment_versions" ADD CONSTRAINT "assessment_versions_case_round_fk" FOREIGN KEY ("organization_id","criteria_round_id","case_id") REFERENCES "public"."application_cases"("organization_id","round_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_versions" ADD CONSTRAINT "assessment_versions_case_id_assessment_id_assessments_case_id_id_fk" FOREIGN KEY ("case_id","assessment_id") REFERENCES "public"."assessments"("case_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_versions" ADD CONSTRAINT "assessment_versions_case_id_material_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","material_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_versions" ADD CONSTRAINT "assessment_versions_criteria_round_id_criteria_version_criteria_versions_round_id_version_fk" FOREIGN KEY ("criteria_round_id","criteria_version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -751,8 +774,7 @@ ALTER TABLE "assessments" ADD CONSTRAINT "assessments_author_user_id_app_users_i
 ALTER TABLE "assessments" ADD CONSTRAINT "assessments_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessments" ADD CONSTRAINT "assessments_organization_id_contact_id_contacts_organization_id_id_fk" FOREIGN KEY ("organization_id","contact_id") REFERENCES "public"."contacts"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessments" ADD CONSTRAINT "assessments_case_id_request_id_review_requests_case_id_id_fk" FOREIGN KEY ("case_id","request_id") REFERENCES "public"."review_requests"("case_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "review_requests" ADD CONSTRAINT "review_requests_organization_id_criteria_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","criteria_round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "review_requests" ADD CONSTRAINT "review_requests_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "review_requests" ADD CONSTRAINT "review_requests_case_fk" FOREIGN KEY ("organization_id","criteria_round_id","case_id") REFERENCES "public"."application_cases"("organization_id","round_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "review_requests" ADD CONSTRAINT "review_requests_organization_id_contact_id_contacts_organization_id_id_fk" FOREIGN KEY ("organization_id","contact_id") REFERENCES "public"."contacts"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "review_requests" ADD CONSTRAINT "review_requests_case_id_material_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","material_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "review_requests" ADD CONSTRAINT "review_requests_criteria_round_id_criteria_version_criteria_versions_round_id_version_fk" FOREIGN KEY ("criteria_round_id","criteria_version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -765,7 +787,7 @@ ALTER TABLE "round_creation_receipts" ADD CONSTRAINT "round_creation_receipts_or
 ALTER TABLE "guest_sessions" ADD CONSTRAINT "guest_sessions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "application_cases_contact_idx" ON "application_cases" USING btree ("organization_id","contact_id");--> statement-breakpoint
 CREATE INDEX "application_cases_current_material_idx" ON "application_cases" USING btree ("id","material_version");--> statement-breakpoint
-CREATE INDEX "application_pdfs_round_idx" ON "application_pdfs" USING btree ("organization_id","round_id");--> statement-breakpoint
+CREATE INDEX "application_pdfs_round_idx" ON "application_pdfs" USING btree ("organization_id","round_id","case_id");--> statement-breakpoint
 CREATE INDEX "application_pdfs_case_idx" ON "application_pdfs" USING btree ("organization_id","case_id");--> statement-breakpoint
 CREATE INDEX "application_pdfs_uploader_idx" ON "application_pdfs" USING btree ("uploader_id");--> statement-breakpoint
 CREATE INDEX "material_drafts_base_material_idx" ON "material_drafts" USING btree ("case_id","base_material_version");--> statement-breakpoint
@@ -793,7 +815,7 @@ CREATE INDEX "organization_invitations_organization_idx" ON "organization_invita
 CREATE INDEX "organization_invitations_invited_by_idx" ON "organization_invitations" USING btree ("invited_by");--> statement-breakpoint
 CREATE INDEX "organization_invitations_accepted_by_idx" ON "organization_invitations" USING btree ("accepted_by");--> statement-breakpoint
 CREATE UNIQUE INDEX "organization_invitations_pending_key" ON "organization_invitations" USING btree ("organization_id","email") WHERE "organization_invitations"."revoked_at" IS NULL AND "organization_invitations"."accepted_at" IS NULL;--> statement-breakpoint
-CREATE UNIQUE INDEX "organization_invitations_provisioning_key" ON "organization_invitations" USING btree ("organization_id") WHERE "organization_invitations"."purpose" = 'provisioning' AND "organization_invitations"."revoked_at" IS NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "organization_invitations_provisioning_key" ON "organization_invitations" USING btree ("organization_id") WHERE "organization_invitations"."purpose" = 'provisioning' AND "organization_invitations"."revoked_at" IS NULL AND "organization_invitations"."accepted_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "recommendation_versions_material_idx" ON "recommendation_versions" USING btree ("case_id","material_version");--> statement-breakpoint
 CREATE INDEX "recommendation_versions_actor_user_idx" ON "recommendation_versions" USING btree ("actor_user_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_case_idx" ON "review_assignments" USING btree ("organization_id","case_id");--> statement-breakpoint
@@ -804,14 +826,15 @@ CREATE INDEX "review_assignments_email" ON "review_assignments" USING btree ("em
 CREATE INDEX "reviewer_messages_delivery_manager" ON "reviewer_messages" USING btree ("delivery_manager_user_id","assignment_id");--> statement-breakpoint
 CREATE INDEX "reviewer_messages_assignment" ON "reviewer_messages" USING btree ("assignment_id");--> statement-breakpoint
 CREATE INDEX "assessment_versions_case_idx" ON "assessment_versions" USING btree ("organization_id","case_id");--> statement-breakpoint
-CREATE INDEX "assessment_versions_round_idx" ON "assessment_versions" USING btree ("organization_id","criteria_round_id");--> statement-breakpoint
+CREATE INDEX "assessment_versions_round_idx" ON "assessment_versions" USING btree ("organization_id","criteria_round_id","case_id");--> statement-breakpoint
 CREATE INDEX "assessment_versions_material_idx" ON "assessment_versions" USING btree ("case_id","material_version");--> statement-breakpoint
 CREATE INDEX "assessment_versions_criteria_idx" ON "assessment_versions" USING btree ("criteria_round_id","criteria_version");--> statement-breakpoint
 CREATE INDEX "assessments_case_idx" ON "assessments" USING btree ("organization_id","case_id");--> statement-breakpoint
 CREATE INDEX "assessments_contact_idx" ON "assessments" USING btree ("organization_id","contact_id");--> statement-breakpoint
 CREATE INDEX "assessments_author_user_idx" ON "assessments" USING btree ("author_user_id");--> statement-breakpoint
 CREATE INDEX "assessments_previous_idx" ON "assessments" USING btree ("case_id","previous_id");--> statement-breakpoint
-CREATE INDEX "review_requests_round_idx" ON "review_requests" USING btree ("organization_id","criteria_round_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "assessments_previous_key" ON "assessments" USING btree ("case_id","previous_id") WHERE "assessments"."previous_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "review_requests_round_idx" ON "review_requests" USING btree ("organization_id","criteria_round_id","case_id");--> statement-breakpoint
 CREATE INDEX "review_requests_case_idx" ON "review_requests" USING btree ("organization_id","case_id");--> statement-breakpoint
 CREATE INDEX "review_requests_contact_idx" ON "review_requests" USING btree ("organization_id","contact_id");--> statement-breakpoint
 CREATE INDEX "review_requests_material_idx" ON "review_requests" USING btree ("case_id","material_version");--> statement-breakpoint
@@ -867,19 +890,19 @@ CREATE TRIGGER begin_recording AFTER INSERT ON material_versions FOR EACH ROW EX
 CREATE TRIGGER begin_recording AFTER INSERT ON assessment_versions FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
 CREATE TRIGGER begin_recording AFTER INSERT ON ai_reviews FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
 --> statement-breakpoint
-CREATE FUNCTION grantmaking_preserve_version() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+CREATE FUNCTION grantmaking_preserve_version() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF TG_TABLE_NAME = 'criteria_version_items' THEN
-      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM criteria_versions
+      SELECT public.merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM public.criteria_versions
         WHERE round_id = NEW.round_id AND version = NEW.version;
     ELSIF TG_TABLE_NAME IN ('material_version_answers', 'material_version_evidence') THEN
-      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM material_versions
+      SELECT public.merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM public.material_versions
         WHERE case_id = NEW.case_id AND version = NEW.material_version;
     ELSIF TG_TABLE_NAME = 'assessment_version_observations' THEN
-      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM assessment_versions
+      SELECT public.merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM public.assessment_versions
         WHERE case_id = NEW.case_id AND assessment_id = NEW.assessment_id AND version = NEW.version;
     END IF;
     IF owner_exists IS NOT TRUE THEN
@@ -889,9 +912,9 @@ BEGIN
   END IF;
   IF TG_OP = 'DELETE' THEN
     IF TG_TABLE_NAME IN ('criteria_versions', 'criteria_version_items') THEN
-      SELECT EXISTS (SELECT 1 FROM funding_rounds WHERE id = OLD.round_id) INTO owner_exists;
+      SELECT EXISTS (SELECT 1 FROM public.funding_rounds WHERE id = OLD.round_id) INTO owner_exists;
     ELSE
-      SELECT EXISTS (SELECT 1 FROM application_cases WHERE id = OLD.case_id) INTO owner_exists;
+      SELECT EXISTS (SELECT 1 FROM public.application_cases WHERE id = OLD.case_id) INTO owner_exists;
     END IF;
     IF NOT owner_exists THEN
       RETURN OLD;
@@ -918,7 +941,7 @@ CREATE TRIGGER committee_decision_versions_immutable BEFORE UPDATE OR DELETE ON 
 CREATE TRIGGER decision_condition_confirmations_immutable BEFORE UPDATE OR DELETE
   ON decision_condition_confirmations FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 --> statement-breakpoint
-CREATE FUNCTION preserve_assessment_author() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION preserve_assessment_author() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NEW.author_user_id IS DISTINCT FROM OLD.author_user_id THEN RAISE EXCEPTION 'Assessment authorship is immutable'; END IF;
   RETURN NEW;
@@ -927,7 +950,7 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER assessments_author_immutable BEFORE UPDATE ON assessments FOR EACH ROW EXECUTE FUNCTION preserve_assessment_author();
 --> statement-breakpoint
-CREATE FUNCTION preserve_contact_public_id() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION preserve_contact_public_id() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NEW.public_id IS DISTINCT FROM OLD.public_id THEN RAISE EXCEPTION 'Contact public IDs are immutable'; END IF;
   RETURN NEW;
@@ -936,12 +959,12 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER contacts_public_id_immutable BEFORE UPDATE ON contacts FOR EACH ROW EXECUTE FUNCTION preserve_contact_public_id();
 --> statement-breakpoint
-CREATE FUNCTION audit_preserve_event() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION audit_preserve_event() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF TG_OP = 'DELETE' AND EXISTS (
-    SELECT 1 FROM organizations
+    SELECT 1 FROM public.organizations
     WHERE id = OLD.organization_id AND kind = 'demo'
-      AND demo_expires_at <= statement_timestamp()
+      AND demo_expires_at <= pg_catalog.statement_timestamp()
   ) THEN
     RETURN OLD;
   END IF;
@@ -960,7 +983,8 @@ CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 -- (stored text, typed words) goes through it so both sides are folded the same way.
 CREATE FUNCTION merit_search_normalize(value text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-  RETURN lower(public.unaccent('public.unaccent'::regdictionary, value));
+  SET search_path = pg_catalog, pg_temp
+  RETURN pg_catalog.lower(public.unaccent('public.unaccent'::regdictionary, value));
 --> statement-breakpoint
 CREATE INDEX funding_rounds_title_search_idx ON funding_rounds
   USING gin (merit_search_normalize(title) public.gin_trgm_ops);
@@ -969,13 +993,13 @@ CREATE INDEX application_cases_search_idx ON application_cases
   USING gin (merit_search_normalize(search_title || ' ' || search_applicant) public.gin_trgm_ops);
 --> statement-breakpoint
 -- Request context is supplied by trusted server code and lives only in its transaction.
-CREATE FUNCTION merit_scope() RETURNS jsonb LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT nullif(current_setting('merit.scope', true), '')::jsonb
+CREATE FUNCTION merit_scope() RETURNS jsonb LANGUAGE sql STABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT nullif(pg_catalog.current_setting('merit.scope', true), '')::jsonb
 $$;
 --> statement-breakpoint
 CREATE FUNCTION merit_workspace_active(kind text, expires_at timestamptz) RETURNS boolean
-LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT kind = 'standard' OR expires_at > statement_timestamp()
+LANGUAGE sql STABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT kind = 'standard' OR expires_at > pg_catalog.statement_timestamp()
 $$;
 --> statement-breakpoint
 -- The migration owner can read the membership directory without recursively invoking
@@ -1395,7 +1419,7 @@ CREATE POLICY operator_directory ON organizations FOR SELECT USING
 -- Provisioning can create only a standard organization, and demo bootstrap only a demo.
 -- The trigger runs before the row-security check, so a mismatched kind is a check
 -- failure rather than a hidden-row error.
-CREATE FUNCTION preserve_organization_kind() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION preserve_organization_kind() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   scope_kind text := public.merit_scope()->>'kind';
 BEGIN
@@ -1561,12 +1585,11 @@ ALTER TABLE "ai_review_citations" ADD CONSTRAINT "ai_review_citations_item_fk" F
 ALTER TABLE "ai_review_items" ADD CONSTRAINT "ai_review_items_section_fk" FOREIGN KEY ("organization_id","ai_review_id","section_ordinal") REFERENCES "public"."ai_review_sections"("organization_id","ai_review_id","ordinal") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_questions" ADD CONSTRAINT "ai_review_questions_review_fk" FOREIGN KEY ("organization_id","ai_review_id") REFERENCES "public"."ai_reviews"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_sections" ADD CONSTRAINT "ai_review_sections_review_fk" FOREIGN KEY ("organization_id","ai_review_id") REFERENCES "public"."ai_reviews"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_case_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_round_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_case_fk" FOREIGN KEY ("organization_id","round_id","case_id") REFERENCES "public"."application_cases"("organization_id","round_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_material_fk" FOREIGN KEY ("case_id","application_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_criteria_fk" FOREIGN KEY ("round_id","criteria_version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_case_fk" FOREIGN KEY ("organization_id","round_id","case_id") REFERENCES "public"."application_cases"("organization_id","round_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_run_fk" FOREIGN KEY ("organization_id","run_id","case_id") REFERENCES "public"."ai_review_runs"("organization_id","run_id","case_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_case_id_application_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","application_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_round_id_criteria_version_criteria_versions_round_id_version_fk" FOREIGN KEY ("round_id","criteria_version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "assistant_conversations_owner_idx" ON "assistant_conversations" USING btree ("organization_id","user_id","membership_id","updated_at","id");--> statement-breakpoint
@@ -1574,14 +1597,15 @@ CREATE INDEX "assistant_conversations_user_idx" ON "assistant_conversations" USI
 CREATE INDEX "assistant_conversations_running_idx" ON "assistant_conversations" USING btree ("id") WHERE "assistant_conversations"."status" = 'running';
 CREATE INDEX "ai_review_citations_claim_idx" ON "ai_review_citations" USING btree ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal");
 CREATE INDEX "ai_review_runs_case_idx" ON "ai_review_runs" USING btree ("organization_id","case_id","recorded_at" DESC NULLS LAST);--> statement-breakpoint
-CREATE INDEX "ai_review_runs_round_idx" ON "ai_review_runs" USING btree ("organization_id","round_id");--> statement-breakpoint
+CREATE INDEX "ai_review_runs_round_idx" ON "ai_review_runs" USING btree ("organization_id","round_id","case_id");--> statement-breakpoint
 CREATE INDEX "ai_review_runs_material_idx" ON "ai_review_runs" USING btree ("case_id","application_version");--> statement-breakpoint
 CREATE INDEX "ai_review_runs_criteria_idx" ON "ai_review_runs" USING btree ("round_id","criteria_version");--> statement-breakpoint
 CREATE INDEX "ai_review_runs_active_idx" ON "ai_review_runs" USING btree ("organization_id","run_id") WHERE "ai_review_runs"."state" in ('queued','running');--> statement-breakpoint
 CREATE INDEX "ai_review_runs_active_actor_idx" ON "ai_review_runs" USING btree ("user_id") WHERE "ai_review_runs"."state" in ('queued','running');
 --> statement-breakpoint
 CREATE INDEX "ai_reviews_case_idx" ON "ai_reviews" USING btree ("organization_id","case_id","recorded_at" DESC NULLS LAST);
-CREATE INDEX "ai_reviews_round_idx" ON "ai_reviews" USING btree ("organization_id","round_id");
+CREATE INDEX "ai_reviews_round_idx" ON "ai_reviews" USING btree ("organization_id","round_id","case_id");--> statement-breakpoint
+CREATE INDEX "ai_reviews_run_idx" ON "ai_reviews" USING btree ("organization_id","run_id","case_id");
 CREATE INDEX "ai_reviews_application_idx" ON "ai_reviews" USING btree ("case_id","application_version");
 CREATE INDEX "ai_reviews_criteria_idx" ON "ai_reviews" USING btree ("round_id","criteria_version");
 --> statement-breakpoint
@@ -1601,10 +1625,10 @@ CREATE TABLE "assistant_sources" (
   "source" jsonb NOT NULL,
   "citation_key" text GENERATED ALWAYS AS (source->>'key') STORED NOT NULL,
   CONSTRAINT "assistant_sources_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
-  CONSTRAINT "assistant_sources_position_check" CHECK ("assistant_sources"."position" >= 0)
+  CONSTRAINT "assistant_sources_position_check" CHECK ("assistant_sources"."position" >= 0),
+  CONSTRAINT "assistant_sources_citation_key_check" CHECK (length(btrim("assistant_sources"."citation_key")) > 0),
+  CONSTRAINT "assistant_sources_key_idx" UNIQUE("conversation_id","citation_key")
 );
---> statement-breakpoint
-CREATE INDEX "assistant_sources_key_idx" ON "assistant_sources" ("conversation_id","citation_key","position");
 --> statement-breakpoint
 ALTER TABLE "assistant_sources" ADD CONSTRAINT "assistant_sources_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
@@ -1639,7 +1663,9 @@ CREATE TABLE assistant_message_citations (
   position integer NOT NULL,
   CONSTRAINT assistant_message_citations_conversation_id_key_position_pk PRIMARY KEY (conversation_id,key,position),
   CONSTRAINT assistant_message_citations_message_fk FOREIGN KEY (conversation_id,position)
-    REFERENCES assistant_messages (conversation_id,position) ON DELETE CASCADE
+    REFERENCES assistant_messages (conversation_id,position) ON DELETE CASCADE,
+  CONSTRAINT assistant_message_citations_source_fk FOREIGN KEY (conversation_id,key)
+    REFERENCES assistant_sources (conversation_id,citation_key) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE INDEX assistant_message_citations_message_idx ON assistant_message_citations (conversation_id,position);
@@ -1661,7 +1687,9 @@ CREATE TABLE "assistant_actions" (
 	CONSTRAINT "assistant_actions_conversation_id_group_position_position_pk" PRIMARY KEY("conversation_id","group_position","position"),
 	CONSTRAINT "assistant_actions_status_check" CHECK ("assistant_actions"."status" IN ('waiting', 'approved', 'delivering', 'reviewing', 'succeeded', 'failed', 'stale', 'declined', 'stopped')),
 	CONSTRAINT "assistant_actions_group_position_check" CHECK ("assistant_actions"."group_position" >= 0),
-	CONSTRAINT "assistant_actions_position_check" CHECK ("assistant_actions"."position" >= 0)
+	CONSTRAINT "assistant_actions_position_check" CHECK ("assistant_actions"."position" >= 0),
+	CONSTRAINT "assistant_actions_action_id_check" CHECK (length(btrim("assistant_actions"."action_id")) > 0),
+	CONSTRAINT "assistant_actions_action_key" UNIQUE("conversation_id","action_id")
 );
 --> statement-breakpoint
 CREATE INDEX "assistant_actions_recovery_idx" ON assistant_actions (conversation_id)
@@ -1759,6 +1787,7 @@ DECLARE
   loses_evidence boolean := false;
 BEGIN
   IF TG_OP = 'UPDATE' AND OLD.membership_id = NEW.membership_id
+    AND NOT (OLD.access_revoked_at IS NULL AND NEW.access_revoked_at IS NOT NULL)
     AND (OLD.reviewer_user_id IS NULL OR OLD.reviewer_user_id IS NOT DISTINCT FROM NEW.reviewer_user_id) THEN
     loses_record := false;
     loses_active := OLD.status IN ('invited','accepted','submitted') AND NEW.status NOT IN ('invited','accepted','submitted');
@@ -1779,7 +1808,8 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION merit_invalidate_assignment_chats() FROM PUBLIC;
-CREATE TRIGGER assistant_assignment_revoked AFTER UPDATE OF status, membership_id, reviewer_user_id OR DELETE ON review_assignments
+CREATE TRIGGER assistant_assignment_revoked
+AFTER UPDATE OF status, membership_id, reviewer_user_id, access_revoked_at OR DELETE ON review_assignments
 FOR EACH ROW EXECUTE FUNCTION merit_invalidate_assignment_chats();
 --> statement-breakpoint
 CREATE FUNCTION merit_invalidate_disabled_user_chats() RETURNS trigger
@@ -1835,7 +1865,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
       SELECT 1 FROM public.reviewer_messages newer
       WHERE newer.assignment_id = m.assignment_id AND newer.kind = m.kind
         AND (newer.created_at, newer.id) > (m.created_at, m.id))
-    AND (m.kind = 'submission' OR (a.status = 'invited' AND a.expires_at > clock_timestamp()))
+    AND (m.kind = 'submission' OR (a.status = 'invited' AND a.expires_at > statement_timestamp()))
   ORDER BY m.id LIMIT greatest(0, least(batch_size, 100))
 $$;
 --> statement-breakpoint
@@ -1964,13 +1994,13 @@ REVOKE ALL ON FUNCTION merit_acknowledge_invitation_dispatch(text, text) FROM PU
 -- A saved run and everything under it is immutable while its application exists. Children are
 -- written with their run and never later; removal happens only with their application (an
 -- in-preparation application deleted) or their workspace.
-CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NOT EXISTS (
-      SELECT 1 FROM ai_reviews WHERE id = NEW.ai_review_id AND merit_version_is_recording(tableoid, ctid)
+      SELECT 1 FROM public.ai_reviews WHERE id = NEW.ai_review_id AND public.merit_version_is_recording(tableoid, ctid)
     ) THEN
       RAISE EXCEPTION 'Recorded AI reviews cannot be changed while their application exists' USING ERRCODE = '23514';
     END IF;
@@ -1978,9 +2008,9 @@ BEGIN
   END IF;
   IF TG_OP = 'DELETE' THEN
     IF TG_TABLE_NAME = 'ai_reviews' THEN
-      SELECT EXISTS (SELECT 1 FROM application_cases WHERE id = OLD.case_id) INTO owner_exists;
+      SELECT EXISTS (SELECT 1 FROM public.application_cases WHERE id = OLD.case_id) INTO owner_exists;
     ELSE
-      SELECT EXISTS (SELECT 1 FROM ai_reviews WHERE id = OLD.ai_review_id) INTO owner_exists;
+      SELECT EXISTS (SELECT 1 FROM public.ai_reviews WHERE id = OLD.ai_review_id) INTO owner_exists;
     END IF;
     IF NOT owner_exists THEN
       RETURN OLD;
@@ -2068,15 +2098,17 @@ CREATE TABLE "ai_review_run_leases" (
 	"user_id" text NOT NULL,
 	"claimed_at" timestamp with time zone NOT NULL,
 	"admission_id" uuid NOT NULL,
-	CONSTRAINT "ai_review_run_leases_organization_id_run_id_pk" PRIMARY KEY("organization_id","run_id")
+	CONSTRAINT "ai_review_run_leases_organization_id_run_id_pk" PRIMARY KEY("organization_id","run_id"),
+	CONSTRAINT "ai_review_run_leases_admission_key" UNIQUE("organization_id","admission_id")
 );
 --> statement-breakpoint
 ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_admission_id_provider_admissions_organization_id_id_fk" FOREIGN KEY ("organization_id","admission_id") REFERENCES "public"."provider_admissions"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_run_fk" FOREIGN KEY ("organization_id","run_id","case_id") REFERENCES "public"."ai_review_runs"("organization_id","run_id","case_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "ai_review_run_leases_case_idx" ON "ai_review_run_leases" USING btree ("organization_id","case_id");--> statement-breakpoint
-CREATE INDEX "ai_review_run_leases_user_idx" ON "ai_review_run_leases" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX "ai_review_run_leases_admission_idx" ON "ai_review_run_leases" USING btree ("organization_id","admission_id");
+CREATE INDEX "ai_review_run_leases_run_idx" ON "ai_review_run_leases" USING btree ("organization_id","run_id","case_id");--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_user_idx" ON "ai_review_run_leases" USING btree ("user_id");
 --> statement-breakpoint
 -- AI reviews and a run's lease belong to program-manager work in one workspace (the work_on_grants
 -- policy). Neither discovery nor an assignment scope reaches them, and a reviewer member's
@@ -2209,7 +2241,8 @@ CREATE TABLE "ai_provider_attempts" (
 	CONSTRAINT "ai_provider_attempts_input_check" CHECK ("ai_provider_attempts"."input_tokens" >= 0),
 	CONSTRAINT "ai_provider_attempts_output_check" CHECK ("ai_provider_attempts"."output_tokens" >= 0),
 	CONSTRAINT "ai_provider_attempts_cached_check" CHECK ("ai_provider_attempts"."cached_input_tokens" >= 0),
-	CONSTRAINT "ai_provider_attempts_cached_input_check" CHECK ("ai_provider_attempts"."cached_input_tokens" <= "ai_provider_attempts"."input_tokens")
+	CONSTRAINT "ai_provider_attempts_cached_input_check" CHECK ("ai_provider_attempts"."cached_input_tokens" IS NULL OR ("ai_provider_attempts"."input_tokens" IS NOT NULL AND "ai_provider_attempts"."cached_input_tokens" <= "ai_provider_attempts"."input_tokens")),
+	CONSTRAINT "ai_provider_attempts_completion_check" CHECK ("ai_provider_attempts"."completed_at" IS NULL OR "ai_provider_attempts"."completed_at" >= "ai_provider_attempts"."started_at")
 );
 --> statement-breakpoint
 ALTER TABLE "ai_provider_attempts" ADD CONSTRAINT "ai_provider_attempts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -2219,7 +2252,7 @@ CREATE TABLE "ai_provider_spend" (
 	"attempt_id" uuid PRIMARY KEY NOT NULL,
 	"demo_organization_id" text,
 	"reserved_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"amount_micros" integer NOT NULL,
+	"amount_micros" bigint NOT NULL,
 	CONSTRAINT "ai_provider_spend_amount_check" CHECK ("ai_provider_spend"."amount_micros" >= 0)
 );
 --> statement-breakpoint
@@ -2385,6 +2418,7 @@ BEGIN
   DELETE FROM public.application_pdfs
   WHERE id = pdf_id
     AND attached_at IS NULL
+    AND (public.merit_scope()->>'kind') = 'workspace'
     AND uploader_id = public.merit_scope()->>'userId'
     AND organization_id IN (SELECT public.merit_workspace_ids());
   GET DIAGNOSTICS deleted_count = ROW_COUNT;

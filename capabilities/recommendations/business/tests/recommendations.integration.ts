@@ -583,6 +583,7 @@ describe("persisted recommendations", () => {
   const recorder = "recommendation_provenance_check";
   const author = "recommendation_author_provenance_check";
   const brokenProvenance: [string, Record<string, unknown>, string][] = [
+    ["web provenance without a recorder", { provenance_interface: "web" }, recorder],
     ["a client without an interface", { provenance_client_id: "claude" }, recorder],
     ["a client-less MCP interface", { provenance_interface: "mcp" }, recorder],
     ["a blank MCP client", { provenance_interface: "mcp", provenance_client_id: " " }, recorder],

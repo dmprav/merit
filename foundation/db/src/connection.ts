@@ -53,11 +53,17 @@ export const allocatePublicId = async (tx: Transaction) => {
   return row.id;
 };
 
+const sessionTimeouts = {
+  statement_timeout: 10000,
+  lock_timeout: 5000,
+  idle_in_transaction_session_timeout: 15000,
+};
+
 const createClient = (connectionString: string) => {
   const client = new Client({
     connectionString,
     connectionTimeoutMillis: 5000,
-    statement_timeout: 10000,
+    ...sessionTimeouts,
   });
 
   if (typeof client.on === "function") {
@@ -119,7 +125,7 @@ export const createDatabasePool = (
     connectionString,
     max: 10,
     connectionTimeoutMillis: 5000,
-    statement_timeout: 10000,
+    ...sessionTimeouts,
     allowExitOnIdle: true,
     verify,
   });

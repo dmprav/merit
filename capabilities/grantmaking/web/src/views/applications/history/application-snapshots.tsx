@@ -226,7 +226,7 @@ export const HistoricalApplication = ({
       {Boolean(value.submission?.pdfs?.length) && (
         <section aria-label={t("workspace.submittedPdfs")}>
           <SectionHeader level={4} title={t("workspace.submittedPdfs")} />
-          <SnapshotPdfList pdfs={value.submission?.pdfs ?? []} />
+          <SnapshotPdfList pdfs={value.submission?.pdfs ?? []} headingLevel={5} />
         </section>
       )}
       <HistoricalSummary value={value} />

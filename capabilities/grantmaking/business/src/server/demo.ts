@@ -7,7 +7,7 @@ import { seedExampleContacts } from "@merit/contacts/server/demo";
 import { sha256Hex } from "@merit/crypto";
 import type { Database, Transaction } from "@merit/db";
 import { encodeMoney, toDecimal } from "@merit/money";
-import { insertAiReview } from "@merit/reviews/server/demo";
+import { insertDemoAiReview } from "@merit/reviews/server/demo";
 import { decodeRound, encodeRound } from "@merit/rounds/domain";
 import { insertPreparedRound, recordPreparedRoundChange } from "@merit/rounds/server/demo";
 
@@ -117,7 +117,7 @@ const seedPreparedAiReview = async (
   if (!prepared) {
     throw new Error(`Missing prepared AI review for application: ${applicationId}`);
   }
-  await insertAiReview(db, {
+  await insertDemoAiReview(db, {
     organizationId: options.organizationId,
     runId: randomUUID(),
     caseId: options.caseId,

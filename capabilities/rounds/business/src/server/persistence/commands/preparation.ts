@@ -172,7 +172,8 @@ const writePreparedRound = async (
       ...roundColumns(values.snapshot),
       managerUserId: values.managerUserId,
       revision: values.revision,
-      budgetEstablished: sql`${fundingRounds.budgetEstablished} or ${values.snapshot.budget !== null}`,
+      budgetEstablished: values.snapshot.budget !== null,
+      budgetPreviouslyEstablished: sql`${fundingRounds.budgetPreviouslyEstablished} OR ${fundingRounds.budgetEstablished}`,
     })
     .where(eq(fundingRounds.id, publicId));
 };
