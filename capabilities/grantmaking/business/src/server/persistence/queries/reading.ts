@@ -8,7 +8,7 @@ import {
   requestedMoneyData,
 } from "@merit/applications/scope";
 import type { Database } from "@merit/db";
-import { decisionRevision, readDecisionStatesMap } from "@merit/decisions/scope";
+import { decisionRevision, readDecisionHead } from "@merit/decisions/scope";
 import { authorizedWorkspaces } from "@merit/organizations/scope";
 import { recommendationRevision } from "@merit/recommendations/scope";
 import { assessments, reviewRequests } from "@merit/reviews/schema";
@@ -231,10 +231,10 @@ export const readApplicationContext = async (
   if (!row) {
     return undefined;
   }
-  const decision = (await readDecisionStatesMap(db, [row.applicationId])).get(row.applicationId);
+  const decision = await readDecisionHead(db, row.applicationId);
   return {
     ...withRequestedDisplay(withRequestedMoney(row)),
     roundEndedAt: row.roundEndedAt?.toISOString() ?? null,
-    decision: decision?.versions[0] ?? null,
+    decision: decision ?? null,
   };
 };

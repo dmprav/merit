@@ -323,6 +323,42 @@ it("caps unattached files per target and per workspace", async ({ db, database, 
   });
 });
 
+it("serializes uploads to different applications at the workspace cap", async ({
+  applications,
+  database,
+  locks,
+  rounds,
+}) => {
+  const first = await applications.createApplication("First application");
+  const second = await applications.createApplication("Second application");
+  await database.client.query(
+    `INSERT INTO application_pdfs (id, organization_id, round_id, uploader_id, filename, object_key, byte_length, sha256)
+     SELECT gen_random_uuid(), 'alder', $1, 'birch-manager', 'Other.pdf',
+            'files/' || gen_random_uuid(), 18, $2
+     FROM generate_series(1, $3::int)`,
+    [rounds.pageInput.publicId, "b".repeat(64), pdfLimits.stagedPerWorkspace - 1],
+  );
+
+  const result = await locks.race(
+    async (tx) => {
+      await stage(
+        tx,
+        { workspaceSlug: "alder", applicationId: first.publicId },
+        upload("First.pdf"),
+      );
+      return { status: "ok" };
+    },
+    (tx) =>
+      registerApplicationPdf(
+        tx,
+        actor,
+        { workspaceSlug: "alder", applicationId: second.publicId },
+        upload("Second.pdf"),
+      ),
+  );
+  expect(result).toEqual({ status: "capped" });
+});
+
 it("reuses one demo sample row and records an object key only when a stored file is discarded", async ({
   db,
   database,

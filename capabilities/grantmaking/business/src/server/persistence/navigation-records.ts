@@ -4,7 +4,7 @@ import { applicationCases, materialVersions } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
 import type { Database } from "@merit/db";
 import { authorizedWorkspaces } from "@merit/organizations/scope";
-import { listReviewerRecords } from "@merit/reviews/readers";
+import { readPinnedReviewerTargets } from "@merit/reviews/readers";
 import { fundingRounds } from "@merit/rounds/schema";
 
 import {
@@ -88,7 +88,7 @@ export const resolveNavigationTargets = async (
   const [rounds, applications, reviews] = await Promise.all([
     roundTargets(db, userId, ids("round")),
     applicationTargets(db, userId, ids("application")),
-    ids("review").length ? listReviewerRecords(db, userId) : [],
+    readPinnedReviewerTargets(db, userId, ids("review")),
   ]);
   const available: NavigationPin[] = [
     ...rounds.map((row) => ({
@@ -104,7 +104,7 @@ export const resolveNavigationTargets = async (
       context: row.context,
     })),
     ...reviews.map((row) => ({
-      target: { kind: "review" as const, id: row.assignment.id },
+      target: { kind: "review" as const, id: row.id },
       title: row.title,
       workspaceSlug: row.slug,
       context: row.organization,

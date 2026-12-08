@@ -2,7 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { applicationCases } from "@merit/applications/schema";
-import { readMaterialVersionRecord } from "@merit/applications/scope";
+import { materialVersionKey, readMaterialVersionRecordsMap } from "@merit/applications/scope";
 import { decodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Database, Transaction } from "@merit/db";
 import { criteriaVersionSchema, reviewCriteriaSchema } from "@merit/rounds/domain";
@@ -154,23 +154,21 @@ const loadRecords = async (
     return [];
   }
   const ids = rows.map((row) => row.id);
-  const [[sections, items, citations, questions], criteriaMap] = await Promise.all([
+  const versions = [...new Set(rows.map((row) => row.applicationVersion))];
+  const [[sections, items, citations, questions], criteriaMap, materials] = await Promise.all([
     readSavedContent(db, organizationId, ids),
     readCriteriaByVersionsMap(
       db,
       rows.map((row) => ({ roundId: row.roundId, version: row.criteriaVersion })),
     ),
+    readMaterialVersionRecordsMap(
+      db,
+      versions.map((version) => ({ caseId, version })),
+    ),
   ]);
 
-  const versions = [...new Set(rows.map((row) => row.applicationVersion))];
-  // Decode each material version once, not once per citation.
   const labelsByVersion = new Map(
-    await Promise.all(
-      versions.map(async (version) => {
-        const content = (await readMaterialVersionRecord(db, caseId, version))?.content;
-        return [version, content === undefined ? undefined : aiQuestionLabels(content)] as const;
-      }),
-    ),
+    Array.from(materials, ([key, { content }]) => [key, aiQuestionLabels(content)] as const),
   );
 
   return rows.map((row) => {
@@ -179,7 +177,7 @@ const loadRecords = async (
 
     const criteria = savedSections(
       { sections: mine(sections), items: mine(items), citations: mine(citations) },
-      labelsByVersion.get(row.applicationVersion),
+      labelsByVersion.get(materialVersionKey(caseId, row.applicationVersion)),
     );
     const review = aiReviewSchema.parse({
       id: row.id,

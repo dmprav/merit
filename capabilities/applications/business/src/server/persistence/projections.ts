@@ -58,7 +58,7 @@ type ApplicationMaterialData = {
   evidence: EvidenceRecord[];
 };
 
-const materialVersionKey = (caseId: string, version: number) => `${caseId}:${version}`;
+export const materialVersionKey = (caseId: string, version: number) => `${caseId}:${version}`;
 
 const assembleWithdrawal = (caseRow: CaseRow) =>
   caseRow.withdrawnOn === null ||
@@ -251,23 +251,30 @@ const readMaterialBundles = async (
   return result;
 };
 
-export const readMaterialVersionRecord = async (db: Database, caseId: string, version: number) => {
-  const bundle = (await readMaterialBundles(db, [{ caseId, version }])).get(
+const materialVersionRecord = (bundle: MaterialBundle) => ({
+  version: bundle.row.version,
+  content: assembleMaterialContent(bundle.row, bundle.answers, bundle.evidence),
+  source: { kind: bundle.row.sourceKind },
+  changeKind: bundle.row.changeKind,
+  reason: bundle.row.reason,
+  recordedByUserId: bundle.row.recordedByUserId,
+  recordedAt: bundle.row.recordedAt.toISOString(),
+});
+
+export const readMaterialVersionRecordsMap = async (
+  db: Database,
+  targets: { caseId: string; version: number }[],
+) => {
+  const bundles = await readMaterialBundles(db, targets);
+  return new Map(
+    Array.from(bundles, ([key, bundle]) => [key, materialVersionRecord(bundle)] as const),
+  );
+};
+
+export const readMaterialVersionRecord = async (db: Database, caseId: string, version: number) =>
+  (await readMaterialVersionRecordsMap(db, [{ caseId, version }])).get(
     materialVersionKey(caseId, version),
   );
-  if (!bundle) {
-    return undefined;
-  }
-  return {
-    version: bundle.row.version,
-    content: assembleMaterialContent(bundle.row, bundle.answers, bundle.evidence),
-    source: { kind: bundle.row.sourceKind },
-    changeKind: bundle.row.changeKind,
-    reason: bundle.row.reason,
-    recordedByUserId: bundle.row.recordedByUserId,
-    recordedAt: bundle.row.recordedAt.toISOString(),
-  };
-};
 
 export const readContactsProfileMap = async (
   db: Database,

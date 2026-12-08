@@ -37,6 +37,7 @@ import { roundTest } from "./round-test";
 const requestReview = async (
   db: Database,
   application: { workspaceSlug: string; publicId: string },
+  requestId = randomUUID(),
 ) => {
   const contact = await changeWorkspaceContact(
     db,
@@ -58,7 +59,7 @@ const requestReview = async (
       expectedCriteriaVersion: criteriaVersionSchema.parse(1),
       change: {
         action: "request",
-        id: randomUUID(),
+        id: requestId,
         contactId: contact.contact.id,
         replacesId: null,
       },
@@ -235,29 +236,39 @@ it("rechecks outstanding requests at confirmation and rolls back their closure w
   rounds,
   closure,
 }) => {
-  const application = await rounds.createApplication("Declined grant");
-  await rounds.recommendApplication(application, "3000");
-  expect(
-    await recordCommitteeDecision(db, actor, {
-      ...application,
-      expectedRevision: 0,
-      decision: decisionOf({ outcome: "Decline", amount: { minorUnits: "0", currency: "EUR" } }),
-    }),
-  ).toMatchObject({ status: "ok" });
+  const applications = [
+    await rounds.createApplication("Declined grant"),
+    await rounds.createApplication("Another declined grant"),
+  ];
+  for (const application of applications) {
+    await rounds.recommendApplication(application, "3000");
+    expect(
+      await recordCommitteeDecision(db, actor, {
+        ...application,
+        expectedRevision: 0,
+        decision: decisionOf({ outcome: "Decline", amount: { minorUnits: "0", currency: "EUR" } }),
+      }),
+    ).toMatchObject({ status: "ok" });
+  }
   const beforeReview = await closure.preview();
-  await requestReview(db, application);
+  const requestId = randomUUID();
+  for (const application of applications) {
+    await requestReview(db, application, requestId);
+  }
   expect(await closure.end(beforeReview.token)).toEqual({ status: "conflict" });
   const preview = await closure.preview();
-  expect(preview).toMatchObject({ outstandingReviews: 1, declined: 1 });
+  expect(preview).toMatchObject({ outstandingReviews: 2, declined: 2 });
   await withAuditFailure(database.client, async () => {
     await expect(closure.end(preview.token)).rejects.toThrow();
   });
   expect(await closure.preview()).toEqual(preview);
   expect(await closure.end(preview.token)).toEqual({ status: "ok" });
-  const applicationPage = await getFundingApplicationPage(db, actor, application);
-  expect(applicationPage?.application.reviews.requests).toMatchObject([
-    { status: "cancelled", closedBy: { cause: "round_ended" } },
-  ]);
+  for (const application of applications) {
+    const applicationPage = await getFundingApplicationPage(db, actor, application);
+    expect(applicationPage?.application.reviews.requests).toMatchObject([
+      { id: requestId, status: "cancelled", closedBy: { cause: "round_ended" } },
+    ]);
+  }
 });
 
 it("keeps review requests in a sibling round when closure receives the wrong case", async ({
