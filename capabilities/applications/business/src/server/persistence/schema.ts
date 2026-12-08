@@ -21,6 +21,7 @@ import {
   enumCheck,
   moneyMinorUnits,
   nonNegativeCheck,
+  nonNegativeMoney,
   optimisticRevision,
   positiveCheck,
   publicId,
@@ -119,7 +120,7 @@ export const materialVersions = pgTable(
     positiveCheck("material_version_positive", t.version),
     check(
       "material_requested_check",
-      sql`(${t.requestedMinorUnits} IS NULL) = (${t.requestedCurrency} IS NULL) AND (${t.requestedMinorUnits} IS NULL OR (${t.requestedMinorUnits} >= 0 AND ${t.requestedCurrency} = 'EUR'))`,
+      sql`(${t.requestedMinorUnits} IS NULL) = (${t.requestedCurrency} IS NULL) AND (${t.requestedMinorUnits} IS NULL OR (${nonNegativeMoney(t.requestedMinorUnits)} AND ${t.requestedCurrency} = 'EUR'))`,
     ),
     check(
       "material_submission_check",

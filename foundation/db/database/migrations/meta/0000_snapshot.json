@@ -1028,7 +1028,7 @@
         },
         "material_requested_check": {
           "name": "material_requested_check",
-          "value": "(\"material_versions\".\"requested_minor_units\" IS NULL) = (\"material_versions\".\"requested_currency\" IS NULL) AND (\"material_versions\".\"requested_minor_units\" IS NULL OR (\"material_versions\".\"requested_minor_units\" >= 0 AND \"material_versions\".\"requested_currency\" = 'EUR'))"
+          "value": "(\"material_versions\".\"requested_minor_units\" IS NULL) = (\"material_versions\".\"requested_currency\" IS NULL) AND (\"material_versions\".\"requested_minor_units\" IS NULL OR (\"material_versions\".\"requested_minor_units\" >= 0 AND \"material_versions\".\"requested_minor_units\" <> 'NaN' AND \"material_versions\".\"requested_currency\" = 'EUR'))"
         },
         "material_submission_check": {
           "name": "material_submission_check",
@@ -2974,7 +2974,7 @@
         },
         "ai_provider_attempts_cached_input_check": {
           "name": "ai_provider_attempts_cached_input_check",
-          "value": "\"ai_provider_attempts\".\"cached_input_tokens\" <= \"ai_provider_attempts\".\"input_tokens\""
+          "value": "\"ai_provider_attempts\".\"cached_input_tokens\" IS NULL OR (\"ai_provider_attempts\".\"input_tokens\" IS NOT NULL AND \"ai_provider_attempts\".\"cached_input_tokens\" <= \"ai_provider_attempts\".\"input_tokens\")"
         }
       },
       "isRLSEnabled": false
@@ -3419,7 +3419,7 @@
         },
         "recommendation_allocation_check": {
           "name": "recommendation_allocation_check",
-          "value": "\"recommendation_versions\".\"allocation_minor_units\" >= 0 AND \"recommendation_versions\".\"allocation_currency\" = 'EUR' AND ((\"recommendation_versions\".\"position\" = 'Defer' AND \"recommendation_versions\".\"allocation_minor_units\" = 0) OR (\"recommendation_versions\".\"position\" IN ('Fund', 'Fund with a condition') AND \"recommendation_versions\".\"allocation_minor_units\" > 0))"
+          "value": "\"recommendation_versions\".\"allocation_minor_units\" >= 0 AND \"recommendation_versions\".\"allocation_minor_units\" <> 'NaN' AND \"recommendation_versions\".\"allocation_currency\" = 'EUR' AND ((\"recommendation_versions\".\"position\" = 'Defer' AND \"recommendation_versions\".\"allocation_minor_units\" = 0) OR (\"recommendation_versions\".\"position\" IN ('Fund', 'Fund with a condition') AND \"recommendation_versions\".\"allocation_minor_units\" > 0))"
         },
         "recommendation_reasoning_check": {
           "name": "recommendation_reasoning_check",
@@ -6477,7 +6477,7 @@
         },
         "funding_rounds_budget_check": {
           "name": "funding_rounds_budget_check",
-          "value": "\"funding_rounds\".\"budget_minor_units\" >= 0"
+          "value": "\"funding_rounds\".\"budget_minor_units\" >= 0 AND \"funding_rounds\".\"budget_minor_units\" <> 'NaN'"
         },
         "funding_rounds_decision_status_check": {
           "name": "funding_rounds_decision_status_check",
@@ -7136,7 +7136,7 @@
         },
         "amount_micros": {
           "name": "amount_micros",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         }

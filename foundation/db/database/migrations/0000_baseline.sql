@@ -1,12 +1,12 @@
 -- The final 60 bits of a v4 UUID contain only random bits (no version/variant bits).
-CREATE FUNCTION merit_public_id() RETURNS text LANGUAGE plpgsql VOLATILE AS $$
+CREATE FUNCTION merit_public_id() RETURNS text LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-  bits bit(60) := ('x' || right(replace(gen_random_uuid()::text, '-', ''), 15))::bit(60);
+  bits bit(60) := ('x' || pg_catalog.right(pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', ''), 15))::bit(60);
   alphabet constant text := '0123456789abcdefghjkmnpqrstvwxyz';
   result text := '';
 BEGIN
   FOR i IN 0..11 LOOP
-    result := result || substr(alphabet, substring(bits FROM i * 5 + 1 FOR 5)::integer + 1, 1);
+    result := result || pg_catalog.substr(alphabet, pg_catalog.substring(bits, i * 5 + 1, 5)::integer + 1, 1);
   END LOOP;
   RETURN result;
 END $$;
@@ -146,7 +146,7 @@ CREATE TABLE "material_versions" (
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "material_versions_case_id_version_pk" PRIMARY KEY("case_id","version"),
 	CONSTRAINT "material_version_positive" CHECK ("material_versions"."version" > 0),
-	CONSTRAINT "material_requested_check" CHECK (("material_versions"."requested_minor_units" IS NULL) = ("material_versions"."requested_currency" IS NULL) AND ("material_versions"."requested_minor_units" IS NULL OR ("material_versions"."requested_minor_units" >= 0 AND "material_versions"."requested_currency" = 'EUR'))),
+	CONSTRAINT "material_requested_check" CHECK (("material_versions"."requested_minor_units" IS NULL) = ("material_versions"."requested_currency" IS NULL) AND ("material_versions"."requested_minor_units" IS NULL OR ("material_versions"."requested_minor_units" >= 0 AND "material_versions"."requested_minor_units" <> 'NaN' AND "material_versions"."requested_currency" = 'EUR'))),
 	CONSTRAINT "material_submission_check" CHECK (("material_versions"."submission_version" IS NULL AND "material_versions"."applicant_organization" IS NULL AND "material_versions"."submitted_on" IS NULL AND "material_versions"."project_period" IS NULL) OR ("material_versions"."submission_version" IS NOT NULL AND "material_versions"."submission_version" > 0)),
 	CONSTRAINT "material_versions_change_kind_check" CHECK ("material_versions"."change_kind" IN ('initial', 'recorded', 'save_content', 'correction', 'revision')),
 	CONSTRAINT "material_source_kind_check" CHECK ("material_versions"."source_kind" IN ('recorded_external', 'fictional_example')),
@@ -328,7 +328,7 @@ CREATE TABLE "recommendation_versions" (
 	CONSTRAINT "recommendation_versions_case_id_revision_pk" PRIMARY KEY("case_id","revision"),
 	CONSTRAINT "recommendation_version_positive" CHECK ("recommendation_versions"."revision" > 0),
 	CONSTRAINT "recommendation_position_check" CHECK ("recommendation_versions"."position" IN ('Fund', 'Fund with a condition', 'Defer')),
-	CONSTRAINT "recommendation_allocation_check" CHECK ("recommendation_versions"."allocation_minor_units" >= 0 AND "recommendation_versions"."allocation_currency" = 'EUR' AND (("recommendation_versions"."position" = 'Defer' AND "recommendation_versions"."allocation_minor_units" = 0) OR ("recommendation_versions"."position" IN ('Fund', 'Fund with a condition') AND "recommendation_versions"."allocation_minor_units" > 0))),
+	CONSTRAINT "recommendation_allocation_check" CHECK ("recommendation_versions"."allocation_minor_units" >= 0 AND "recommendation_versions"."allocation_minor_units" <> 'NaN' AND "recommendation_versions"."allocation_currency" = 'EUR' AND (("recommendation_versions"."position" = 'Defer' AND "recommendation_versions"."allocation_minor_units" = 0) OR ("recommendation_versions"."position" IN ('Fund', 'Fund with a condition') AND "recommendation_versions"."allocation_minor_units" > 0))),
 	CONSTRAINT "recommendation_reasoning_check" CHECK (length(btrim("recommendation_versions"."reasoning")) > 0),
 	CONSTRAINT "recommendation_recorded_check" CHECK (("recommendation_versions"."recorded_date" IS NULL) = ("recommendation_versions"."material_version" IS NULL)),
 	CONSTRAINT "recommendation_author_check" CHECK ("recommendation_versions"."author_name" IS NOT NULL OR ("recommendation_versions"."author_user_id" IS NULL AND "recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL)),
@@ -554,7 +554,7 @@ CREATE TABLE "funding_rounds" (
 	CONSTRAINT "funding_rounds_owner_key" UNIQUE("organization_id","id"),
 	CONSTRAINT "funding_rounds_revision_check" CHECK ("funding_rounds"."revision" >= 0),
 	CONSTRAINT "funding_rounds_currency_check" CHECK ("funding_rounds"."currency" = 'EUR'),
-	CONSTRAINT "funding_rounds_budget_check" CHECK ("funding_rounds"."budget_minor_units" >= 0),
+	CONSTRAINT "funding_rounds_budget_check" CHECK ("funding_rounds"."budget_minor_units" >= 0 AND "funding_rounds"."budget_minor_units" <> 'NaN'),
 	CONSTRAINT "funding_rounds_decision_status_check" CHECK (length(btrim("funding_rounds"."decision_status")) > 0),
 	CONSTRAINT "funding_rounds_criteria_version_check" CHECK ("funding_rounds"."criteria_version" > 0)
 );
@@ -867,19 +867,19 @@ CREATE TRIGGER begin_recording AFTER INSERT ON material_versions FOR EACH ROW EX
 CREATE TRIGGER begin_recording AFTER INSERT ON assessment_versions FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
 CREATE TRIGGER begin_recording AFTER INSERT ON ai_reviews FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
 --> statement-breakpoint
-CREATE FUNCTION grantmaking_preserve_version() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+CREATE FUNCTION grantmaking_preserve_version() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF TG_TABLE_NAME = 'criteria_version_items' THEN
-      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM criteria_versions
+      SELECT public.merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM public.criteria_versions
         WHERE round_id = NEW.round_id AND version = NEW.version;
     ELSIF TG_TABLE_NAME IN ('material_version_answers', 'material_version_evidence') THEN
-      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM material_versions
+      SELECT public.merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM public.material_versions
         WHERE case_id = NEW.case_id AND version = NEW.material_version;
     ELSIF TG_TABLE_NAME = 'assessment_version_observations' THEN
-      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM assessment_versions
+      SELECT public.merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM public.assessment_versions
         WHERE case_id = NEW.case_id AND assessment_id = NEW.assessment_id AND version = NEW.version;
     END IF;
     IF owner_exists IS NOT TRUE THEN
@@ -889,9 +889,9 @@ BEGIN
   END IF;
   IF TG_OP = 'DELETE' THEN
     IF TG_TABLE_NAME IN ('criteria_versions', 'criteria_version_items') THEN
-      SELECT EXISTS (SELECT 1 FROM funding_rounds WHERE id = OLD.round_id) INTO owner_exists;
+      SELECT EXISTS (SELECT 1 FROM public.funding_rounds WHERE id = OLD.round_id) INTO owner_exists;
     ELSE
-      SELECT EXISTS (SELECT 1 FROM application_cases WHERE id = OLD.case_id) INTO owner_exists;
+      SELECT EXISTS (SELECT 1 FROM public.application_cases WHERE id = OLD.case_id) INTO owner_exists;
     END IF;
     IF NOT owner_exists THEN
       RETURN OLD;
@@ -918,7 +918,7 @@ CREATE TRIGGER committee_decision_versions_immutable BEFORE UPDATE OR DELETE ON 
 CREATE TRIGGER decision_condition_confirmations_immutable BEFORE UPDATE OR DELETE
   ON decision_condition_confirmations FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 --> statement-breakpoint
-CREATE FUNCTION preserve_assessment_author() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION preserve_assessment_author() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NEW.author_user_id IS DISTINCT FROM OLD.author_user_id THEN RAISE EXCEPTION 'Assessment authorship is immutable'; END IF;
   RETURN NEW;
@@ -927,7 +927,7 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER assessments_author_immutable BEFORE UPDATE ON assessments FOR EACH ROW EXECUTE FUNCTION preserve_assessment_author();
 --> statement-breakpoint
-CREATE FUNCTION preserve_contact_public_id() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION preserve_contact_public_id() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NEW.public_id IS DISTINCT FROM OLD.public_id THEN RAISE EXCEPTION 'Contact public IDs are immutable'; END IF;
   RETURN NEW;
@@ -936,12 +936,12 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER contacts_public_id_immutable BEFORE UPDATE ON contacts FOR EACH ROW EXECUTE FUNCTION preserve_contact_public_id();
 --> statement-breakpoint
-CREATE FUNCTION audit_preserve_event() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION audit_preserve_event() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF TG_OP = 'DELETE' AND EXISTS (
-    SELECT 1 FROM organizations
+    SELECT 1 FROM public.organizations
     WHERE id = OLD.organization_id AND kind = 'demo'
-      AND demo_expires_at <= statement_timestamp()
+      AND demo_expires_at <= pg_catalog.statement_timestamp()
   ) THEN
     RETURN OLD;
   END IF;
@@ -960,7 +960,8 @@ CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 -- (stored text, typed words) goes through it so both sides are folded the same way.
 CREATE FUNCTION merit_search_normalize(value text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-  RETURN lower(public.unaccent('public.unaccent'::regdictionary, value));
+  SET search_path = pg_catalog, pg_temp
+  RETURN pg_catalog.lower(public.unaccent('public.unaccent'::regdictionary, value));
 --> statement-breakpoint
 CREATE INDEX funding_rounds_title_search_idx ON funding_rounds
   USING gin (merit_search_normalize(title) public.gin_trgm_ops);
@@ -969,13 +970,13 @@ CREATE INDEX application_cases_search_idx ON application_cases
   USING gin (merit_search_normalize(search_title || ' ' || search_applicant) public.gin_trgm_ops);
 --> statement-breakpoint
 -- Request context is supplied by trusted server code and lives only in its transaction.
-CREATE FUNCTION merit_scope() RETURNS jsonb LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT nullif(current_setting('merit.scope', true), '')::jsonb
+CREATE FUNCTION merit_scope() RETURNS jsonb LANGUAGE sql STABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT nullif(pg_catalog.current_setting('merit.scope', true), '')::jsonb
 $$;
 --> statement-breakpoint
 CREATE FUNCTION merit_workspace_active(kind text, expires_at timestamptz) RETURNS boolean
-LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT kind = 'standard' OR expires_at > statement_timestamp()
+LANGUAGE sql STABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT kind = 'standard' OR expires_at > pg_catalog.statement_timestamp()
 $$;
 --> statement-breakpoint
 -- The migration owner can read the membership directory without recursively invoking
@@ -1395,7 +1396,7 @@ CREATE POLICY operator_directory ON organizations FOR SELECT USING
 -- Provisioning can create only a standard organization, and demo bootstrap only a demo.
 -- The trigger runs before the row-security check, so a mismatched kind is a check
 -- failure rather than a hidden-row error.
-CREATE FUNCTION preserve_organization_kind() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION preserve_organization_kind() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   scope_kind text := public.merit_scope()->>'kind';
 BEGIN
@@ -1759,6 +1760,7 @@ DECLARE
   loses_evidence boolean := false;
 BEGIN
   IF TG_OP = 'UPDATE' AND OLD.membership_id = NEW.membership_id
+    AND NOT (OLD.access_revoked_at IS NULL AND NEW.access_revoked_at IS NOT NULL)
     AND (OLD.reviewer_user_id IS NULL OR OLD.reviewer_user_id IS NOT DISTINCT FROM NEW.reviewer_user_id) THEN
     loses_record := false;
     loses_active := OLD.status IN ('invited','accepted','submitted') AND NEW.status NOT IN ('invited','accepted','submitted');
@@ -1779,7 +1781,8 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION merit_invalidate_assignment_chats() FROM PUBLIC;
-CREATE TRIGGER assistant_assignment_revoked AFTER UPDATE OF status, membership_id, reviewer_user_id OR DELETE ON review_assignments
+CREATE TRIGGER assistant_assignment_revoked
+AFTER UPDATE OF status, membership_id, reviewer_user_id, access_revoked_at OR DELETE ON review_assignments
 FOR EACH ROW EXECUTE FUNCTION merit_invalidate_assignment_chats();
 --> statement-breakpoint
 CREATE FUNCTION merit_invalidate_disabled_user_chats() RETURNS trigger
@@ -1835,7 +1838,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
       SELECT 1 FROM public.reviewer_messages newer
       WHERE newer.assignment_id = m.assignment_id AND newer.kind = m.kind
         AND (newer.created_at, newer.id) > (m.created_at, m.id))
-    AND (m.kind = 'submission' OR (a.status = 'invited' AND a.expires_at > clock_timestamp()))
+    AND (m.kind = 'submission' OR (a.status = 'invited' AND a.expires_at > statement_timestamp()))
   ORDER BY m.id LIMIT greatest(0, least(batch_size, 100))
 $$;
 --> statement-breakpoint
@@ -1964,13 +1967,13 @@ REVOKE ALL ON FUNCTION merit_acknowledge_invitation_dispatch(text, text) FROM PU
 -- A saved run and everything under it is immutable while its application exists. Children are
 -- written with their run and never later; removal happens only with their application (an
 -- in-preparation application deleted) or their workspace.
-CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NOT EXISTS (
-      SELECT 1 FROM ai_reviews WHERE id = NEW.ai_review_id AND merit_version_is_recording(tableoid, ctid)
+      SELECT 1 FROM public.ai_reviews WHERE id = NEW.ai_review_id AND public.merit_version_is_recording(tableoid, ctid)
     ) THEN
       RAISE EXCEPTION 'Recorded AI reviews cannot be changed while their application exists' USING ERRCODE = '23514';
     END IF;
@@ -1978,9 +1981,9 @@ BEGIN
   END IF;
   IF TG_OP = 'DELETE' THEN
     IF TG_TABLE_NAME = 'ai_reviews' THEN
-      SELECT EXISTS (SELECT 1 FROM application_cases WHERE id = OLD.case_id) INTO owner_exists;
+      SELECT EXISTS (SELECT 1 FROM public.application_cases WHERE id = OLD.case_id) INTO owner_exists;
     ELSE
-      SELECT EXISTS (SELECT 1 FROM ai_reviews WHERE id = OLD.ai_review_id) INTO owner_exists;
+      SELECT EXISTS (SELECT 1 FROM public.ai_reviews WHERE id = OLD.ai_review_id) INTO owner_exists;
     END IF;
     IF NOT owner_exists THEN
       RETURN OLD;
@@ -2209,7 +2212,7 @@ CREATE TABLE "ai_provider_attempts" (
 	CONSTRAINT "ai_provider_attempts_input_check" CHECK ("ai_provider_attempts"."input_tokens" >= 0),
 	CONSTRAINT "ai_provider_attempts_output_check" CHECK ("ai_provider_attempts"."output_tokens" >= 0),
 	CONSTRAINT "ai_provider_attempts_cached_check" CHECK ("ai_provider_attempts"."cached_input_tokens" >= 0),
-	CONSTRAINT "ai_provider_attempts_cached_input_check" CHECK ("ai_provider_attempts"."cached_input_tokens" <= "ai_provider_attempts"."input_tokens")
+	CONSTRAINT "ai_provider_attempts_cached_input_check" CHECK ("ai_provider_attempts"."cached_input_tokens" IS NULL OR ("ai_provider_attempts"."input_tokens" IS NOT NULL AND "ai_provider_attempts"."cached_input_tokens" <= "ai_provider_attempts"."input_tokens"))
 );
 --> statement-breakpoint
 ALTER TABLE "ai_provider_attempts" ADD CONSTRAINT "ai_provider_attempts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -2219,7 +2222,7 @@ CREATE TABLE "ai_provider_spend" (
 	"attempt_id" uuid PRIMARY KEY NOT NULL,
 	"demo_organization_id" text,
 	"reserved_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"amount_micros" integer NOT NULL,
+	"amount_micros" bigint NOT NULL,
 	CONSTRAINT "ai_provider_spend_amount_check" CHECK ("ai_provider_spend"."amount_micros" >= 0)
 );
 --> statement-breakpoint
@@ -2385,6 +2388,7 @@ BEGIN
   DELETE FROM public.application_pdfs
   WHERE id = pdf_id
     AND attached_at IS NULL
+    AND (public.merit_scope()->>'kind') = 'workspace'
     AND uploader_id = public.merit_scope()->>'userId'
     AND organization_id IN (SELECT public.merit_workspace_ids());
   GET DIAGNOSTICS deleted_count = ROW_COUNT;

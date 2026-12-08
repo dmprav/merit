@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 import { enumCheck, nonNegativeCheck, recordedAt } from "@merit/db/schema";
 
@@ -67,7 +67,7 @@ export const aiProviderAttempts = pgTable(
     nonNegativeCheck("ai_provider_attempts_cached_check", t.cachedInputTokens),
     check(
       "ai_provider_attempts_cached_input_check",
-      sql`${t.cachedInputTokens} <= ${t.inputTokens}`,
+      sql`${t.cachedInputTokens} IS NULL OR (${t.inputTokens} IS NOT NULL AND ${t.cachedInputTokens} <= ${t.inputTokens})`,
     ),
   ],
 );
@@ -82,7 +82,7 @@ export const aiProviderSpend = pgTable(
       onDelete: "set null",
     }),
     reservedAt: recordedAt("reserved_at"),
-    amountMicros: integer("amount_micros").notNull(),
+    amountMicros: bigint("amount_micros", { mode: "bigint" }).notNull(),
   },
   (t) => [
     index("ai_provider_spend_time_idx").on(t.reservedAt),

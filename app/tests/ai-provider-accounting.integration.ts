@@ -289,7 +289,7 @@ it("settles Claude's reported cache, geography and token counts on the chat atte
       cached_input_tokens: 10,
       output_tokens: 8,
       outcome: "succeeded",
-      amount_micros: 10,
+      amount_micros: "10",
     },
   ]);
 });

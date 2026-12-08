@@ -119,6 +119,38 @@ it("retains the first outcome when settlement is repeated", async ({ db, runtime
   expect(await db.select().from(aiProviderAttempts)).toMatchObject([result]);
 });
 
+it("rejects cached tokens when the input total is unknown", async ({ db, runtime, identity }) => {
+  await prepare(runtime, identity);
+  await expect(
+    settleProviderAttempt(runtime, identity, {
+      outcome: "succeeded",
+      elapsedMs: 1,
+      cachedInputTokens: 0,
+    }),
+  ).rejects.toMatchObject({ cause: { constraint: "ai_provider_attempts_cached_input_check" } });
+  expect(await db.select().from(aiProviderAttempts)).toMatchObject([{ outcome: null }]);
+});
+
+it("stores a settlement larger than a 32-bit spend amount", async ({ db, runtime, identity }) => {
+  await prepare(runtime, identity);
+  expect(await runtime((conn) => reserveSpend(conn, identity, 1000))).toMatchObject({
+    allowed: true,
+  });
+
+  const amount = 2_147_483_648n;
+  await runtime((conn) =>
+    conn.execute(sql`
+      SELECT merit_settle_ai_provider_attempt(
+        ${identity.organizationId}, ${identity.attemptId}, 'succeeded', 1,
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL, ${amount}
+      )
+    `),
+  );
+  expect(await db.select({ amount: aiProviderSpend.amountMicros }).from(aiProviderSpend)).toEqual([
+    { amount },
+  ]);
+});
+
 it("removes the receipt on expired workspace cleanup even when a late settlement arrives", async ({
   db,
   runtime,
@@ -347,7 +379,7 @@ it("keeps unknown charges across demo deletion and releases only confirmed savin
     .select({ amount: aiProviderSpend.amountMicros, demo: aiProviderSpend.demoOrganizationId })
     .from(aiProviderSpend)
     .where(eq(aiProviderSpend.attemptId, b.attemptId));
-  expect(held).toEqual([{ amount: 1200000, demo: null }]);
+  expect(held).toEqual([{ amount: 1200000n, demo: null }]);
 });
 
 it("combines calendar-month and rolling-day limits and returns the later release time", async ({
@@ -388,7 +420,7 @@ it("charges actual usage once and surfaces an ISO retry time for a spend-limited
         sql`SELECT amount_micros FROM ai_provider_spend WHERE attempt_id = ${identity.attemptId}`,
       )
     ).rows,
-  ).toEqual([{ amount_micros: 464 }]);
+  ).toEqual([{ amount_micros: "464" }]);
   const inserted = await db.execute<{ release: string | Date }>(sql`
     INSERT INTO ai_provider_spend VALUES (gen_random_uuid(), NULL, clock_timestamp(), 5999536)
     RETURNING reserved_at + interval '24 hours' AS release`);
