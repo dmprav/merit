@@ -56,6 +56,11 @@ const keyboardComposition = defineRule({
           context.report({ node, messageId: "useHelper" });
         }
       },
+      Property(node) {
+        if (node.parent.type === "ObjectPattern" && propertyName(node) === "isComposing") {
+          context.report({ node, messageId: "useHelper" });
+        }
+      },
     };
   },
 });

@@ -1,14 +1,17 @@
 import type { ESTree } from "vite-plus/lint/plugins";
 
-export const propertyName = (member: ESTree.MemberExpression) => {
-  if (!member.computed) {
-    return member.property.name;
+export const propertyName = (
+  node: ESTree.MemberExpression | Extract<ESTree.Node, { type: "Property" }>,
+) => {
+  const key = node.type === "MemberExpression" ? node.property : node.key;
+  if (!node.computed && (key.type === "Identifier" || key.type === "PrivateIdentifier")) {
+    return key.name;
   }
-  if (member.property.type === "Literal" && typeof member.property.value === "string") {
-    return member.property.value;
+  if (key.type === "Literal" && typeof key.value === "string") {
+    return key.value;
   }
-  if (member.property.type === "TemplateLiteral" && !member.property.expressions.length) {
-    return member.property.quasis[0]?.value.cooked;
+  if (key.type === "TemplateLiteral" && !key.expressions.length) {
+    return key.quasis[0]?.value.cooked;
   }
   return undefined;
 };
