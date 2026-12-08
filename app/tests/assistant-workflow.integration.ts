@@ -1032,15 +1032,16 @@ it.for(["save", "stop"] as const)(
     let stopping: ReturnType<typeof command> | undefined;
     await database.client.query("begin");
     try {
+      // Saving and Stop arbitrate on the run row, even when other grant work holds the case.
+      await database.client.query(
+        "select run_id from ai_review_runs where organization_id = 'alder' and run_id = $1 for update",
+        [runId],
+      );
       if (first === "save") {
-        await database.client.query("select id from application_cases where id = $1 for update", [
-          applicationId,
-        ]);
         provider.release();
         await waitForLockQueue(database.client, 1);
         stopping = command({ action: "stop", id });
       } else {
-        await database.client.query("select id from organizations where id = 'alder' for update");
         stopping = command({ action: "stop", id });
         await waitForLockQueue(database.client, 1);
         provider.release();
