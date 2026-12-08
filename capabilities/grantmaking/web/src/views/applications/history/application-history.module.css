@@ -8,14 +8,15 @@
   gap: var(--space-4);
 }
 
-.section {
-  min-width: 0;
-}
-
 .comparison {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-5);
+}
+
+.comparison > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .comparison p {
@@ -32,12 +33,6 @@
   .controls {
     grid-template-columns: 1fr;
   }
-}
-
-.changes {
-  display: grid;
-  gap: var(--space-5);
-  min-width: 0;
 }
 
 .snapshots {
