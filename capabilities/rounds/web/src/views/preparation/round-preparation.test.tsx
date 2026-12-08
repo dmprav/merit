@@ -17,6 +17,7 @@ import { createPreparationData } from "../../data/preparation/workspace-data";
 import { makePreparationRound } from "../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
 import { RoundPreparation } from "./preparation-content";
+import { RoundDate } from "./round-preparation";
 
 const editRound = vi.fn<PreparationTransport["editRound"]>();
 const deleteRound = vi.fn<PreparationTransport["deleteRound"]>();
@@ -584,4 +585,28 @@ it("keeps the purpose textbox named while its label is hidden under the section 
 
   expect(screen.getByRole("textbox", { name: "Purpose" })).toBeVisible();
   expect(screen.getByText("Purpose", { selector: "label" })).toHaveAttribute("data-hidden");
+});
+
+it("heads a quick editor's picker with its title while saved drafts load", () => {
+  render(
+    <GrantmakingMessagesProvider>
+      <RoundDate
+        preparation={{
+          round,
+          ready: false,
+          editing: "meetingDate",
+          pending: false,
+          error: null,
+          draftFor: () => undefined,
+          open: vi.fn(),
+          close: vi.fn(),
+          registerEditTrigger: vi.fn(),
+          changeMeetingDate: vi.fn(),
+        }}
+      />
+    </GrantmakingMessagesProvider>,
+  );
+
+  const picker = within(screen.getByRole("dialog", { name: "Edit committee date" }));
+  expect(picker.getByRole("heading", { name: "Edit committee date", level: 3 })).toBeVisible();
 });
