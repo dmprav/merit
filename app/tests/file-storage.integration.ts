@@ -84,7 +84,10 @@ it("rejects a storage redirect without contacting its target", async () => {
     FILE_STORAGE_ENDPOINT: `http://127.0.0.1:${storageAddress.port}`,
   });
 
-  await expect(objects.get(`files/${randomUUID()}`, 0)).rejects.toThrow();
+  await expect(objects.get(`files/${randomUUID()}`, 0)).rejects.toHaveProperty(
+    "cause.message",
+    expect.stringMatching(/\bredirect\b/iu),
+  );
   expect(storageRequests).toBe(1);
   expect(targetRequests).toBe(0);
 });
