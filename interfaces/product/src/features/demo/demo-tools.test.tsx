@@ -94,6 +94,7 @@ it("opens each chapter in display order with its sentence and the meeting date",
   // A chapter the guide gains must be described here too.
   expect(demoGuideChapterIds).toEqual(Object.keys(chapters));
 
+  expect(within(dialog).getByText(/You’re preparing funding recommendations/)).toBeVisible();
   expect(within(dialog).getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
   expect(
     within(dialog).getByText(
@@ -165,6 +166,7 @@ it("recovers the chapters after a failed readDemo call", async () => {
     "We couldn’t load the suggested tasks",
   );
   expect(within(dialog).queryByRole("list")).toBeNull();
+  expect(within(dialog).getByRole("button", { name: "Reset demo" })).toBeEnabled();
 
   await user.click(within(dialog).getByRole("button", { name: "Try again" }));
 

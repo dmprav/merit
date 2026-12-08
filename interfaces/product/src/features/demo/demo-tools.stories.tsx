@@ -59,39 +59,7 @@ export const Open: StoryObj<typeof meta> = {
     await userEvent.click(guide);
 
     const dialog = await body.findByRole("dialog", { name: "Demo guide" });
-    await waitFor(() =>
-      expect(within(dialog).getByText(/You’re preparing funding recommendations/)).toBeVisible(),
-    );
-    await expect(
-      within(dialog).getByRole("heading", { name: "Before the committee meets" }),
-    ).toBeVisible();
-    await expect(
-      await within(dialog).findByText(
-        "Dana Reed prepared this round and is now on leave, so you’re taking it to the committee on 26 January 2027.",
-      ),
-    ).toBeVisible();
-    await expect(await within(dialog).findByRole("link", { name: "What changed" })).toHaveAttribute(
-      "href",
-      "/app/demo-example/applications/workshop-example?tab=reviews",
-    );
-    await expect(within(dialog).getByText(/rose from €18,000 to €22,000/)).toBeVisible();
-    await expect(within(dialog).getByRole("link", { name: "A cited AI reading" })).toHaveAttribute(
-      "href",
-      "/app/demo-example/applications/ride-example?tab=reviews",
-    );
-    await expect(
-      within(dialog).getByRole("link", { name: "Commit within budget" }),
-    ).toHaveAttribute("href", "/app/demo-example/applications/choir-example?tab=reviews");
-    await expect(within(dialog).getByText(/already commits €24,000/)).toBeVisible();
-    await expect(within(dialog).getByRole("link", { name: "See the trail" })).toHaveAttribute(
-      "href",
-      "/app/demo-example/activity",
-    );
-    await expect(within(dialog).getByText(/Every prepared change keeps its author/)).toBeVisible();
-    await expect(
-      within(dialog).getByRole("link", { name: "How last round closed" }),
-    ).toHaveAttribute("href", "/app/demo-example/rounds/ended-round-example");
-    await expect(within(dialog).getByText(/committed €26,000 of €40,000/)).toBeVisible();
+    await waitFor(() => expect(within(dialog).getByRole("list")).toBeVisible());
     await expect(
       within(dialog).getByText(`Demo expires ${formatTimestamp(workspace.demoExpiresAt, "en-GB")}`),
     ).toBeVisible();
@@ -109,11 +77,9 @@ export const TasksUnavailable: StoryObj<typeof meta> = {
     await userEvent.click(trigger);
     const dialog = await body.findByRole("dialog", { name: "Demo guide" });
 
-    await expect(await within(dialog).findByRole("status")).toHaveTextContent(
-      "We couldn’t load the suggested tasks",
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Try again" })).toBeVisible(),
     );
-    await expect(within(dialog).getByRole("button", { name: "Try again" })).toBeEnabled();
-    await expect(within(dialog).getByRole("button", { name: "Reset demo" })).toBeEnabled();
   },
 };
 
@@ -130,14 +96,9 @@ export const MissingExample: StoryObj<typeof meta> = {
     await userEvent.click(trigger);
     const dialog = await body.findByRole("dialog", { name: "Demo guide" });
 
-    await expect(
-      await within(dialog).findByRole("link", { name: "Explore funding rounds" }),
-    ).toHaveAttribute("href", "/app/demo-example/rounds");
-    await expect(within(dialog).queryByRole("link", { name: "A cited AI reading" })).toBeNull();
-    await waitFor(() => expect(within(dialog).getByText("A cited AI reading")).toBeVisible());
-    await expect(within(dialog).getByText(/The prepared AI review quotes/)).toBeVisible();
-    await expect(within(dialog).getByRole("link", { name: "What changed" })).toBeVisible();
-    await expect(within(dialog).getByRole("link", { name: "Commit within budget" })).toBeVisible();
+    await waitFor(() =>
+      expect(within(dialog).getByRole("link", { name: "Explore funding rounds" })).toBeVisible(),
+    );
   },
 };
 
