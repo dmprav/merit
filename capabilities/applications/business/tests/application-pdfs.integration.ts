@@ -17,6 +17,7 @@ import {
 import { reclaimApplicationFiles } from "@merit/applications/server/maintenance";
 import { requireMaintenanceDatabase, withDatabase } from "@merit/db";
 import { actor } from "@merit/organizations/testing/workspace";
+import { createFundingRound } from "@merit/rounds/server";
 
 import { applicationTest as it, noApplicationWork } from "./application-test";
 import { readPersistedApplication } from "./persisted-application";
@@ -74,6 +75,12 @@ it("claims creation uploads once in the same transaction and retains each versio
     title: "Soup kitchen",
     pdfs: [pdf],
   };
+  expect(
+    await createFundingApplication(db, actor, {
+      ...input,
+      pdfs: [{ ...pdf, byteLength: pdf.byteLength + 1 }],
+    }),
+  ).toEqual({ status: "invalid", error: "invalid_application" });
   const created = await createFundingApplication(db, actor, input);
   assert(created.status === "ok");
   expect(await createFundingApplication(db, actor, input)).toEqual(created);
@@ -161,26 +168,92 @@ it("rejects forged metadata and files staged for other managers or cases", async
     change: { action: "save_content", content: { pdfs: [pdf] } },
   } as const;
 
-  const attach = (user: typeof actor, caseId: string, filename: string) =>
+  const attach = (user: typeof actor, caseId: string, file = pdf) =>
     editFundingApplication(
       db,
       user,
       {
         ...command,
         publicId: caseId,
-        change: { ...command.change, content: { pdfs: [{ ...pdf, filename }] } },
+        change: { ...command.change, content: { pdfs: [file] } },
       },
       noApplicationWork,
     );
 
   const other = { userId: "birch-manager" };
   expect(await readManagerApplicationPdf(db, other, { ...target, id: pdf.id })).toBeNull();
-  expect(await attach(other, first.publicId, pdf.filename)).toMatchObject({ status: "invalid" });
-  expect(await attach(actor, second.publicId, pdf.filename)).toMatchObject({ status: "invalid" });
-  expect(await attach(actor, first.publicId, "Wrong.pdf")).toMatchObject({ status: "invalid" });
-  expect(await attach(actor, first.publicId, pdf.filename)).toMatchObject({ status: "ok" });
+  expect(await attach(other, first.publicId)).toMatchObject({ status: "invalid" });
+  expect(await attach(actor, second.publicId)).toMatchObject({ status: "invalid" });
+  expect(await attach(actor, first.publicId, { ...pdf, filename: "Wrong.pdf" })).toMatchObject({
+    status: "invalid",
+  });
+  expect(await attach(actor, first.publicId, { ...pdf, byteLength: pdf.byteLength + 1 })).toEqual({
+    status: "invalid",
+    error: "invalid_application",
+  });
+  expect(await attach(actor, first.publicId)).toMatchObject({ status: "ok" });
   expect(await readManagerApplicationPdf(db, other, { ...target, id: pdf.id })).toMatchObject({
     filename: pdf.filename,
+  });
+  expect(
+    await readManagerApplicationPdf(db, other, {
+      ...target,
+      applicationId: second.publicId,
+      id: pdf.id,
+    }),
+  ).toBeNull();
+});
+
+it("rejects PDFs from another round when creating or editing an application", async ({
+  db,
+  database,
+  rounds,
+  applications,
+}) => {
+  const { workspaceSlug, publicId: roundId } = rounds.pageInput;
+  const otherRound = await createFundingRound(db, actor, {
+    workspaceSlug,
+    requestId: randomUUID(),
+    title: "Another round",
+  });
+  assert(otherRound.status === "ok");
+  const stagedForCreation = await stage(
+    db,
+    { workspaceSlug, roundId: otherRound.publicId },
+    upload("Creation budget.pdf"),
+  );
+  const application = await applications.createApplication("Proposal to edit");
+  const stagedForEdit = await stage(
+    db,
+    { workspaceSlug, applicationId: application.publicId },
+    upload("Amended budget.pdf"),
+  );
+  // Keep the case the same so the edit must reject the PDF based on its stored round.
+  await database.client.query("UPDATE application_pdfs SET round_id = $1 WHERE id = $2", [
+    otherRound.publicId,
+    stagedForEdit.id,
+  ]);
+
+  const created = await createFundingApplication(db, actor, {
+    workspaceSlug,
+    publicId: roundId,
+    requestId: randomUUID(),
+    title: "New proposal",
+    pdfs: [stagedForCreation],
+  });
+  const edited = await editFundingApplication(
+    db,
+    actor,
+    {
+      ...application,
+      expectedRevision: 0,
+      change: { action: "save_content", content: { pdfs: [stagedForEdit] } },
+    },
+    noApplicationWork,
+  );
+  expect({ created, edited }).toEqual({
+    created: { status: "invalid", error: "invalid_application" },
+    edited: { status: "invalid", error: "invalid_application" },
   });
 });
 
