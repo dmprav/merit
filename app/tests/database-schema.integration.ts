@@ -1,10 +1,30 @@
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { assert, expect, test } from "vite-plus/test";
 
-import { materialVersions } from "@merit/applications/schema";
-import { organizations } from "@merit/organizations/schema";
+import {
+  applicationCases,
+  applicationPdfs,
+  materialVersions,
+  pendingFileDeletions,
+} from "@merit/applications/schema";
+import {
+  assistantActions,
+  assistantMessageCitations,
+  assistantSources,
+} from "@merit/assistant/schema";
+import { committeeDecisionVersions, decisionConditionConfirmations } from "@merit/decisions/schema";
+import { memberships, organizations } from "@merit/organizations/schema";
 import { publicIdSchema } from "@merit/public-id";
 import { recommendationVersions } from "@merit/recommendations/schema";
+import { reviewAssignments } from "@merit/reviews/participation-schema";
+import {
+  aiReviewRunLeases,
+  aiReviewRuns,
+  aiReviews,
+  assessments,
+  assessmentVersions,
+  reviewRequests,
+} from "@merit/reviews/schema";
 import { fundingRounds } from "@merit/rounds/schema";
 import { databaseTest as it } from "@merit/test-support/database";
 
@@ -172,6 +192,52 @@ it("enforces SQL CHECK constraints on status, kind, role, and delivery columns",
   `);
 
   expect(uncheckedColumns.rows).toEqual([]);
+});
+
+it("installs the declared grant and assistant constraints and indexes in the baseline", async ({
+  database,
+}) => {
+  const { rows } = await database.client.query<{ table_name: string; name: string }>(`
+    SELECT c.relname AS table_name, con.conname AS name
+    FROM pg_constraint con
+    JOIN pg_class c ON c.oid = con.conrelid
+    WHERE con.connamespace = 'public'::regnamespace
+    UNION ALL
+    SELECT tablename, indexname FROM pg_indexes WHERE schemaname = 'public'
+  `);
+  const installed = new Set(rows.map(({ table_name, name }) => `${table_name}.${name}`));
+  const tables = [
+    applicationCases,
+    applicationPdfs,
+    pendingFileDeletions,
+    assistantActions,
+    assistantMessageCitations,
+    assistantSources,
+    committeeDecisionVersions,
+    decisionConditionConfirmations,
+    memberships,
+    aiReviewRuns,
+    aiReviews,
+    aiReviewRunLeases,
+    reviewAssignments,
+    reviewRequests,
+    assessments,
+    assessmentVersions,
+  ];
+  const declared = tables.flatMap((table) => {
+    const config = getTableConfig(table);
+    // PostgreSQL truncates these ASCII identifiers at 63 bytes.
+    return [
+      ...config.checks.map(({ name }) => name),
+      ...config.uniqueConstraints.map((constraint) => constraint.getName()),
+      ...config.foreignKeys.map((key) => key.getName()),
+      ...config.indexes.map(({ config: index }) => index.name),
+    ]
+      .filter((name) => name !== undefined)
+      .map((name) => `${config.name}.${name.slice(0, 63)}`);
+  });
+
+  expect(declared.filter((name) => !installed.has(name))).toEqual([]);
 });
 
 test.each([

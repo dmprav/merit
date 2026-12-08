@@ -1,13 +1,28 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { assert, describe, expect, vi } from "vite-plus/test";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
+import { assert, describe, expect, test, vi } from "vite-plus/test";
 
 import { sha256Hex } from "@merit/crypto";
 import { withDatabase } from "@merit/db";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
 
+import { accessRequests } from "../src/server/persistence/access-request-schema";
+import { invitations } from "../src/server/persistence/schema";
 import { invitationTest } from "./invitation-test";
+
+test("declares canonical emails for invitations and access requests", () => {
+  for (const table of [accessRequests, invitations]) {
+    const { name, checks } = getTableConfig(table);
+    const normalized = checks.find((check) => check.name === `${name}_email_check`);
+    assert(normalized);
+    const email = `"${name}"."email"`;
+    expect(new PgDialect().sqlToQuery(normalized.value).sql).toBe(
+      `${email} = lower(btrim(${email}))`,
+    );
+  }
+});
 
 const it = invitationTest.extend(
   "provisioning",
