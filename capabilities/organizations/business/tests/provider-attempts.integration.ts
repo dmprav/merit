@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
-import { assert, expect } from "vite-plus/test";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
+import { assert, expect, test } from "vite-plus/test";
 
 import { removeDemoAudit } from "@merit/audit/server/demo";
 import { withDatabase, type Database, type DatabaseRunner } from "@merit/db";
@@ -78,6 +79,21 @@ const result = {
   returnedModel: "gpt-4.1-2025-04-14",
   requestId: "req_123",
 } as const;
+
+test("generates the cached-token invariant and bigint spend in Drizzle", () => {
+  const { checks } = getTableConfig(aiProviderAttempts);
+  const check = checks.find(
+    (candidate) => candidate.name === "ai_provider_attempts_cached_input_check",
+  );
+  assert(check);
+  const cached = '"ai_provider_attempts"."cached_input_tokens"';
+  const input = '"ai_provider_attempts"."input_tokens"';
+
+  expect(new PgDialect().sqlToQuery(check.value).sql).toBe(
+    `${cached} IS NULL OR (${input} IS NOT NULL AND ${cached} <= ${input})`,
+  );
+  expect(aiProviderSpend.amountMicros.getSQLType()).toBe("bigint");
+});
 
 it("prepares one pending receipt per attempt with unknown usage", async ({
   db,

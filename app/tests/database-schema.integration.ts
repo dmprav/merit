@@ -1,7 +1,11 @@
-import { expect, test } from "vite-plus/test";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
+import { assert, expect, test } from "vite-plus/test";
 
+import { materialVersions } from "@merit/applications/schema";
 import { organizations } from "@merit/organizations/schema";
 import { publicIdSchema } from "@merit/public-id";
+import { recommendationVersions } from "@merit/recommendations/schema";
+import { fundingRounds } from "@merit/rounds/schema";
 import { databaseTest as it } from "@merit/test-support/database";
 
 it("generates public IDs accepted by the shared contract", async ({ database }) => {
@@ -168,6 +172,33 @@ it("enforces SQL CHECK constraints on status, kind, role, and delivery columns",
   `);
 
   expect(uncheckedColumns.rows).toEqual([]);
+});
+
+test.each([
+  {
+    table: fundingRounds,
+    column: fundingRounds.budgetMinorUnits,
+    constraint: "funding_rounds_budget_check",
+  },
+  {
+    table: materialVersions,
+    column: materialVersions.requestedMinorUnits,
+    constraint: "material_requested_check",
+  },
+  {
+    table: recommendationVersions,
+    column: recommendationVersions.allocationMinorUnits,
+    constraint: "recommendation_allocation_check",
+  },
+])("generates a nonnegative, NaN-rejecting Drizzle CHECK for $constraint", (entry) => {
+  const { checks, name } = getTableConfig(entry.table);
+  const check = checks.find((candidate) => candidate.name === entry.constraint);
+  assert(check);
+  const qualifiedColumn = `"${name}"."${entry.column.name}"`;
+
+  expect(new PgDialect().sqlToQuery(check.value).sql).toContain(
+    `${qualifiedColumn} >= 0 AND ${qualifiedColumn} <> 'NaN'`,
+  );
 });
 
 it("stores committed money as constrained numeric(30,0) minor units and checks currency columns", async ({
