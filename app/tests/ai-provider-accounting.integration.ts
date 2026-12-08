@@ -7,7 +7,11 @@ import { afterEach, assert, expect, vi } from "vite-plus/test";
 import type { DatabaseRunner } from "@merit/db";
 import { setWorkspaceAiConsent } from "@merit/organizations/server/ai-consent";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
-import { createReviewService, executeAiReviewRun } from "@merit/reviews/server";
+import {
+  createReviewService,
+  executeAiReviewRun,
+  settleInterruptedAiReviewRun,
+} from "@merit/reviews/server";
 import { aiReviewTest as it, questionId } from "@merit/reviews/testing/ai-review";
 import { setErrorReporter } from "@merit/telemetry/errors";
 import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
@@ -63,6 +67,20 @@ const deferred = <T>() => {
   });
   return { promise, resolve };
 };
+
+const failDispatch =
+  (runtime: DatabaseRunner, calls: () => number): DatabaseRunner =>
+  (operation) =>
+    runtime((db) =>
+      db.transaction(async (tx) => {
+        const callsBefore = calls();
+        const value = await operation(tx);
+        if (calls() > callsBefore) {
+          throw new Error("Handoff commit failed");
+        }
+        return value;
+      }),
+    );
 
 const rejectedTraceExport = async () => {
   const batches: string[] = [];
@@ -487,29 +505,24 @@ it("settles the provider response even when the dispatch transaction rolls back"
   vi.stubGlobal("fetch", fetch);
   setErrorReporter(() => {});
 
-  const failingDispatch: typeof runtime = (operation) =>
-    runtime((db) =>
-      db.transaction(async (tx) => {
-        const callsBefore = fetch.mock.calls.length;
-        const value = await operation(tx);
-        if (fetch.mock.calls.length > callsBefore) {
-          throw new Error("Handoff commit failed");
-        }
-        return value;
-      }),
-    );
+  const failingDispatch = failDispatch(runtime, () => fetch.mock.calls.length);
+  const work = { organizationId: "alder", runId };
 
   await expect(
-    executeAiReviewRun(
-      failingDispatch,
-      { organizationId: "alder", runId },
-      {
-        reviewer,
-        prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
-      },
-    ),
+    executeAiReviewRun(failingDispatch, work, {
+      reviewer,
+      prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
+    }),
   ).rejects.toThrow("Handoff commit failed");
   expect(fetch).toHaveBeenCalledOnce();
+  // The workflow fences a failed handoff in its settlement activity.
+  await settleInterruptedAiReviewRun(runtime, work);
+  expect(
+    await createReviewService({ database: runtime, reviewer }).getAiReviewRun(actor, {
+      ...address,
+      runId,
+    }),
+  ).toMatchObject({ run: { state: "unconfirmed" } });
   expect(
     (
       await database.client.query(
@@ -526,6 +539,35 @@ it("settles the provider response even when the dispatch transaction rolls back"
       amount_micros: 2560,
     },
   ]);
+});
+
+it("clears the assistant claim when the handoff rolls back after sending", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { runtime } = await aiReviewSetup();
+  const fetch = vi.fn(async () => completion("An answer from the failed handoff."));
+  vi.stubGlobal("fetch", fetch);
+  const { turns, store, chat } = await assistant(
+    failDispatch(runtime, () => fetch.mock.calls.length),
+  );
+  const address = [actor, workspaceSlug, chat.id] as const;
+  await turns.start(...address, { message: "Say hello." });
+
+  await turns.advance(...address);
+
+  expect(fetch).toHaveBeenCalledOnce();
+  const row = await store.read(...address);
+  expect(row?.status).toBe("failed");
+  expect(row?.state.modelAttempt).toBeUndefined();
+  expect(row?.state.messages).toEqual([{ role: "user", text: "Say hello." }]);
+  expect(await turns.advance(...address)).toBe("finished");
+  const { rows } = await database.client.query(
+    `SELECT p.outcome, s.amount_micros FROM ai_provider_attempts p
+     JOIN ai_provider_spend s USING (attempt_id) WHERE p.conversation_id = $1`,
+    [chat.id],
+  );
+  expect(rows).toEqual([{ outcome: "succeeded", amount_micros: 2560 }]);
 });
 
 it("records a distinct attempt for an assistant step reclaimed after lease expiry", async ({

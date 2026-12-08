@@ -192,7 +192,6 @@ const settleModelReply = async (
     }
     return await settleDecision(access, id, decision, provider);
   } catch (error) {
-    await handoff?.committed();
     await settleAttempt(access, id, "conversation", ({ state }) => failModelAttempt(state, error));
     return false;
   }
