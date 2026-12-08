@@ -19,7 +19,7 @@ const workspace = {
   slug: "demo-example",
   name: "Alder Foundation",
   kind: "demo" as const,
-  demoExpiresAt: "2027-01-25T12:00:00.000Z",
+  demoExpiresAt: "2027-01-26T03:00:00.000Z",
   canWorkOnGrants: true,
   canViewTeam: true,
 };
@@ -76,6 +76,16 @@ const openGuide = async () => {
   await user.click(await screen.findByRole("button", { name: "Demo guide" }));
   return { user, dialog: await screen.findByRole("dialog", { name: "Demo guide" }) };
 };
+
+it("shows the demo expiry date and time in the viewer's time zone", async () => {
+  const resolved = new Intl.DateTimeFormat().resolvedOptions();
+  using zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+  zone.mockReturnValue({ ...resolved, timeZone: "America/Los_Angeles" });
+
+  const { dialog } = await openGuide();
+
+  expect(within(dialog).getByText("Demo expires 25 Jan 2027, 19:00")).toBeVisible();
+});
 
 it("opens each chapter in display order with its sentence and the meeting date", async () => {
   const { dialog } = await openGuide();

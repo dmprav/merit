@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, mocked, waitFor, within } from "storybook/test";
 
+import { formatTimestamp } from "@merit/i18n/format";
 import { PageHeader } from "@merit/ui/page-header";
 
 import { demoGuide, readyDemo } from "../../../tests/demo-guide";
@@ -15,7 +16,7 @@ const workspace = {
   slug: "demo-example",
   name: "Alder Foundation",
   kind: "demo" as const,
-  demoExpiresAt: "2027-01-25T12:00:00.000Z",
+  demoExpiresAt: "2027-01-26T03:00:00.000Z",
   canWorkOnGrants: true,
   canViewTeam: true,
 };
@@ -91,7 +92,9 @@ export const Open: StoryObj<typeof meta> = {
       within(dialog).getByRole("link", { name: "How last round closed" }),
     ).toHaveAttribute("href", "/app/demo-example/rounds/ended-round-example");
     await expect(within(dialog).getByText(/committed €26,000 of €40,000/)).toBeVisible();
-    await expect(within(dialog).getByText("Demo expires 25 January 2027")).toBeVisible();
+    await expect(
+      within(dialog).getByText(`Demo expires ${formatTimestamp(workspace.demoExpiresAt, "en-GB")}`),
+    ).toBeVisible();
   },
 };
 

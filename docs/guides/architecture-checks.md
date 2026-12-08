@@ -262,7 +262,9 @@ Production feature views use [`Timestamp` and `CalendarDate`](../../foundation/u
 for standalone times and dates, and [`useFormat`](../../foundation/i18n/src/format.ts)
 for values in translated sentences. The architecture lint checks direct `Date`
 locale formatting calls in `views/`, including computed method names that
-TypeScript resolves to a single string literal.
+TypeScript resolves to a single string literal. It also flags `...At.slice(0, 10)`
+when passed to a calendar date formatter. That slice uses the UTC day, which
+can differ from the viewer's day.
 
 Feature privacy within one interface package, the meaning of an operation's
 interface, and abstraction level inside functions remain review decisions. Use the

@@ -357,6 +357,39 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       );
     });
 
+    test("rejects formatting UTC date slices of instants as calendar dates", async () => {
+      const report = await check(
+        {
+          "interfaces/product/src/features/demo/views/probe.ts": `
+            export const expiry = formatCalendarDate(workspace.demoExpiresAt.slice(0, 10), formatLocale);
+          `,
+          "capabilities/reviews/web/src/views/ai-review/probe.ts": `
+            export const selectedRun = calendarDate(selected.recordedAt.slice(0, 10));
+            export const reviewRun = calendarDate(review.recordedAt.slice(0, 10));
+            export const latestRun = calendarDate(latest.recordedAt.slice(0, 10));
+            export const recorded = format.calendarDate(recordedAt.slice(0, 10));
+          `,
+        },
+        "Use useFormat().timestamp or Timestamp to format an instant in the viewer's time zone.",
+      );
+      expect(
+        report.diagnostics.filter(
+          ({ code }) => code === "merit-architecture(feature-view-date-formatting)",
+        ),
+      ).toHaveLength(5);
+
+      await check({
+        [source]: `
+          export const committee = calendarDate(guide.meetingDate);
+          export const day = formatCalendarDate(guide.meetingDate.slice(0, 10), formatLocale);
+          export const time = timestamp(recordedAt);
+          export const suffix = calendarDate(recordedAt.slice(1, 11));
+        `,
+        "interfaces/emails/src/features/probe/views/detail.ts":
+          "export const value = formatCalendarDate(workspace.demoExpiresAt.slice(0, 10), formatLocale);",
+      });
+    });
+
     test("allows locale formatting for numbers and arrays and leaves dynamic keys alone", async () => {
       await check({
         [source]: `

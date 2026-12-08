@@ -1,13 +1,13 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { formatCalendarDate } from "@merit/dates";
 import {
   demoGuideChapterIds,
   type DemoGuide as DemoGuideData,
   type DemoGuideChapterId,
 } from "@merit/grantmaking/api";
 import { useLocaleSettings } from "@merit/i18n";
+import { useFormat } from "@merit/i18n/format";
 import { decodeMoney, formatMoney, type MoneyData } from "@merit/money";
 import { Button } from "@merit/ui/button";
 import { ConfirmationDialog } from "@merit/ui/confirmation-dialog";
@@ -188,7 +188,7 @@ const DemoGuide = ({
   close: () => void;
 }) => {
   const { t } = useTranslation(["web", "fundingRounds", "common"]);
-  const { formatLocale } = useLocaleSettings();
+  const { calendarDate, timestamp } = useFormat();
   const missing =
     guide && demoGuideChapterIds.some((id) => guide.chapters[id].destination === null);
   return (
@@ -196,9 +196,7 @@ const DemoGuide = ({
       {workspace.demoExpiresAt && (
         <div className={styles.expiry}>
           <Text as="p" variant="caption">
-            {t("demoWorkspace.expires", {
-              date: formatCalendarDate(workspace.demoExpiresAt.slice(0, 10), formatLocale),
-            })}
+            {t("demoWorkspace.expires", { date: timestamp(workspace.demoExpiresAt) })}
           </Text>
         </div>
       )}
@@ -210,7 +208,7 @@ const DemoGuide = ({
             <p>
               {guide?.meetingDate
                 ? t("fundingRounds:demoGuide.opening", {
-                    meetingDate: formatCalendarDate(guide.meetingDate, formatLocale),
+                    meetingDate: calendarDate(guide.meetingDate),
                   })
                 : t("fundingRounds:demoGuide.openingUndated")}
             </p>
