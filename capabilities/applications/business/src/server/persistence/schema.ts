@@ -292,6 +292,9 @@ export const applicationPdfs = pgTable(
     index("application_pdfs_round_idx").on(t.organizationId, t.roundId, t.caseId),
     index("application_pdfs_case_idx").on(t.organizationId, t.caseId),
     index("application_pdfs_uploader_idx").on(t.uploaderId),
+    index("application_pdfs_staged_idx")
+      .on(t.organizationId, t.createdAt)
+      .where(sql`${t.attachedAt} IS NULL`),
     check("application_pdfs_filename_check", sql`length(btrim(${t.filename})) BETWEEN 1 AND 255`),
     check("application_pdfs_size_check", sql`${t.byteLength} BETWEEN 1 AND 25000000`),
     check("application_pdfs_digest_check", sql`${t.sha256} ~ '^[a-f0-9]{64}$'`),
@@ -316,5 +319,8 @@ export const pendingFileDeletions = pgTable(
     objectKey: text("object_key").primaryKey(),
     enqueuedAt: recordedAt("enqueued_at"),
   },
-  (t) => [check("pending_file_deletions_key_check", applicationFileKey(t.objectKey))],
+  (t) => [
+    index("pending_file_deletions_queue_idx").on(t.enqueuedAt, t.objectKey),
+    check("pending_file_deletions_key_check", applicationFileKey(t.objectKey)),
+  ],
 );

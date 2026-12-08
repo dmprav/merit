@@ -94,6 +94,9 @@ export const assistantConversations = pgTable(
     index("assistant_conversations_running_idx")
       .on(table.id)
       .where(sql`${table.status} = 'running'`),
+    index("assistant_conversations_user_running_idx")
+      .on(table.userId)
+      .where(sql`${table.status} = 'running'`),
   ],
 );
 
@@ -188,7 +191,7 @@ export const assistantDependencies = pgTable(
       sql`(${table.kind} = 'assignment') = (${table.assignmentId} IS NOT NULL) AND (${table.kind} = 'assignment') = (${table.evidence} IS NOT NULL) AND (${table.active} IS NULL OR (${table.kind} = 'assignment' AND ${table.active}))`,
     ),
     index("assistant_dependencies_assignment_idx")
-      .on(table.assignmentId)
+      .on(table.assignmentId, table.conversationId)
       .where(sql`${table.assignmentId} IS NOT NULL`),
   ],
 );

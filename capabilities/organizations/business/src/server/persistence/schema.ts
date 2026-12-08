@@ -38,7 +38,7 @@ export const invitations = pgTable(
     index("organization_invitations_dispatch_idx")
       .on(table.id)
       .where(sql`${table.dispatchCiphertext} IS NOT NULL`),
-    index("organization_invitations_organization_idx").on(table.organizationId),
+    index("organization_invitations_organization_idx").on(table.organizationId, table.createdAt),
     index("organization_invitations_invited_by_idx").on(table.invitedBy),
     index("organization_invitations_accepted_by_idx").on(table.acceptedBy),
     // Expired unclosed invitations keep their slot until Resend or Replace revokes them.

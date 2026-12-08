@@ -50,6 +50,9 @@ export const organizations = pgTable(
     index("organizations_standard_name_idx")
       .on(table.name, table.id)
       .where(sql`${table.kind} = 'standard'`),
+    index("organizations_demo_expiry_idx")
+      .on(table.demoExpiresAt)
+      .where(sql`${table.kind} = 'demo'`),
   ],
 );
 
@@ -84,6 +87,7 @@ export const memberships = pgTable(
       foreignColumns: [appUsers.id],
     }),
     index("memberships_user_id_idx").on(table.userId),
+    index("memberships_organization_id_idx").on(table.organizationId, table.id),
     enumCheck("memberships_role_check", table.role, membershipRoles),
     check(
       "memberships_access_check",
@@ -121,9 +125,6 @@ export const providerAdmissions = pgTable(
     // The target of a lease's tenant-scoped foreign key.
     unique("provider_admissions_owner_key").on(table.organizationId, table.id),
     index("provider_admissions_started_idx").on(table.organizationId, table.startedAt),
-    index("provider_admissions_open_idx")
-      .on(table.organizationId)
-      .where(sql`${table.finishedAt} IS NULL`),
     index("provider_admissions_user_idx").on(table.userId),
   ],
 );
