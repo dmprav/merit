@@ -29,10 +29,7 @@ export const insertRun = async (
   {
     provenance,
     ...run
-  }: Omit<
-    typeof aiReviewRuns.$inferInsert,
-    "recordedAt" | "provenanceInterface" | "provenanceClientId"
-  > & {
+  }: Omit<typeof aiReviewRuns.$inferInsert, "provenanceInterface" | "provenanceClientId"> & {
     provenance: Provenance;
   },
 ) => {
@@ -44,7 +41,7 @@ export const insertRun = async (
         ...run,
         provenanceInterface: interfaceValue,
         provenanceClientId: clientId,
-        recordedAt: sql`clock_timestamp()`,
+        recordedAt: run.recordedAt ?? sql`clock_timestamp()`,
       })
       .onConflictDoNothing()
       .returning()

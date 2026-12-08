@@ -7,7 +7,6 @@ import { Stack, Reading } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { Select } from "@merit/ui/select";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
-import { VisuallyHidden } from "@merit/ui/visually-hidden";
 
 import {
   applicationHistorySnapshots,
@@ -25,13 +24,9 @@ type ApplicationHistoryProps = {
   initialFromVersion?: number;
 };
 
-/** The history region; its heading names the region for assistive technology. */
 const HistoryFrame = ({ label, children }: { label: string; children: ReactNode }) => (
   <section className={styles.history} aria-label={label}>
-    <Stack gap={6}>
-      <VisuallyHidden as="h2">{label}</VisuallyHidden>
-      {children}
-    </Stack>
+    <Stack gap={6}>{children}</Stack>
   </section>
 );
 

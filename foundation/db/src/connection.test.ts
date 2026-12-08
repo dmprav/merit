@@ -1,3 +1,4 @@
+import type { ClientConfig, PoolConfig } from "pg";
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi, type Mock } from "vite-plus/test";
 
 import {
@@ -13,9 +14,10 @@ import {
 const openTestRequest = (connectionString: string) =>
   createRequestDatabase((operation) => withDatabase(connectionString, operation));
 
+const poolOptions = vi.hoisted(() => vi.fn<(options: PoolConfig) => void>());
 const { clients, pooledClients, poolEnd, mockDrizzle, nextConnectError } = vi.hoisted(() => {
   type FakeClientRecord = {
-    connectionString: string;
+    options: ClientConfig;
     connect: Mock<() => Promise<void>>;
     end: Mock<() => Promise<void>>;
     on: ReturnType<typeof vi.fn>;
@@ -41,7 +43,6 @@ const { clients, pooledClients, poolEnd, mockDrizzle, nextConnectError } = vi.ho
 
 vi.mock("pg", () => {
   class FakeClient {
-    connectionString: string;
     connect = vi.fn<() => Promise<void>>(async () => {
       const error = nextConnectError.current;
       if (error) {
@@ -58,10 +59,9 @@ vi.mock("pg", () => {
       return this;
     });
 
-    constructor(options: { connectionString: string }) {
-      this.connectionString = options.connectionString;
+    constructor(options: ClientConfig) {
       clients.push({
-        connectionString: options.connectionString,
+        options,
         connect: this.connect,
         end: this.end,
         on: this.on,
@@ -75,6 +75,10 @@ vi.mock("pg", () => {
   }
 
   class FakePool {
+    constructor(options: PoolConfig) {
+      poolOptions(options);
+    }
+
     end = poolEnd;
     on = vi.fn();
     async connect() {
@@ -105,6 +109,21 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+it("sets statement, lock and idle transaction timeouts on clients and pools", async () => {
+  const url = "postgres://merit:merit@localhost/merit";
+  await withDatabase(url, async () => undefined);
+  const pool = createDatabasePool(url, (_client, done) => done());
+  await pool.close();
+
+  const timeouts = {
+    statement_timeout: 10000,
+    lock_timeout: 5000,
+    idle_in_transaction_session_timeout: 15000,
+  };
+  expect(clients[0]?.options).toMatchObject(timeouts);
+  expect(poolOptions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(timeouts));
 });
 
 it("binds a maintenance check to the connection it verified", async () => {

@@ -1,1 +1,1 @@
-vp staged && vp run architecture && vp run check:complexity && vp run check:secrets:staged
+vp staged && node tooling/verification/source-directories.ts && vp run architecture && vp run check:complexity && vp run check:secrets:staged

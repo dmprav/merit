@@ -186,12 +186,16 @@ it.each([
 ])(
   "offers the appropriate follow-up actions on a $authoredBy assessment and its request",
   async ({ authorUserId, canRecord }) => {
-    const { user, data, props, rerender } = renderReview({
-      application: {
-        ...application,
-        reviews: { ...application.reviews, assessments: [{ ...assessment, authorUserId }] },
+    const { user, data, props, rerender } = renderReview(
+      {
+        application: {
+          ...application,
+          reviews: { ...application.reviews, assessments: [{ ...assessment, authorUserId }] },
+        },
       },
-    });
+      "dana",
+      followUpContacts,
+    );
     vi.mocked(data.refresh).mockImplementation(async () => {
       rerender(
         <ReviewWork
@@ -234,6 +238,25 @@ it.each([
     expect(Boolean(requestMenu.queryByRole("menuitem", { name: "Record assessment" }))).toBe(
       canRecord,
     );
+    if (canRecord) {
+      await user.keyboard("{Escape}");
+      await user.click(
+        screen.getByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Record follow-up assessment" }),
+      );
+      const form = within(await screen.findByRole("form", { name: "Record assessment" }));
+      await user.type(
+        form.getByRole("textbox", { name: "Assessment text" }),
+        "Follow-up judgment.",
+      );
+      await user.click(form.getByRole("button", { name: "Save assessment" }));
+      expect(data.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: "record", requestId: request.id }),
+        expect.anything(),
+      );
+    }
   },
 );
 
@@ -1387,15 +1410,19 @@ it("loads assignments independently of the management view before allowing manua
     manage: vi.fn(),
     refresh: vi.fn(),
   };
+  const invited = { ...request, contactId: assessment.contactId, reviewer: assessment.reviewer };
   const { user } = renderReview({
-    application: { ...application, reviews: { ...application.reviews, requests: [request] } },
+    application: { ...application, reviews: { ...application.reviews, requests: [invited] } },
     data: { draftKey, workspaceSlug: "alder", participation, save: vi.fn(), refresh: vi.fn() },
   });
-  const pending = within(screen.getByRole("article", { name: request.reviewer }));
-  const requestActions = pending.getByRole("button", {
-    name: `Request actions for ${request.reviewer}`,
+  const requestActions = screen.getByRole("button", {
+    name: `Request actions for ${invited.reviewer}`,
+  });
+  const assessmentActions = screen.getByRole("button", {
+    name: `Assessment actions for ${invited.reviewer}`,
   });
   expect(requestActions).toBeDisabled();
+  expect(assessmentActions).toBeDisabled();
   expect(screen.queryByRole("region", { name: "Reviewer access" })).not.toBeInTheDocument();
   await act(async () =>
     finish({ status: "ok", value: [{ ...reviewerPage().assignment, requestId: request.id }] }),
@@ -1406,9 +1433,90 @@ it("loads assignments independently of the management view before allowing manua
   const menu = within(await screen.findByRole("menu"));
   expect(menu.queryByRole("menuitem", { name: "Record assessment" })).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
+  await user.click(assessmentActions);
+  const assessmentMenu = within(await screen.findByRole("menu"));
+  expect(assessmentMenu.getByRole("menuitem", { name: "Edit recorded assessment" })).toBeVisible();
+  expect(
+    assessmentMenu.queryByRole("menuitem", { name: "Record follow-up assessment" }),
+  ).not.toBeInTheDocument();
+  await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Manage reviews" }));
   expect(await screen.findByText("sam@example.test")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Close review task" }));
   await user.click(screen.getByRole("button", { name: "Manage reviews" }));
   expect(participation.read).toHaveBeenCalledTimes(1);
+});
+
+it("keeps independent correction available when participation reads fail", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+  const participation: ManagerReviewerData = {
+    read: vi.fn<ManagerReviewerData["read"]>().mockRejectedValue(new Error("Offline")),
+    invite: vi.fn(),
+    manage: vi.fn(),
+    refresh: vi.fn(),
+  };
+  const pending = { ...request, contactId: assessment.contactId, reviewer: assessment.reviewer };
+  const { user } = renderReview({
+    application: { ...application, reviews: { ...application.reviews, requests: [pending] } },
+    data: { draftKey, workspaceSlug: "alder", participation, save: vi.fn(), refresh: vi.fn() },
+  });
+
+  await user.click(screen.getByRole("button", { name: "Manage reviews" }));
+  await waitForWithTimers(() =>
+    expect(
+      screen.getByRole("alertdialog", {
+        name: "The latest reviewer participation could not be loaded.",
+      }),
+    ).toBeVisible(),
+  );
+  await user.click(screen.getByRole("button", { name: "Close review task" }));
+
+  expect(
+    screen.getByRole("button", { name: `Request actions for ${pending.reviewer}` }),
+  ).toBeDisabled();
+  const assessmentActions = screen.getByRole("button", {
+    name: `Assessment actions for ${assessment.reviewer}`,
+  });
+  expect(assessmentActions).toBeEnabled();
+  await user.click(assessmentActions);
+  const menu = within(await screen.findByRole("menu"));
+  expect(
+    menu.queryByRole("menuitem", { name: "Record follow-up assessment" }),
+  ).not.toBeInTheDocument();
+  await user.click(menu.getByRole("menuitem", { name: "Edit recorded assessment" }));
+  expect(await screen.findByRole("form", { name: "Edit recorded assessment" })).toBeVisible();
+});
+
+it("disables an invited reviewer in the record picker", async () => {
+  const invited = { ...request, contactId: assessment.contactId, reviewer: assessment.reviewer };
+  let finish!: (value: Awaited<ReturnType<ManagerReviewerData["read"]>>) => void;
+  const participation: ManagerReviewerData = {
+    read: vi.fn<ManagerReviewerData["read"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    ),
+    invite: vi.fn(),
+    manage: vi.fn(),
+    refresh: vi.fn(),
+  };
+  const { user } = renderReview(
+    {
+      application: { ...application, reviews: { ...application.reviews, requests: [invited] } },
+      data: { draftKey, workspaceSlug: "alder", participation, save: vi.fn(), refresh: vi.fn() },
+    },
+    "dana",
+    followUpContacts,
+  );
+  const form = await addAssessment(user);
+  await user.click(form.getByRole("button", { name: /Select a reviewer/i }));
+  const reviewer = await screen.findByRole("option", { name: /^Sam/ });
+  expect(reviewer).toHaveAttribute("aria-disabled", "true");
+  await act(async () =>
+    finish({ status: "ok", value: [{ ...reviewerPage().assignment, requestId: invited.id }] }),
+  );
+  expect(reviewer).toHaveAttribute("aria-disabled", "true");
+  await user.click(await screen.findByRole("option", { name: /Pat Reviewer/ }));
+  expect(form.getByRole("button", { name: /Pat Reviewer/ })).toBeVisible();
 });

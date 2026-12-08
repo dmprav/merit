@@ -1,7 +1,7 @@
 import { index, integer, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 import { appUsers } from "@merit/auth/schema";
-import { positiveCheck, uuidPk } from "@merit/db/schema";
+import { normalizedEmailCheck, positiveCheck, uuidPk } from "@merit/db/schema";
 
 export const accessRequests = pgTable(
   "access_requests",
@@ -14,6 +14,7 @@ export const accessRequests = pgTable(
   },
   (table) => [
     unique("access_requests_email_key").on(table.email),
+    normalizedEmailCheck("access_requests_email_check", table.email),
     index("access_requests_reviewed_by_idx").on(table.reviewedBy),
   ],
 );

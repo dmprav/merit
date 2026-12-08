@@ -633,6 +633,9 @@ it("matches grant-work permissions for AI review visibility under row security",
 
     for (const role of membershipRoles) {
       for (const administration of administrationLevels) {
+        if (administration === "owner" && role !== "program_manager") {
+          continue;
+        }
         await database.client.query(
           "UPDATE memberships SET role = $1, administration = $2 WHERE organization_id = $3 AND user_id = $4",
           [role, administration, resource.organizationId, rita.userId],
@@ -691,6 +694,7 @@ it("keeps a saved run immutable, removing it only with its application", async (
 
   await database.client.query("DELETE FROM application_cases WHERE id = $1", [address.publicId]);
   for (const table of [
+    "ai_review_runs",
     "ai_reviews",
     "ai_review_sections",
     "ai_review_items",
@@ -702,11 +706,20 @@ it("keeps a saved run immutable, removing it only with its application", async (
 });
 
 /** Copies the saved run under a new identity, returning the new run's id. */
-const copyRun = `INSERT INTO ai_reviews (run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
-     run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units, amount_currency, reasoning)
-   SELECT gen_random_uuid(), organization_id, case_id, application_version, round_id, criteria_version, provider, model,
-     run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units, amount_currency, reasoning
-   FROM ai_reviews LIMIT 1 RETURNING id`;
+const copyRun = `
+  WITH source AS (SELECT * FROM ai_reviews LIMIT 1),
+  run AS (
+    INSERT INTO ai_review_runs (run_id, organization_id, case_id, application_version, round_id, criteria_version,
+      provider, model, user_id, provenance_interface, provenance_client_id, state)
+    SELECT gen_random_uuid(), organization_id, case_id, application_version, round_id, criteria_version,
+      provider, model, run_by_user_id, provenance_interface, provenance_client_id, 'saved'
+    FROM source RETURNING run_id
+  )
+  INSERT INTO ai_reviews (run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+    run_by_user_id, run_by_name, provenance_interface, provenance_client_id, position, amount_minor_units, amount_currency, reasoning)
+  SELECT run.run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+    run_by_user_id, run_by_name, provenance_interface, provenance_client_id, position, amount_minor_units, amount_currency, reasoning
+  FROM source CROSS JOIN run RETURNING id`;
 
 const lateQuestion = (id: string) =>
   `INSERT INTO ai_review_questions (organization_id, ai_review_id, ordinal, text) VALUES ('alder', '${id}', 9, 'Late')`;
@@ -986,6 +999,46 @@ it("accepts a review while provider slots are full and runs it once a slot opens
   await database.client.query(
     `update provider_admissions set finished_at = statement_timestamp()
      where id = (select id from provider_admissions where kind = 'assistant_step' limit 1)`,
+  );
+  await execute();
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "saved" },
+  });
+  expect(calls).toHaveLength(1);
+});
+
+it("keeps a queued run waiting while its identity has a live lease", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup();
+  const work = { organizationId: "alder", runId: randomUUID() };
+  const request = { ...address, runId: work.runId };
+  const { reviewer, calls } = stub();
+  const service = createReviewService({ database: runtime, reviewer });
+  await service.startAiReviewRun(actor, request);
+  await database.client.query(
+    `WITH admission AS (
+       INSERT INTO provider_admissions (organization_id, user_id, kind, started_at)
+       VALUES ($1, $2, 'ai_review', statement_timestamp()) RETURNING id
+     )
+     INSERT INTO ai_review_run_leases (organization_id, case_id, run_id, user_id, admission_id, claimed_at)
+     SELECT organization_id, case_id, run_id, user_id, admission.id, statement_timestamp()
+     FROM ai_review_runs CROSS JOIN admission WHERE run_id = $3`,
+    [work.organizationId, actor.userId, work.runId],
+  );
+
+  const execute = () => executeAiReviewRun(runtime, work, { reviewer });
+
+  expect(await execute()).toBe("waiting");
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "queued" },
+  });
+  expect(calls).toHaveLength(0);
+
+  await database.client.query(
+    "UPDATE ai_review_run_leases SET claimed_at = statement_timestamp() - interval '3 minutes' WHERE run_id = $1",
+    [work.runId],
   );
   await execute();
   expect(await service.getAiReviewRun(actor, request)).toMatchObject({

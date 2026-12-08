@@ -20,7 +20,7 @@ export const seedExampleContacts = async (
       id,
       organizationId,
       name: person.name,
-      email: person.email ?? "",
+      email: person.email?.trim().toLowerCase() ?? "",
       affiliation: "",
       archived: false,
       revision: 0,

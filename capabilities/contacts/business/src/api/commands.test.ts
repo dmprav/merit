@@ -10,11 +10,15 @@ const details = { name: "", email: "office@example.test", affiliation: "" };
 
 describe("contact commands", () => {
   it("accepts email-only contacts for creation and updates", () => {
-    const create = { ...address, action: "create", details };
-    const update = { ...address, action: "update", details };
+    const raw = { ...details, email: "  Office@Example.test  " };
 
-    expect(contactCommandSchema.parse(create)).toEqual(create);
-    expect(contactCommandSchema.parse(update)).toEqual(update);
+    for (const action of ["create", "update"]) {
+      expect(contactCommandSchema.parse({ ...address, action, details: raw })).toEqual({
+        ...address,
+        action,
+        details,
+      });
+    }
   });
 
   it("accepts a name without an email and trims the shared profile's text", () => {

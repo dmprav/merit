@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
 
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import { afterEach, assert, expect, vi } from "vite-plus/test";
 
 import type { DatabaseRunner } from "@merit/db";
+import { setWorkspaceAiConsent } from "@merit/organizations/server/ai-consent";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
-import { createReviewService, executeAiReviewRun } from "@merit/reviews/server";
+import {
+  createReviewService,
+  executeAiReviewRun,
+  settleInterruptedAiReviewRun,
+} from "@merit/reviews/server";
 import { aiReviewTest as it, questionId } from "@merit/reviews/testing/ai-review";
 import { setErrorReporter } from "@merit/telemetry/errors";
 import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
@@ -60,6 +67,20 @@ const deferred = <T>() => {
   });
   return { promise, resolve };
 };
+
+const failDispatch =
+  (runtime: DatabaseRunner, calls: () => number): DatabaseRunner =>
+  (operation) =>
+    runtime((db) =>
+      db.transaction(async (tx) => {
+        const callsBefore = calls();
+        const value = await operation(tx);
+        if (calls() > callsBefore) {
+          throw new Error("Handoff commit failed");
+        }
+        return value;
+      }),
+    );
 
 const rejectedTraceExport = async () => {
   const batches: string[] = [];
@@ -289,7 +310,7 @@ it("settles Claude's reported cache, geography and token counts on the chat atte
       cached_input_tokens: 10,
       output_tokens: 8,
       outcome: "succeeded",
-      amount_micros: 10,
+      amount_micros: "10",
     },
   ]);
 });
@@ -348,6 +369,126 @@ it("accounts for the live assistant attempt after consent withdrawal discards it
   expect(JSON.stringify(attempts)).not.toMatch(/private user|private cancelled/);
 });
 
+it("dispatches a review and an assistant step concurrently through a single pool connection", async ({
+  aiReviewSetup,
+  database,
+  runtimeUrl,
+}) => {
+  const { address } = await aiReviewSetup({ withCriteria: false });
+  const pool = new Pool({ connectionString: runtimeUrl, max: 1, connectionTimeoutMillis: 1000 });
+
+  const runtime: DatabaseRunner = async (operation) => {
+    const client = await pool.connect();
+    try {
+      return await operation(drizzle(client));
+    } finally {
+      client.release();
+    }
+  };
+
+  const response = deferred<Response>();
+  const bothSent = deferred<void>();
+  const fetch = vi.fn(() => {
+    if (fetch.mock.calls.length === 2) {
+      bothSent.resolve();
+    }
+    return response.promise.then((reply) => reply.clone());
+  });
+  vi.stubGlobal("fetch", fetch);
+  setErrorReporter(() => {});
+
+  try {
+    const reviewer = createAiReviewer(config);
+    assert(reviewer);
+    const runId = randomUUID();
+    await createReviewService({ database: runtime, reviewer }).startAiReviewRun(actor, {
+      ...address,
+      runId,
+    });
+    const { turns, chat } = await assistant(runtime);
+    const chatAddress = [actor, workspaceSlug, chat.id] as const;
+    await turns.start(...chatAddress, { message: "Say hello." });
+    const running = Promise.allSettled([
+      executeAiReviewRun(
+        runtime,
+        { organizationId: "alder", runId },
+        {
+          reviewer,
+          prepareAttempt: (tx, identity) =>
+            prepareAiAttempt(runtime, tx, identity, config.provider),
+        },
+      ),
+      turns.advance(...chatAddress),
+    ]);
+
+    try {
+      await Promise.race([bothSent.promise, running]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const { rows } = await database.client.query(
+        `SELECT p.feature FROM ai_provider_attempts p JOIN ai_provider_spend s USING (attempt_id)
+         WHERE s.amount_micros > 0 ORDER BY p.feature`,
+      );
+      expect(rows).toEqual([{ feature: "ai_review" }, { feature: "assistant" }]);
+    } finally {
+      response.resolve(completion("Hello."));
+      await running;
+    }
+    expect(await running).toEqual([
+      expect.objectContaining({ status: "fulfilled" }),
+      expect.objectContaining({ status: "fulfilled" }),
+    ]);
+  } finally {
+    await pool.end();
+  }
+});
+
+it("withholds review material when consent is revoked after spend is reserved", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup();
+  await database.client.query(
+    "UPDATE memberships SET administration = 'administrator' WHERE user_id = 'dana'",
+  );
+  const reviewer = createAiReviewer(config);
+  assert(reviewer);
+  const service = createReviewService({ database: runtime, reviewer });
+  const request = { ...address, runId: randomUUID() };
+  await service.startAiReviewRun(actor, request);
+  const fetch = vi.fn(async () => completion("{}"));
+  vi.stubGlobal("fetch", fetch);
+  let revoked = false;
+
+  const revokeAfterReservation: DatabaseRunner = async (operation) => {
+    const result = await runtime(operation);
+    if (!revoked) {
+      revoked = Boolean((await database.client.query("SELECT 1 FROM ai_provider_spend")).rowCount);
+      if (revoked) {
+        await setWorkspaceAiConsent(runtime, actor, workspaceSlug, false);
+      }
+    }
+    return result;
+  };
+
+  await executeAiReviewRun(
+    runtime,
+    { organizationId: "alder", runId: request.runId },
+    {
+      reviewer,
+      prepareAttempt: (tx, identity) =>
+        prepareAiAttempt(revokeAfterReservation, tx, identity, config.provider),
+    },
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "cancelled" },
+  });
+  const { rows } = await database.client.query(
+    "SELECT outcome, amount_micros FROM ai_provider_attempts JOIN ai_provider_spend USING (attempt_id)",
+  );
+  expect(rows).toEqual([{ outcome: "not_sent", amount_micros: "0" }]);
+});
+
 it("settles the provider response even when the dispatch transaction rolls back", async ({
   aiReviewSetup,
   database,
@@ -364,36 +505,69 @@ it("settles the provider response even when the dispatch transaction rolls back"
   vi.stubGlobal("fetch", fetch);
   setErrorReporter(() => {});
 
-  const failingDispatch: typeof runtime = (operation) =>
-    runtime((db) =>
-      db.transaction(async (tx) => {
-        const callsBefore = fetch.mock.calls.length;
-        const value = await operation(tx);
-        if (fetch.mock.calls.length > callsBefore) {
-          throw new Error("Handoff commit failed");
-        }
-        return value;
-      }),
-    );
+  const failingDispatch = failDispatch(runtime, () => fetch.mock.calls.length);
+  const work = { organizationId: "alder", runId };
 
   await expect(
-    executeAiReviewRun(
-      failingDispatch,
-      { organizationId: "alder", runId },
-      {
-        reviewer,
-        prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
-      },
-    ),
+    executeAiReviewRun(failingDispatch, work, {
+      reviewer,
+      prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
+    }),
   ).rejects.toThrow("Handoff commit failed");
   expect(fetch).toHaveBeenCalledOnce();
+  // The workflow fences a failed handoff in its settlement activity.
+  await settleInterruptedAiReviewRun(runtime, work);
+  expect(
+    await createReviewService({ database: runtime, reviewer }).getAiReviewRun(actor, {
+      ...address,
+      runId,
+    }),
+  ).toMatchObject({ run: { state: "unconfirmed" } });
   expect(
     (
       await database.client.query(
-        "SELECT run_id, outcome, input_tokens, output_tokens FROM ai_provider_attempts",
+        `SELECT run_id, outcome, input_tokens, output_tokens, amount_micros
+         FROM ai_provider_attempts LEFT JOIN ai_provider_spend USING (attempt_id)`,
       )
     ).rows,
-  ).toEqual([{ run_id: runId, outcome: "invalid_output", input_tokens: 3200, output_tokens: 800 }]);
+  ).toEqual([
+    {
+      run_id: runId,
+      outcome: "invalid_output",
+      input_tokens: 3200,
+      output_tokens: 800,
+      amount_micros: "2560",
+    },
+  ]);
+});
+
+it("clears the assistant claim when the handoff rolls back after sending", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { runtime } = await aiReviewSetup();
+  const fetch = vi.fn(async () => completion("An answer from the failed handoff."));
+  vi.stubGlobal("fetch", fetch);
+  const { turns, store, chat } = await assistant(
+    failDispatch(runtime, () => fetch.mock.calls.length),
+  );
+  const address = [actor, workspaceSlug, chat.id] as const;
+  await turns.start(...address, { message: "Say hello." });
+
+  await turns.advance(...address);
+
+  expect(fetch).toHaveBeenCalledOnce();
+  const row = await store.read(...address);
+  expect(row?.status).toBe("failed");
+  expect(row?.state.modelAttempt).toBeUndefined();
+  expect(row?.state.messages).toEqual([{ role: "user", text: "Say hello." }]);
+  expect(await turns.advance(...address)).toBe("finished");
+  const { rows } = await database.client.query(
+    `SELECT p.outcome, s.amount_micros FROM ai_provider_attempts p
+     JOIN ai_provider_spend s USING (attempt_id) WHERE p.conversation_id = $1`,
+    [chat.id],
+  );
+  expect(rows).toEqual([{ outcome: "succeeded", amount_micros: "2560" }]);
 });
 
 it("records a distinct attempt for an assistant step reclaimed after lease expiry", async ({

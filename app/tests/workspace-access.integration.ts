@@ -64,7 +64,6 @@ it.for(["none", "administrator", "owner"])(
     },
   ) => {
     const application = await createApplication("Recommended application");
-    await recommendApplication(application, "2500");
     if (administration === "owner") {
       await database.client.query(
         "UPDATE memberships SET administration='none' WHERE organization_id='alder'",
@@ -73,6 +72,7 @@ it.for(["none", "administrator", "owner"])(
     await database.client.query("UPDATE memberships SET administration=$1 WHERE user_id='dana'", [
       administration,
     ]);
+    await recommendApplication(application, "2500");
     const web = await loadFundingRoundPage(pageInput, services);
     const mcp = await callMcp(actor.userId, {
       workspaceSlug: pageInput.workspaceSlug,
@@ -291,79 +291,82 @@ it("conceals an empty workspace from a nonmember through both interfaces", async
   ).toEqual({ status: "not_found" });
 });
 
-it.for(["administrator", "owner"])(
-  "does not grant web, MCP, or save access merely for %s responsibility",
-  async (
-    administration,
-    { db, database, rounds: { pageInput }, transport: { services, callMcp } },
-  ) => {
-    const application = await createFundingApplication(db, actor, {
-      workspaceSlug: "alder",
-      publicId: pageInput.publicId,
-      requestId: randomUUID(),
-      title: "Access check",
-      applicant: "Community group",
-      requested: "80.00",
-      answers: [
-        {
-          questionId: "3c2131d3-d474-5e8e-bbe8-a56867995ea5",
-          question: "Purpose",
-          response: "Community activities.",
-        },
-      ],
-    });
-    assert(application.status === "ok");
-    const address = { workspaceSlug: "alder", publicId: application.publicId };
-    const ready = await editFundingApplication(
-      db,
-      actor,
+it("rejects a non-manager owner and denies grant access to a non-manager administrator", async ({
+  db,
+  database,
+  rounds: { pageInput },
+  transport: { services, callMcp },
+}) => {
+  const application = await createFundingApplication(db, actor, {
+    workspaceSlug: "alder",
+    publicId: pageInput.publicId,
+    requestId: randomUUID(),
+    title: "Access check",
+    applicant: "Community group",
+    requested: "80.00",
+    answers: [
       {
-        ...address,
-        expectedRevision: 0,
-        change: { action: "mark_ready" },
+        questionId: "3c2131d3-d474-5e8e-bbe8-a56867995ea5",
+        question: "Purpose",
+        response: "Community activities.",
       },
-      applicationWork,
-    );
-    assert(ready.status === "ok");
-    const request: SaveRecommendationRequest = {
+    ],
+  });
+  assert(application.status === "ok");
+  const address = { workspaceSlug: "alder", publicId: application.publicId };
+  const ready = await editFundingApplication(
+    db,
+    actor,
+    {
       ...address,
       expectedRevision: 0,
-      expectedApplicationVersion: 1,
-      recommendation: {
-        position: "Fund",
-        allocation: { currency: "EUR", minorUnits: "4000" },
-        reasoning: "Support the community activities.",
-      },
-    };
-    await database.client.query(
-      "UPDATE memberships SET administration='none' WHERE organization_id='alder'",
-    );
-    await database.client.query(
-      "UPDATE memberships SET administration=$1, role='member' WHERE user_id='dana'",
-      [administration],
-    );
+      change: { action: "mark_ready" },
+    },
+    applicationWork,
+  );
+  assert(ready.status === "ok");
+  const request: SaveRecommendationRequest = {
+    ...address,
+    expectedRevision: 0,
+    expectedApplicationVersion: 1,
+    recommendation: {
+      position: "Fund",
+      allocation: { currency: "EUR", minorUnits: "4000" },
+      reasoning: "Support the community activities.",
+    },
+  };
+  await database.client.query(
+    "UPDATE memberships SET administration='none' WHERE organization_id='alder'",
+  );
+  await expect(
+    database.client.query(
+      "UPDATE memberships SET administration='owner', role='member' WHERE user_id='dana'",
+    ),
+  ).rejects.toMatchObject({ constraint: "memberships_access_check" });
+  await database.client.query(
+    "UPDATE memberships SET administration='administrator', role='member' WHERE user_id='dana'",
+  );
 
-    expect(await getFundingRoundPage(db, actor, pageInput)).toBeNull();
-    expect(await loadFundingRoundPage(pageInput, services)).toEqual({ status: "not_found" });
-    expect(
-      (
-        await callMcp(actor.userId, {
-          workspaceSlug: pageInput.workspaceSlug,
-          roundId: pageInput.publicId,
-        })
-      ).isError,
-    ).toBe(true);
-    expect(await saveFundingRecommendation(db, actor, request, isCurrentAssessment)).toEqual({
-      status: "not_found",
-    });
-    expect(await loadWorkspace(services, "alder")).toMatchObject({
-      status: "ok",
-      workspace: { role: "member" },
-    });
-    expect(await loadFundingRounds("alder", services)).toEqual({ status: "not_found" });
-    expect(await listFundingRounds(db, actor, "alder")).toEqual({ status: "forbidden" });
-    expect(
-      (await database.client.query("SELECT 1 FROM recommendation_versions")).rows,
-    ).toHaveLength(0);
-  },
-);
+  expect(await getFundingRoundPage(db, actor, pageInput)).toBeNull();
+  expect(await loadFundingRoundPage(pageInput, services)).toEqual({ status: "not_found" });
+  expect(
+    (
+      await callMcp(actor.userId, {
+        workspaceSlug: pageInput.workspaceSlug,
+        roundId: pageInput.publicId,
+      })
+    ).isError,
+  ).toBe(true);
+  expect(await saveFundingRecommendation(db, actor, request, isCurrentAssessment)).toEqual({
+    status: "not_found",
+  });
+  expect(await loadWorkspace(services, "alder")).toMatchObject({
+    status: "ok",
+    workspace: { role: "member" },
+  });
+  expect(await loadFundingRounds("alder", services)).toEqual({ status: "not_found" });
+  expect(await listFundingRounds(db, actor, "alder")).toEqual({ status: "forbidden" });
+  expect((await database.client.query("SELECT 1 FROM recommendation_versions")).rows).toHaveLength(
+    0,
+  );
+});

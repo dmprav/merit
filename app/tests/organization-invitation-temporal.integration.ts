@@ -324,7 +324,7 @@ describe("organization invitation workflow", () => {
     const id = await inviteMember(serviceWith(undefined, { timeoutMs: 100, intervalMs: 50 }));
 
     await database.client.query(
-      "UPDATE organization_invitations SET expires_at = now() - interval '1 minute' WHERE id = $1",
+      "UPDATE organization_invitations SET created_at = now() - interval '7 days', expires_at = now() - interval '1 minute' WHERE id = $1",
       [id],
     );
 
