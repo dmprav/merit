@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { getTableColumns, sql } from "drizzle-orm";
 import { pgTable, text, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 
 import { administrationLevels, teamAdministrationLevels, teamRoles } from "@merit/access";
@@ -64,3 +64,7 @@ export const invitations = pgTable(
     enumCheck("organization_invitations_delivery_check", table.delivery, invitationDeliveries),
   ],
 );
+
+const { dispatchCiphertext: _dispatchCiphertext, ...readableInvitation } =
+  getTableColumns(invitations);
+export { readableInvitation };

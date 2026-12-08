@@ -536,6 +536,37 @@ it("refuses a run identity that belongs to another application", async ({ db, ai
   expect(await rows()).toBe(1);
 });
 
+it.for(["expired demo", "disabled user"])(
+  "skips a queued AI review belonging to an %s during reconciliation",
+  async (reason, { aiReviewSetup, database }) => {
+    const { address, runtime } = await aiReviewSetup();
+    const { reviewer } = stub();
+    const service = createReviewService({ database: runtime, reviewer });
+    const runId = randomUUID();
+    expect(await service.startAiReviewRun(actor, { ...address, runId })).toMatchObject({
+      run: { runId, state: "queued" },
+    });
+
+    if (reason === "expired demo") {
+      await database.client.query(`
+        UPDATE organizations SET kind = 'demo', demo_expires_at = now() - interval '1 hour',
+          demo_seed_version = 1 WHERE id = 'alder'
+      `);
+    } else {
+      await database.client.query(
+        "INSERT INTO app_users (id, name, active) VALUES ('disabled', 'Disabled', false)",
+      );
+      await database.client.query(
+        "UPDATE ai_review_runs SET user_id = 'disabled' WHERE run_id = $1",
+        [runId],
+      );
+    }
+    const start = vi.fn(async () => true);
+    await reconcileAiReviewRuns({ database: runtime, start });
+    expect(start).not.toHaveBeenCalled();
+  },
+);
+
 it("claims a repeated submission once, discovers it across clients, and returns one saved review", async ({
   aiReviewSetup,
   database,
@@ -1462,6 +1493,67 @@ it("serializes acceptance with workspace revocation and never revives the queued
   });
   expect(calls).toHaveLength(0);
   expect(await rows()).toEqual(0);
+});
+
+it("cancels the run when consent withdrawal overlaps disabling the chat owner", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup();
+  const service = createReviewService({ database: runtime, reviewer: stub().reviewer });
+  const runId = randomUUID();
+  expect(await service.startAiReviewRun(actor, { ...address, runId })).toMatchObject({
+    run: { runId, state: "queued" },
+  });
+  const holder = database.client;
+  await holder.query(`
+    INSERT INTO assistant_conversations (organization_id, user_id, membership_id, status, state)
+    SELECT organization_id, user_id, id, 'running', '{}' FROM memberships
+    WHERE organization_id = 'alder' AND user_id = 'dana'
+  `);
+  const disabling = new Client({
+    connectionString: database.connectionString,
+    statement_timeout: 5000,
+  });
+  await disabling.connect();
+  try {
+    const {
+      rows: [backend],
+    } = await disabling.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    assert(backend);
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM assistant_conversations ORDER BY id FOR UPDATE");
+    // Consent withdrawal holds the chat before cancelling its workspace's runs.
+    const disabled = disabling.query("UPDATE app_users SET active = false WHERE id = 'dana'");
+    void disabled.catch(() => {});
+    try {
+      await vi.waitFor(
+        async () => {
+          const {
+            rows: [wait],
+          } = await holder.query<{ blocked: boolean }>(
+            "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS blocked",
+            [backend.pid],
+          );
+          expect(wait?.blocked).toBe(true);
+        },
+        { timeout: 3000 },
+      );
+      await holder.query("DELETE FROM assistant_consents WHERE organization_id = 'alder'");
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK");
+      await disabled;
+    }
+  } finally {
+    await disabling.end();
+  }
+  expect(
+    (await holder.query("SELECT state FROM ai_review_runs WHERE run_id = $1", [runId])).rows,
+  ).toEqual([{ state: "cancelled" }]);
+  expect((await holder.query("SELECT status FROM assistant_conversations")).rows).toEqual([
+    { status: "unavailable" },
+  ]);
 });
 
 it.for(["cancel", "withdraw consent", "remove manager role"] as const)(

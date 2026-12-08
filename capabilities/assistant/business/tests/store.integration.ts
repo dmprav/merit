@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
+import { appUsers } from "@merit/auth/schema";
 import { withDatabase } from "@merit/db";
 import { memberships, organizations } from "@merit/organizations/schema";
 import { actor, workspaceTest, workspaceSlug } from "@merit/organizations/testing/workspace";
@@ -34,9 +35,14 @@ const it = workspaceTest
   .extend("runtimeUrl", { scope: "file" }, async ({ database }) =>
     database.createRuntimeConnection("worker"),
   )
-  .extend("store", async ({ runtimeUrl }) =>
-    createAssistantStore((op) => withDatabase(runtimeUrl, op)),
-  );
+  .extend("webUrl", { scope: "file" }, async ({ database }) =>
+    database.createRuntimeConnection("web"),
+  )
+  .extend("store", async ({ runtimeUrl, webUrl }) => {
+    const worker = createAssistantStore((op) => withDatabase(runtimeUrl, op));
+    const web = createAssistantStore((op) => withDatabase(webUrl, op));
+    return { ...worker, setConsent: web.setConsent };
+  });
 
 it("permanently invalidates only conversations which used a removed role", async ({
   db,
@@ -92,11 +98,7 @@ it("refuses to mark a second conversation running for the same person", async ({
   expect(await store.read(admin, "birch", second.id)).toMatchObject({ status: "idle" });
 });
 
-it("requires administrator consent for the specific workspace", async ({
-  db,
-  store,
-  runtimeUrl,
-}) => {
+it("requires administrator consent for the specific workspace", async ({ db, store, webUrl }) => {
   expect(await store.getConsent(actor, workspaceSlug)).toBe(false);
   await expect(store.create(actor, workspaceSlug)).rejects.toMatchObject({
     code: "consent_required",
@@ -108,7 +110,7 @@ it("requires administrator consent for the specific workspace", async ({
     code: "forbidden",
   });
   await expect(
-    withDatabase(runtimeUrl, (runtime) =>
+    withDatabase(webUrl, (runtime) =>
       writeWorkspace(runtime, actor.userId, workspaceSlug, (tx) =>
         tx.execute(
           sql`insert into assistant_consents (organization_id, granted_by) values ('alder', 'dana')`,
@@ -324,7 +326,7 @@ it("discovers stopped reviews and unconfirmed deliveries in available chats", as
 it("tells only an administrator which running chats of their workspace consent withdrawal ends", async ({
   db,
   store,
-  runtimeUrl,
+  webUrl,
 }) => {
   await db
     .insert(memberships)
@@ -335,7 +337,7 @@ it("tells only an administrator which running chats of their workspace consent w
 
   // Withdrawal locks the chats it stops, so this probe is a write, as setConsent is.
   const listed = (userId: string, slug: string) =>
-    withDatabase(runtimeUrl, (runtime) =>
+    withDatabase(webUrl, (runtime) =>
       writeWorkspace(runtime, userId, slug, async (tx) =>
         (
           await tx.execute<{ id: string }>(sql`select merit_stop_workspace_assistant_turns() as id`)
@@ -598,9 +600,9 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
         revision: 0,
         update: async (tx) => {
           await tx
-            .update(organizations)
+            .update(appUsers)
             .set({ name: `Committed ${n}` })
-            .where(eq(organizations.id, "birch"));
+            .where(eq(appUsers.id, admin.userId));
           return { status: "running", state: { ...initialState(), steps: n } };
         },
       }),
@@ -613,21 +615,18 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
     store.runLocked(admin, "birch", chat.id, {
       revision: 1,
       update: async (tx) => {
-        await tx
-          .update(organizations)
-          .set({ name: "Rolled back" })
-          .where(eq(organizations.id, "birch"));
+        await tx.update(appUsers).set({ name: "Rolled back" }).where(eq(appUsers.id, admin.userId));
         throw new Error("abort");
       },
     }),
   ).rejects.toThrow("abort");
-  const [organization] = await db
-    .select({ name: organizations.name })
-    .from(organizations)
-    .where(eq(organizations.id, "birch"));
+  const [user] = await db
+    .select({ name: appUsers.name })
+    .from(appUsers)
+    .where(eq(appUsers.id, admin.userId));
   assert(saved);
   expect([1, 2]).toContain(saved.state.steps);
-  expect(organization?.name).toBe(`Committed ${saved.state.steps}`);
+  expect(user?.name).toBe(`Committed ${saved.state.steps}`);
   expect(await store.read(admin, "birch", chat.id)).toEqual(saved);
   await store.setConsent(admin, "birch", false);
   expect(await store.needingWork()).toEqual([]);
