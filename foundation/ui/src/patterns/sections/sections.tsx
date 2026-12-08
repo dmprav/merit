@@ -1,4 +1,4 @@
-import { useId, type ReactNode, type Ref } from "react";
+import { createContext, use, useId, type ReactNode, type Ref } from "react";
 
 import {
   FrameOutlineContext,
@@ -9,12 +9,24 @@ import { frameTreatment } from "../section-header/frame-treatment";
 import { SectionHeader } from "../section-header/section-header";
 import styles from "./sections.module.css";
 
+/**
+ * Whether the sections being rendered sit side by side in a columns set. Parallel sections repeat
+ * one structure, so only they are named regions; the sections inside them are unnamed groups and
+ * the page never lists the same landmark twice.
+ */
+const ParallelContext = createContext(false);
+
 /** A set of sibling sections and the trailing actions that follow them. */
 export type SectionsProps = {
   /** Section elements; conditional children are fine. */
   children: ReactNode;
   /** Trailing actions or a disclosure for the whole set: spaced after the last section, never ruled. */
   footer?: ReactNode;
+  /**
+   * `columns` sets parallel sections side by side in equal columns where the set is wider than
+   * 36rem; narrower, they stack with the frame's boundary. `stack` by default.
+   */
+  layout?: "stack" | "columns";
 };
 
 /** What a feature decides about a section; its frame decides the rest. */
@@ -37,18 +49,25 @@ export type SectionProps = {
  * the size of the text under them. Supply `Section` children; anything else gets no boundary.
  * `footer` holds trailing actions or a trailing disclosure for the whole set, such as starting a
  * recommendation or earlier runs: it follows the last section with the frame's spacing and is never ruled or a section.
+ * `layout="columns"` suits two or three sections read against each other, such as two versions of
+ * a record: side by side when there is room, stacked with the frame's boundary when not. Their
+ * own sections repeat across columns, so those are unnamed groups rather than regions.
  */
-export const Sections = ({ children, footer }: SectionsProps) => {
+export const Sections = ({ children, footer, layout = "stack" }: SectionsProps) => {
   const { kind, insideSection } = useFrameOutline();
   // Only a reference pane's own sections are set wide apart; sections nested in one keep the
-  // section spacing, like the entries and subsections inside it.
+  // section spacing, like the entries and subsections inside it. Parallel records are read apart
+  // as whole records, so when they stack they keep the pane's wide boundary wherever they sit.
   const { boundary } = frameTreatment(kind);
 
-  return (
+  const sections = (
     <div
       className={styles.sections}
       data-sections
-      data-boundary={boundary === "wide" && insideSection ? "space" : boundary}
+      data-boundary={
+        boundary === "wide" && insideSection && layout === "stack" ? "space" : boundary
+      }
+      data-layout={layout}
     >
       {children}
       {footer != null && typeof footer !== "boolean" && (
@@ -57,6 +76,15 @@ export const Sections = ({ children, footer }: SectionsProps) => {
         </div>
       )}
     </div>
+  );
+
+  // Columns follow the width of the set's own container, not the viewport.
+  return layout === "columns" ? (
+    <div className={styles.columns}>
+      <ParallelContext value>{sections}</ParallelContext>
+    </div>
+  ) : (
+    <ParallelContext value={false}>{sections}</ParallelContext>
   );
 };
 
@@ -73,6 +101,7 @@ export const Section = ({ title, count, meta, actions, headingRef, children }: S
   const outline = useFrameOutline();
   const id = useId();
   const { level, kind, regions } = outline;
+  const parallel = use(ParallelContext);
 
   return (
     <section className={styles.section} aria-labelledby={regions ? id : undefined} data-section>
@@ -87,9 +116,14 @@ export const Section = ({ title, count, meta, actions, headingRef, children }: S
         aside={actions == null ? undefined : <div className={styles.actions}>{actions}</div>}
       />
       <FrameOutlineContext
-        value={{ ...outline, level: nextHeadingLevel[level], insideSection: true }}
+        value={{
+          ...outline,
+          level: nextHeadingLevel[level],
+          insideSection: true,
+          regions: regions && !parallel,
+        }}
       >
-        {children}
+        <ParallelContext value={false}>{children}</ParallelContext>
       </FrameOutlineContext>
     </section>
   );

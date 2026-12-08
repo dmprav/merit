@@ -32,6 +32,13 @@ at least as large as the reading text; weight and space carry each step down.
 `Section` takes no level, emphasis, class, or style. Do not add margins, padding,
 or dividers between sections in feature styles, and do not start a section with a
 [Divider](?path=/docs/components-divider--docs): `Sections` owns the boundary.
+Checks back each of these: `vp run check:css` rejects the section spacing token in
+feature styles, `vp run check:code` rejects a `Divider` that opens a section, and
+the Storybook story sweep fails a feature or pattern story whose sibling sections are
+separated by hand, unevenly, or by less than twice the largest gap inside the
+section before the boundary. In product and admin code, `vp run check:code` also
+rejects a raw `h2` to `h5`: head the part with `Section`, `SectionHeader`,
+`PageHeader` or the frame's title, so the frame sets its level.
 
 <Canvas of={Sections.Page} />
 
@@ -60,8 +67,20 @@ Put an action or a disclosure for the whole set, such as **Start recommendation*
 runs, in the
 `footer` of `Sections`. It follows the last section with the frame's spacing and is
 never ruled or announced as a section. Every other child of `Sections` should be a
-`Section`; anything else gets no boundary, and pattern and component stories fail
-when one appears.
+`Section`; anything else gets no boundary, and feature, pattern and component
+stories fail when one appears.
+
+## Parallel sections
+
+Sections read against each other, such as two versions of a record, take
+`layout="columns"`. They sit side by side in equal columns where the set is wider than
+36rem, with no boundary between them, and stack with the frame's boundary when it is
+narrower, even when the set sits inside another section. Keep columns to two or three
+sections; any other set stacks. Parallel sections repeat one structure, so each column is
+a named region and the sections inside it are unnamed groups: assistive technology never
+lists the same landmark twice.
+
+<Canvas of={Sections.Columns} />
 
 ## Nesting
 
@@ -82,9 +101,9 @@ Lists of titled entries, such as assessment criteria, are not nested sections; s
 
 ## Stable markup
 
-Tests and checks rely on these attributes: `Sections` has `data-sections` and
-`data-boundary="rule"`, `"space"` or `"wide"` (a reference pane), each `Section` has `data-section`, and the
-footer has `data-sections-footer`.
+Tests and checks rely on these attributes: `Sections` has `data-sections`,
+`data-boundary="rule"`, `"space"` or `"wide"` (a reference pane) and `data-layout="stack"` or
+`"columns"`, each `Section` has `data-section`, and the footer has `data-sections-footer`.
 
 ## API
 

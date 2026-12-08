@@ -411,6 +411,34 @@ describe("nesting", () => {
     expect(boundary("First inner")).toHaveAttribute("data-boundary", "space");
   });
 
+  it("keeps the pane's wide boundary between parallel records nested in a reference section", () => {
+    render(
+      <ReferenceWorkspace>
+        <ReferencePane label="Submission">
+          <Sections>
+            <Section title="Version history">
+              <Sections layout="columns">
+                <Section title="Version 1">
+                  <p>Neighbour Table</p>
+                </Section>
+                <Section title="Version 2 (current)">
+                  <p>Neighbour Table</p>
+                </Section>
+              </Sections>
+            </Section>
+          </Sections>
+        </ReferencePane>
+        <WorkPane label="Application work">
+          <p>Notes</p>
+        </WorkPane>
+      </ReferenceWorkspace>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Version 1" }).closest("[data-sections]"),
+    ).toHaveAttribute("data-boundary", "wide");
+  });
+
   it("steps a nested section's heading down one level, to h5 at most, with the frame's rules", () => {
     render(
       <Section title="Assessment criteria">
@@ -520,6 +548,78 @@ describe("Sections", () => {
 
     expect(sections.children).toHaveLength(1);
     expect(sections.querySelector("[data-sections-footer]")).toBeNull();
+  });
+
+  it("sets parallel sections in columns within a container sized by the set, keeping the boundary", () => {
+    render(
+      workspace(
+        <Sections layout="columns">
+          <Section title="Version 1">
+            <p>Neighbour Table</p>
+          </Section>
+          <Section title="Version 2 (current)">
+            <p>Neighbour Table</p>
+          </Section>
+        </Sections>,
+      ),
+    );
+    const sections = sectionOf("Version 1").parentElement!;
+
+    expect(sections).toHaveAttribute("data-layout", "columns");
+    // Columns keep the frame's boundary for when they stack, and the naming of their sections.
+    expect(sections).toHaveAttribute("data-boundary", "rule");
+    expect(sections.parentElement).not.toHaveAttribute("data-sections");
+    expect(sections.parentElement?.children).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Version 2 (current)" })).toBeVisible();
+  });
+
+  it("keeps the sections repeated inside parallel sections from naming the same region twice", () => {
+    render(
+      workspace(
+        <Sections layout="columns">
+          {["Version 1", "Version 2 (current)"].map((version) => (
+            <Section key={version} title={version}>
+              <Sections>
+                <Section title="Community need">
+                  <p>Weekly shared meals.</p>
+                </Section>
+              </Sections>
+            </Section>
+          ))}
+        </Sections>,
+      ),
+    );
+
+    expect(screen.getByRole("region", { name: "Version 1" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Community need" })).not.toBeInTheDocument();
+    // Still a section under its version, one heading level down.
+    const needs = screen.getAllByRole("heading", { name: "Community need" });
+    expect(needs).toHaveLength(2);
+    expect(needs[0]!.closest("[data-section]")).not.toBeNull();
+  });
+
+  it("names sections inside a stacked set's sections as regions", () => {
+    render(
+      workspace(
+        <Sections>
+          <Section title="Version 1">
+            <Sections>
+              <Section title="Community need">
+                <p>Weekly shared meals.</p>
+              </Section>
+            </Sections>
+          </Section>
+        </Sections>,
+      ),
+    );
+
+    expect(screen.getByRole("region", { name: "Community need" })).toBeVisible();
+  });
+
+  it("stacks sections by default", () => {
+    render(<Pair />);
+
+    expect(sectionOf("Application details").parentElement).toHaveAttribute("data-layout", "stack");
   });
 
   it("accepts a lone section outside Sections, with no boundary of its own", () => {

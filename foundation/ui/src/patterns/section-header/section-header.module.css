@@ -27,8 +27,10 @@
   line-height: 1.5;
 }
 
+/* The reset clears h1-h4; a section nested deep enough renders h5, so the title clears its own. */
 .title {
   min-width: 0;
+  margin: 0;
   overflow-wrap: anywhere;
   font-size: var(--text-section);
   font-weight: var(--weight-heading);
