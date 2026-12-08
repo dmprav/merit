@@ -109,6 +109,9 @@ const lockPendingInvitation = async (
   invitationId: string,
 ) => {
   const { organization, member } = await workspace(tx, slug, actor.userId);
+  if (!permits(member, "manage_members", member)) {
+    fail("forbidden");
+  }
   const invitation =
     (await persistence.findTeamInvitation(tx, organization.id, invitationId)) ?? fail("not_found");
   if (!permits(member, "manage_invitation", invitation)) {

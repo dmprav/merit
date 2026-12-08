@@ -759,6 +759,34 @@ describe("organization provisioning", () => {
     ).toEqual([{ accepted_at: null }]);
   });
 
+  it("allows only the membership access and email on the live invitation", async ({
+    runtimeUrl,
+    provisioning: { create, service },
+  }) => {
+    const { organizationId, token } = await create();
+    const scope = JSON.stringify({ kind: "invitation", tokenHash: await sha256Hex(token) });
+    for (const [role, administration, email] of [
+      ["reviewer", "owner", "recipient@example.test"],
+      ["program_manager", "administrator", "recipient@example.test"],
+      ["program_manager", "owner", "different@example.test"],
+    ]) {
+      await expect(
+        withDatabase(runtimeUrl, (db) =>
+          db.transaction(async (tx) => {
+            await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+            await tx.execute(sql`
+              insert into memberships (organization_id, user_id, role, administration, email)
+              values (${organizationId}, 'recipient', ${role}, ${administration}, ${email})
+            `);
+          }),
+        ),
+      ).rejects.toMatchObject({ cause: { code: "42501" } });
+    }
+    expect(await service().accept({ userId: "recipient" }, { token })).toMatchObject({
+      status: "ok",
+    });
+  });
+
   it("records delivery after the token expires and does not accept it", async ({
     database,
     runtimeUrl,

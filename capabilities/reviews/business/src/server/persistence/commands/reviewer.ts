@@ -176,6 +176,7 @@ export const recordReviewerEvent = async (
     name: string;
     action: keyof typeof reviewerActions;
     note?: string;
+    revision?: number;
   },
 ) => {
   const record = await readReviewerRecord(tx, input.assignmentId);
@@ -190,13 +191,15 @@ export const recordReviewerEvent = async (
       provenance: actorProvenance(input.actor),
     },
     action:
-      input.action === "decline" && record.assignment.acceptedAt
+      input.action === "decline" &&
+      record.assignment.status !== "invited" &&
+      record.assignment.acceptedAt
         ? reviewAuditActions.reviewerWithdrawn
         : reviewerActions[input.action],
     target: {
       type: "review_assignment",
       id: input.assignmentId,
-      revision: record.assignment.revision,
+      revision: input.revision ?? record.assignment.revision,
       name: record.title,
     },
     context: {

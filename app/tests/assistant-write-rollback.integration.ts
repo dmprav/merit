@@ -16,16 +16,21 @@ it("rolls back the catalog write and saves its business rejection on the approve
   const actor = { userId: "birch-manager" };
   const workspace = "birch";
   await store.setConsent(actor, workspace, true);
-  const original = "Birch Foundation";
+  const original = "Birch manager";
   const marker = "Proposed name";
   const preview = {
     name: "rename",
     input: { name: marker },
     targets: [],
-    effects: ["Rename the workspace"],
+    effects: ["Rename the manager"],
   };
   const rejected = { status: "invalid", reason: "Name already in use" };
-  const citation = { kind: "organization", recordId: workspace, version: "1", label: original };
+  const citation = {
+    kind: "organization",
+    recordId: workspace,
+    version: "1",
+    label: "Birch Foundation",
+  };
 
   const catalog = (_actor: Actor, _workspace: string, tx?: Database): AssistantRuntimeCatalog => ({
     list: async () => [{ name: preview.name, write: true, description: "Rename", inputSchema: {} }],
@@ -34,7 +39,7 @@ it("rolls back the catalog write and saves its business rejection on the approve
     execute: async () => {
       assert.isDefined(tx);
       const changed = await tx.execute(
-        sql`update organizations set name = ${marker} where id = ${workspace} and name = ${original} returning name`,
+        sql`update app_users set name = ${marker} where id = ${actor.userId} and name = ${original} returning name`,
       );
       expect(changed.rows).toEqual([{ name: marker }]);
       return {
@@ -58,7 +63,7 @@ it("rolls back the catalog write and saves its business rejection on the approve
   });
   const chat = await turns.create(actor, workspace);
   const address = [actor, workspace, chat.id] as const;
-  await turns.start(...address, { message: "Rename the workspace." });
+  await turns.start(...address, { message: "Rename the manager." });
   await turns.advance(...address);
   const group = (await turns.open(...address))?.groups[0];
   assert.isDefined(group);
@@ -81,8 +86,8 @@ it("rolls back the catalog write and saves its business rejection on the approve
     result: { ...rejected, phase: "execution" },
     citations: [source],
   });
-  const committed = await database.client.query("select name from organizations where id = $1", [
-    workspace,
+  const committed = await database.client.query("select name from app_users where id = $1", [
+    actor.userId,
   ]);
   expect(committed.rows).toEqual([{ name: original }]);
 });

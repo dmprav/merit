@@ -1,5 +1,5 @@
 -- Run with psql -v worker_role=... after runtime-grants.sql.
--- These functions scan or update across tenants and ignore merit.scope.
+-- These functions reconcile work across tenants or act as a worker-specific authority.
 -- Grant them only to the worker login, never to the web login.
 GRANT EXECUTE ON FUNCTION public.merit_finish_reviewer_message(uuid, uuid, text) TO :"worker_role";
 GRANT EXECUTE ON FUNCTION public.merit_assistant_conversations_needing_work(integer, text) TO :"worker_role";

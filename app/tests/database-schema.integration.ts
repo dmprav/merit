@@ -412,10 +412,11 @@ it("enables row-level security on every public table outside the runtime allowli
 const PUBLIC_RLS_SCOPE_HELPERS = new Set([
   "merit_onboarding_ids()",
   "merit_workspace_ids()",
-  "merit_assignment_context()",
+  "merit_workspace_membership()",
+  "merit_assignment_context(boolean)",
   "merit_reviewer_assignment_ids()",
   "merit_managed_assignment_ids()",
-  "merit_live_invitation(text)",
+  "merit_live_invitation(text,text,text,text)",
 ]);
 
 it("pins search_path on Merit routines and restricts PUBLIC execute on SECURITY DEFINER functions", async ({

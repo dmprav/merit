@@ -5,7 +5,7 @@ import { appUsers } from "@merit/auth/schema";
 import type { Transaction } from "@merit/db";
 
 import { memberships, organizations } from "../membership-schema";
-import { invitations } from "../schema";
+import { invitations, readableInvitation } from "../schema";
 import { subjectQuery, pending } from "../team";
 
 export const readSubject = async (tx: Transaction, organizationId: string, actor: string) =>
@@ -25,7 +25,10 @@ export const lockWorkspace = async (tx: Transaction, slug: string) => {
 };
 
 export const findInvitationById = async (tx: Transaction, id: string) => {
-  const [invitation] = await tx.select().from(invitations).where(eq(invitations.id, id));
+  const [invitation] = await tx
+    .select(readableInvitation)
+    .from(invitations)
+    .where(eq(invitations.id, id));
   return invitation;
 };
 
@@ -52,7 +55,7 @@ export const findPendingInvitation = async (
 
 export const findTeamInvitation = async (tx: Transaction, organizationId: string, id: string) => {
   const [invitation] = await tx
-    .select()
+    .select(readableInvitation)
     .from(invitations)
     .where(
       and(

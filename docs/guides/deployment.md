@@ -253,22 +253,28 @@ upgrade path to this baseline, even if their migration used the same filename.
 The [local reset procedure](development.md#local-database-recovery) applies only
 to disposable Compose databases.
 
+The migration command revokes `TEMP` on the current database from `PUBLIC`.
+Use the database owner or a migration credential authorized to revoke that
+privilege. The web and worker logins do not need temporary tables.
+
 Workspace search needs the `pg_trgm` and `unaccent` extensions, which the migrations
-create in the `public` schema. PostgreSQL 13 and later treat both as trusted, so the
-migration credential only needs `CREATE` on the database; on a managed host that
-restricts extensions, enable them there first. The runtime credential needs nothing
-beyond the table privileges below, since the extensions' functions are executable by
-every role.
+create in the `public` schema. PostgreSQL 13 and later treat both as trusted
+extensions and allow a role with `CREATE` on the database to install them.
+On a managed host that restricts extensions, enable them there first. The
+extensions' functions are executable by every role.
 
 ### Check runtime privileges
 
 The migration credential owns the tables and policy functions. Create two runtime
 logins, both `NOSUPERUSER` and `NOBYPASSRLS`, outside the owner role. Grant both
 `CONNECT` on the application database. Both inherit shared privileges from the
-`merit_app` group. Set the web server’s `DATABASE_URL` to the `merit_web` login
-and the worker’s `WORKER_DATABASE_URL` to `merit_worker`. Only the worker login
-may execute the cross-tenant discovery and delivery functions. The local Compose
-migration provisions these roles automatically.
+`merit_app` group for workspace operations. Set the web server’s
+`DATABASE_URL` to the `merit_web` login and the worker’s `WORKER_DATABASE_URL`
+to `merit_worker`. The web login also manages guest sessions, access requests,
+demo entry, organization provisioning and team access, navigation pins, AI
+consent, and staged PDF discard. The worker login alone may execute cross-tenant
+discovery and delivery functions. The
+local Compose migration provisions these roles automatically.
 
 Create the roles once, using a login allowed to manage roles and grant database
 access. Connect to the target database and replace the example passwords with
@@ -285,13 +291,17 @@ SQL
 ```
 
 After migrating, apply the [runtime grants](../../foundation/db/database/runtime-grants.sql)
-to the shared group and the [worker grants](../../foundation/db/database/worker-grants.sql)
-to the worker login, in that order. Both commands must succeed before starting the
-processes. Reapply these files when upgrading. The runtime file also revokes former
-identifier-update and worker-function privileges from the shared group.
+to the shared group. Then apply the [web grants](../../foundation/db/database/web-grants.sql)
+and [worker grants](../../foundation/db/database/worker-grants.sql) to their
+respective logins. Reapply all three files before starting the processes after
+an upgrade. The runtime file revokes former broad table and function privileges
+from the shared group. Invitation dispatch ciphertext is read through the
+worker reconciliation function. The PDF deletion trigger is installed by the
+migration owner and runs without a runtime grant to execute its function.
 
 ```sh
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_app -f foundation/db/database/runtime-grants.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v web_role=merit_web -f foundation/db/database/web-grants.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f foundation/db/database/worker-grants.sql
 ```
 
@@ -324,8 +334,9 @@ explains how individual operations are scoped within those privileges.
 ## Operate demo workspaces
 
 The demo uses the same server and database as normal workspaces. Apply all migrations
-before publishing. The runtime additionally needs `SELECT`, `INSERT`, and `UPDATE`
-on `guest_sessions` and `demo_entry_limits`, and `UPDATE (demo_expires_at)` on
+before publishing. The web login needs `SELECT` and `INSERT` on `guest_sessions`
+and `demo_entry_limits`, plus `UPDATE` on their `expires_at` and `attempts`
+columns, respectively. It also needs `UPDATE (demo_expires_at)` on
 `organizations`. Account mapping may create an `app_users` row before invitation
 acceptance; disabled users remain disabled. Prepared fictional history has an inactive
 credential-free author. Ordinary grant/history privileges also cover demo seeding.
@@ -345,8 +356,9 @@ identities with no remaining membership. It then deletes objects queued in
 `pending_file_deletions` for every workspace, and objects under `files/` that are
 at least a day old and no longer referenced. Use a dedicated maintenance credential with row-security bypass and the required
 table privileges for cleanup of expired workspaces and guest identities; do not grant blanket audit deletion to the web runtime.
-The runtime receives `EXECUTE` on `merit_enqueue_file_deletion` and `merit_discard_staged_pdf`
-so a cascade or a failed upload can record an object key without a general delete grant.
+The web login can execute `merit_discard_staged_pdf` to discard an unattached upload.
+The migration owner installs the trigger that records the object key during a
+discard or cascade.
 Expiry denies access independently of cleanup. Standard workspaces and account
 users are never removed by this command.
 

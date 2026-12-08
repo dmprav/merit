@@ -6,7 +6,7 @@ import { type Actor } from "@merit/identity";
 
 import { organizationAuditActions } from "../../../domain/index";
 import { memberships, organizations } from "../membership-schema";
-import { invitations } from "../schema";
+import { invitations, readableInvitation } from "../schema";
 import { recordOrganizationEvent } from "./audit-events";
 
 export const insertOrganization = async (
@@ -25,7 +25,7 @@ export const insertOrganization = async (
 export const readProvisioningRequest = async (tx: Transaction, id: string) => {
   const [organization] = await tx.select().from(organizations).where(eq(organizations.id, id));
   const [invitation] = await tx
-    .select()
+    .select(readableInvitation)
     .from(invitations)
     .where(and(eq(invitations.organizationId, id), eq(invitations.purpose, "provisioning")))
     .orderBy(invitations.createdAt)
@@ -40,7 +40,7 @@ export const readOnboardingState = async (tx: Transaction, id: string) => {
     .from(memberships)
     .where(and(eq(memberships.organizationId, id), eq(memberships.administration, "owner")));
   const invites = await tx
-    .select()
+    .select(readableInvitation)
     .from(invitations)
     .where(
       and(
