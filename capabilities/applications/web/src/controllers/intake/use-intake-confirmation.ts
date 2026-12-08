@@ -13,6 +13,7 @@ type PendingConfirmation = {
   action: IntakeConfirmation;
   revision: number;
   target: string | number;
+  recovery?: "required" | { revision: number | null };
 };
 
 /** An action can only be reconfirmed against the same eligible target. */
@@ -53,11 +54,23 @@ export const useIntakeConfirmation = (
     opened && confirmationTarget(opened.action, application, state, activity) === opened.target
       ? opened
       : null;
+  const recovery = confirmation?.recovery;
+  // Some reads publish the new intake through the parent without returning a snapshot.
+  const refreshedRevision =
+    recovery && recovery !== "required" ? (recovery.revision ?? state.revision) : undefined;
   useLayoutEffect(() => {
     if (opened && !confirmation) {
       setOpened(null);
     }
-  }, [opened, confirmation]);
+    if (
+      confirmation &&
+      refreshedRevision !== undefined &&
+      refreshedRevision > confirmation.revision &&
+      refreshedRevision === state.revision
+    ) {
+      setOpened({ ...confirmation, revision: refreshedRevision, recovery: undefined });
+    }
+  }, [opened, confirmation, refreshedRevision, state.revision]);
 
   const setConfirmation = (action: IntakeConfirmation | null) => {
     const target = action && confirmationTarget(action, application, state, activity);
@@ -69,5 +82,26 @@ export const useIntakeConfirmation = (
     }
   };
 
-  return { confirmation, setConfirmation, openings };
+  const requireRefresh = () => {
+    setOpened((value) =>
+      value && value === confirmation ? { ...value, recovery: "required" } : value,
+    );
+  };
+
+  const syncRefreshedRevision = (current: CurrentIntake | void) => {
+    setOpened((value) =>
+      value && value === confirmation
+        ? { ...value, recovery: { revision: current?.state.revision ?? null } }
+        : value,
+    );
+  };
+
+  return {
+    confirmation,
+    setConfirmation,
+    openings,
+    needsRefresh: recovery !== undefined,
+    requireRefresh,
+    syncRefreshedRevision,
+  };
 };

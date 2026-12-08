@@ -97,9 +97,10 @@ export const useApplicationIntake = ({
         setConfirmation(action);
       }
     },
-    error: saving.error ?? (changed ? { status: "conflict" as const } : null),
+    error:
+      saving.error ?? (changed || dialog.needsRefresh ? { status: "conflict" as const } : null),
     refreshError: saving.refreshError,
-    needsRefresh: saving.needsRefresh,
+    needsRefresh: saving.needsRefresh || dialog.needsRefresh,
     refreshing: saving.refreshing,
     saved: saving.saved,
     changed: editing.changed,
@@ -234,7 +235,7 @@ type IntakeActionsOptions = {
   data: IntakeData;
   editing: ReturnType<typeof useIntakeEditing>;
   saving: ReturnType<typeof useIntakeSave>;
-  dialog: Pick<ReturnType<typeof useIntakeConfirmation>, "confirmation" | "setConfirmation">;
+  dialog: ReturnType<typeof useIntakeConfirmation>;
 };
 
 const intakeActions = ({ application, data, editing, saving, dialog }: IntakeActionsOptions) => {
@@ -279,15 +280,18 @@ const intakeActions = ({ application, data, editing, saving, dialog }: IntakeAct
   };
 
   const confirm = async (values?: IntakeConfirmationValues) => {
-    if (saving.needsRefresh) {
-      await saving.refreshCurrent();
+    if (!confirmation) {
       return;
     }
-    if (confirmation?.action === "withdraw" && intake.decisions?.hasCommitment) {
+    if (saving.needsRefresh || dialog.needsRefresh) {
+      await saving.refreshCurrent(dialog.syncRefreshedRevision);
       return;
     }
-    const change = confirmation && intakeConfirmationChange(confirmation.action, values);
-    if (!confirmation || !change) {
+    if (confirmation.action === "withdraw" && intake.decisions?.hasCommitment) {
+      return;
+    }
+    const change = intakeConfirmationChange(confirmation.action, values);
+    if (!change) {
       return;
     }
 
@@ -297,7 +301,7 @@ const intakeActions = ({ application, data, editing, saving, dialog }: IntakeAct
     ) {
       return;
     }
-    const failure = await save(change, intake.revision, () => {
+    const failure = await save(change, confirmation.revision, () => {
       setConfirmation(null);
       setSection(null);
       if (confirmation.action === "withdraw" || confirmation.action === "reinstate") {
@@ -306,7 +310,11 @@ const intakeActions = ({ application, data, editing, saving, dialog }: IntakeAct
       }
       drafts.clearRevisionDrafts();
     });
-    setError(failure);
+    if (failure?.status === "conflict") {
+      dialog.requireRefresh();
+    } else {
+      setError(failure);
+    }
   };
 
   return {
