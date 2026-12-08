@@ -412,19 +412,70 @@ it("keeps unsaved writing visible after access ends", async () => {
   await user.type(reasoning, " This writing has not reached the server.");
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Your access has changed");
-  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  const notice = screen.getByRole("region", { name: "Unsaved assessment" });
+  await waitFor(() => expect(notice).toHaveFocus());
+  const refresh = screen.getByRole("button", { name: "Refresh" });
+  await user.tab({ shift: true });
+  expect(refresh).toHaveFocus();
+  await user.keyboard("{Enter}");
 
   expect(await screen.findByText("Access ended", { exact: true })).toBeVisible();
   expect(screen.getByText(/This writing has not reached the server\.$/)).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "Overall reasoning" })).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Application material" })).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  const retained = within(screen.getByRole("region", { name: "Unsaved assessment" }));
-  expect(retained.getByRole("button", { name: "Copy draft" })).toBeVisible();
-
-  await user.click(retained.getByRole("button", { name: "Discard draft" }));
+  expect(notice).toBeVisible();
+  await waitFor(() => expect(notice).toHaveFocus());
+  await user.tab();
+  const retained = within(notice);
+  expect(retained.getByRole("button", { name: "Copy draft" })).toHaveFocus();
+  await user.tab();
+  expect(retained.getByRole("button", { name: "Discard draft" })).toHaveFocus();
+  await user.keyboard("{Enter}");
   expect(screen.queryByRole("region", { name: "Unsaved assessment" })).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Access ended" })).toHaveFocus();
+});
+
+it("keeps focus on a retained draft action chosen while Refresh is pending", async () => {
+  const initial = reviewerPage();
+  const data = reviewerTransport(initial, "revoked");
+  let finishRefresh!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishRefresh = resolve;
+  });
+  const readAfterWait = vi.fn(async () => {
+    await pending;
+    return data.read();
+  });
+  render(
+    <GrantmakingMessagesProvider>
+      <ReviewerScreen initial={initial} data={{ ...data, read: readAfterWait }} />
+      <Toasts />
+    </GrantmakingMessagesProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByRole("textbox", { name: "Overall reasoning" }), " Unsaved typing.");
+  await screen.findByRole("alert");
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(readAfterWait).toHaveBeenCalledOnce();
+  const copy = screen.getByRole("button", { name: "Copy draft" });
+  await user.tab();
+  expect(copy).toHaveFocus();
+
+  finishRefresh();
+  expect(await screen.findByRole("heading", { name: "Access ended" })).toBeVisible();
+  expect(copy).toHaveFocus();
+});
+
+it("keeps page-load focus when an ended assignment opens with a retained draft", () => {
+  const initial = reviewerPage();
+  initial.assignment.endedAt = "2026-11-30T12:00:00Z";
+  renderReviewer(initial, "ordinary", {
+    draft: { ...initial.draft!.content, reasoning: "Unsaved typing." },
+  });
+
+  expect(screen.getByRole("region", { name: "Unsaved assessment" })).toBeVisible();
+  expect(document.body).toHaveFocus();
 });
 
 it("shows when the assessment was submitted", () => {

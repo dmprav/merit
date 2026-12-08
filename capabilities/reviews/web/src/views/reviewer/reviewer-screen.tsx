@@ -40,6 +40,7 @@ import { Text } from "@merit/ui/text";
 import type { ReviewerData } from "../../contracts/reviewer";
 import { useReviewer, type ReviewerSession } from "../../controllers/reviewer/use-reviewer";
 import { ReviewerAssessment } from "./reviewer-assessment";
+import { useRetainedDraftFocus } from "./reviewer-draft-form";
 import { type ReviewerWork } from "./reviewer-feedback";
 import { ReviewerParticipation } from "./reviewer-participation";
 import styles from "./reviewer.module.css";
@@ -71,6 +72,10 @@ export const ReviewerScreen = ({
   // Reviews returns material only to a reviewer who may read it, including after withdrawal.
   const material = work.error === "accessLost" ? null : page.material;
   const errorKey = work.error;
+  const writing =
+    work.canWrite && Boolean(material && work.draft) && (!page.assessment || work.amending);
+  const { notice: retainedDraftRef, refresh } = useRetainedDraftFocus(work, writing);
+  const task = { ...work, refresh };
 
   return (
     <>
@@ -87,7 +92,12 @@ export const ReviewerScreen = ({
           toReferenceLabel={t("toMaterial")}
         >
           <ReviewerReference page={page} material={material} reference={reference} />
-          <ReviewerAssessment work={work} heading={heading}>
+          <ReviewerAssessment
+            work={task}
+            heading={heading}
+            writing={writing}
+            retainedDraftRef={retainedDraftRef}
+          >
             {retainedReport}
           </ReviewerAssessment>
         </ReferenceWorkspace>
@@ -99,9 +109,10 @@ export const ReviewerScreen = ({
           aria-label={t("assignment")}
         >
           <ReviewerParticipation
-            work={work}
+            work={task}
             heading={heading}
             retainedReport={retainedReport}
+            retainedDraftRef={retainedDraftRef}
             expired={expired}
             onDecline={() => setWithdrawOpen(true)}
             onConflict={() => report.setOpen(true)}

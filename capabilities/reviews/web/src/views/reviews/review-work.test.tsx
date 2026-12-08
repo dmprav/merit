@@ -17,13 +17,13 @@ import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import type { ManagerReviewerData } from "../../contracts/reviewer";
-import type { ReviewData, ReviewProps } from "../../contracts/reviews";
+import type { ReviewData } from "../../contracts/reviews";
 import { reviewDraftSchema, useReviewDrafts } from "../../controllers/reviews/drafts";
 import { makeApplication, makeRound } from "../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
 import { GrantmakingDrafts } from "../../testing/providers";
 import { reviewerPage } from "../reviewer/reviewer.story-fixtures";
-import { ReviewWork } from "./review-work";
+import { ReviewWork, type ReviewWorkProps } from "./review-work";
 
 // jsdom cannot scroll a newly revealed writing field into view.
 
@@ -82,7 +82,7 @@ const DraftRestoration = () => {
 };
 
 const renderReview = (
-  overrides: Partial<ReviewProps> = {},
+  overrides: Partial<ReviewWorkProps> = {},
   scope = "dana",
   contactsSource?: ContactsSource,
 ) => {
@@ -94,7 +94,7 @@ const renderReview = (
       .mockResolvedValue({ status: "ok", revision: reviewRevisionSchema.parse(1) }),
     refresh: vi.fn<ReviewData["refresh"]>().mockResolvedValue(undefined),
   };
-  const props: ReviewProps = { application, round, data, ...overrides };
+  const props: ReviewWorkProps = { application, round, data, ...overrides };
   const client = createQueryClient();
   const view = render(<ReviewWork {...props} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -1364,6 +1364,41 @@ it.each([
     await waitFor(() => expect(screen.getByRole(role, { name })).toHaveFocus());
   },
 );
+
+it("focuses the retained draft when the open correction loses its assessment", async () => {
+  const { user, props, rerender } = renderReview();
+  const form = await openCorrection(user);
+  const editor = form.getByRole("textbox", { name: "Assessment text" });
+  await user.type(editor, " Preserved writing.");
+  expect(editor).toHaveFocus();
+
+  rerender(
+    <ReviewWork
+      {...props}
+      application={{
+        ...application,
+        reviews: {
+          ...application.reviews,
+          revision: reviewRevisionSchema.parse(4),
+          assessments: [],
+        },
+      }}
+    />,
+  );
+
+  const copy = await screen.findByRole("button", { name: "Copy draft" });
+  expect(copy.closest("section")).toHaveFocus();
+  await user.tab();
+  expect(copy).toHaveFocus();
+});
+
+it("keeps page-load focus when a retained correction opens in an ended round", async () => {
+  await seedConflictingReview("edit", assessment.contactId);
+  renderReview({ readOnly: true });
+
+  expect(await screen.findByRole("region", { name: "Unsaved assessment" })).toBeVisible();
+  expect(document.body).toHaveFocus();
+});
 
 it("keeps reference focus when the target assessment changes under open writing", async () => {
   const { user, props, rerender } = renderReview();

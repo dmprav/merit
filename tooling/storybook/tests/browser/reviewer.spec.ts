@@ -55,6 +55,31 @@ for (const state of [
   });
 }
 
+test("reviewer focus returns to the retained draft when Refresh disappears @cross-browser", async ({
+  page,
+}) => {
+  await page.goto(`/iframe.html?id=${reviewer}--revocation-during-autosave&viewMode=story`);
+  await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
+  await page
+    .getByRole("textbox", { name: "Overall reasoning", exact: true })
+    .fill("Unsaved typing.");
+  const notice = page.getByRole("region", { name: "Unsaved assessment", exact: true });
+  await expect(notice).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Access ended", exact: true })).toBeVisible();
+  await expect(notice).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(notice.getByRole("button", { name: "Copy draft", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(notice.getByRole("button", { name: "Discard draft", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notice).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Access ended", exact: true })).toBeFocused();
+  await checkPage(page);
+});
+
 // Occasional reviewer and manager commands reopen through their More actions menu.
 for (const [id, title, trigger, menuItem] of [
   [
