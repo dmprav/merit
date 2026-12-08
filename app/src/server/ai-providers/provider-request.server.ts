@@ -104,16 +104,24 @@ export const createProviderTransport =
       );
       requestSignal.throwIfAborted();
       await attempt.reserve({ inputBytes: Buffer.byteLength(payload), maxOutputTokens });
-      requestSignal.throwIfAborted();
-      attempt.start();
-      sent = true;
-      const response = await fetch(protocol.url, {
-        method: "POST",
-        redirect: "error",
-        signal: requestSignal,
-        headers: { ...protocol.headers, "Content-Type": "application/json" },
-        body: payload,
-      });
+
+      const send = async () => {
+        requestSignal.throwIfAborted();
+        attempt.start();
+        sent = true;
+        return fetch(protocol.url, {
+          method: "POST",
+          redirect: "error",
+          signal: requestSignal,
+          headers: { ...protocol.headers, "Content-Type": "application/json" },
+          body: payload,
+        });
+      };
+
+      const { response: pending } = attempt.dispatch
+        ? await attempt.dispatch(send)
+        : { response: send() };
+      const response = await pending;
       recordHeaders(attempt, response, protocol.requestIdHeader);
       if (!response.ok) {
         failure = "http_error";

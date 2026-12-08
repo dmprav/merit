@@ -15,7 +15,13 @@ import {
 
 import { applicationCases } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, nonNegativeCheck, optimisticRevision, sqlStringList } from "@merit/db/schema";
+import {
+  enumCheck,
+  nonNegativeCheck,
+  normalizedEmailCheck,
+  optimisticRevision,
+  sqlStringList,
+} from "@merit/db/schema";
 
 import { assessmentPositions } from "../../domain/review-state";
 import {
@@ -54,6 +60,7 @@ export const reviewAssignments = pgTable(
   },
   (t) => [
     unique("review_assignments_request_key").on(t.caseId, t.requestId),
+    normalizedEmailCheck("review_assignments_email_check", t.email),
     foreignKey({
       columns: [t.organizationId, t.caseId],
       foreignColumns: [applicationCases.organizationId, applicationCases.id],

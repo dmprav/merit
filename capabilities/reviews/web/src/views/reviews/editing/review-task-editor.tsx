@@ -13,6 +13,7 @@ import type { ReviewFormValues } from "../../../controllers/reviews/drafts";
 import { type useReview } from "../../../controllers/reviews/use-review";
 import { ManagerReviewers } from "../../reviewer/manager-reviewers";
 import { ReviewForm } from "./review-form";
+import { recordingBlockedContactIds } from "./review-work-actions";
 
 export const ReviewTaskClose = ({
   work,
@@ -59,7 +60,16 @@ export const ReviewTaskEditor = ({
 }) => (
   <>
     {!readOnly && work.editing && (
-      <ReviewEditor work={work} application={application} round={round} data={data} />
+      <ReviewEditor
+        work={work}
+        application={application}
+        round={round}
+        data={data}
+        disabledContactIds={[
+          ...work.reviewerAuthoredContactIds,
+          ...recordingBlockedContactIds(work.pending, participation),
+        ]}
+      />
     )}
     {managing && participation && (
       <ManagerReviewers reviews={work.state} work={participation} readOnly={readOnly} />
@@ -72,11 +82,13 @@ const ReviewEditor = ({
   application,
   round,
   data,
+  disabledContactIds,
 }: {
   work: ReturnType<typeof useReview>;
   application: ReviewProps["application"];
   round: ReviewProps["round"];
   data: ReviewData;
+  disabledContactIds: readonly string[];
 }) => {
   const { t } = useTranslation("reviews");
   const {
@@ -91,9 +103,10 @@ const ReviewEditor = ({
     saveDraft,
   } = work;
   const targetChanged = conflict && !missingTarget && !work.awaitingCurrent;
-  const warning = work.refusedSave
-    ? t(targetChanged ? "assessmentNotSavedReviewChanged" : "assessmentNotSaved")
-    : t("conflict");
+  const refusedSaveWarning = targetChanged
+    ? "assessmentNotSavedReviewChanged"
+    : "assessmentNotSaved";
+  const warning = t(work.refusedSave ? refusedSaveWarning : "conflict");
   useToastWhile(
     work.refusedSave > 0 || targetChanged ? { tone: "warning", message: warning } : null,
     `${work.conflictIdentity}:${work.refusedSave}:${warning}`,
@@ -118,7 +131,7 @@ const ReviewEditor = ({
       draft={draft}
       followUp={state.assessments.some((item) => item.contactId === draft.values.contactId)}
       workspaceSlug={data.workspaceSlug}
-      disabledContactIds={work.reviewerAuthoredContactIds}
+      disabledContactIds={disabledContactIds}
       versions={[...versions]
         .sort((a, b) => b - a)
         .map((version) => ({

@@ -8,6 +8,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  unique,
 } from "drizzle-orm/pg-core";
 
 import { applicationCases, applicationMaterialForeignKey } from "@merit/applications/schema";
@@ -25,6 +26,7 @@ import { commitsFunding, decisionOutcomes } from "../../domain/decision-outcome"
 
 const fundingOutcomes = decisionOutcomes.filter(commitsFunding);
 const nonFundingOutcomes = decisionOutcomes.filter((outcome) => !commitsFunding(outcome));
+const conditionalOutcome = "Fund with conditions";
 
 /** Append-only versions of the committee's decision for an application; the head is current. */
 export const committeeDecisionVersions = pgTable(
@@ -51,6 +53,7 @@ export const committeeDecisionVersions = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.caseId, t.revision] }),
+    unique("committee_decision_versions_outcome_key").on(t.caseId, t.revision, t.outcome),
     applicationMaterialForeignKey(t.caseId, t.applicationVersion),
     index("committee_decision_versions_material_idx").on(t.caseId, t.applicationVersion),
     index("committee_decision_versions_actor_user_idx").on(t.actorUserId),
@@ -74,6 +77,7 @@ export const committeeDecisionVersions = pgTable(
       "committee_decision_provenance_check",
       t.provenanceInterface,
       t.provenanceClientId,
+      { user: t.actorUserId },
     ),
   ],
 );
@@ -84,13 +88,27 @@ export const decisionConditionConfirmations = pgTable(
   {
     caseId: text("case_id").notNull(),
     decisionRevision: integer("decision_revision").notNull(),
+    outcome: text({ enum: [conditionalOutcome] })
+      .notNull()
+      .default(conditionalOutcome),
     confirmedAt: recordedAt("confirmed_at"),
   },
   (t) => [
     primaryKey({ columns: [t.caseId, t.decisionRevision] }),
+    enumCheck("decision_condition_confirmations_outcome_check", t.outcome, [conditionalOutcome]),
     foreignKey({
-      columns: [t.caseId, t.decisionRevision],
-      foreignColumns: [committeeDecisionVersions.caseId, committeeDecisionVersions.revision],
+      name: "decision_condition_confirmations_decision_fk",
+      columns: [t.caseId, t.decisionRevision, t.outcome],
+      foreignColumns: [
+        committeeDecisionVersions.caseId,
+        committeeDecisionVersions.revision,
+        committeeDecisionVersions.outcome,
+      ],
     }).onDelete("cascade"),
+    index("decision_condition_confirmations_decision_idx").on(
+      t.caseId,
+      t.decisionRevision,
+      t.outcome,
+    ),
   ],
 );

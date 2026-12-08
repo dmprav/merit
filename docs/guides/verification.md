@@ -139,11 +139,12 @@ includes or independent interface TypeScript projects. Each capability web packa
 has its own `typecheck` task with no application source. `vp run ready` runs both
 the assembled build and these independent checks.
 
-The pre-commit hook fixes and checks staged files, including CSS, runs the
-architecture check and the production file length and function complexity check, and scans
-staged changes for secrets. CSS fixes run before formatting so the two tools do
-not write the same file concurrently. Full verification includes the CSS and
-check-configuration tests; no separate editor setup is required.
+The pre-commit hook fixes and checks staged files, including CSS. It enforces
+the source-directory file limit, checks architecture, production file length,
+and function complexity, and scans staged changes for secrets. CSS fixes run
+before formatting so the two tools do not write the same file concurrently.
+Full verification includes the CSS and check-configuration tests. No separate
+editor setup is required.
 
 The commit-msg hook separately validates [commit conventions](development.md#commit-changes).
 Use `vp run check:commit /path/to/commit-message.txt` to check a draft message.

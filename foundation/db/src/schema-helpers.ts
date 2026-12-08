@@ -18,6 +18,9 @@ export const optimisticRevision = (name = "revision") => integer(name).notNull()
 
 export const moneyMinorUnits = (name: string) => numeric(name, { precision: 30, scale: 0 });
 
+// PostgreSQL orders numeric NaN above finite amounts, so the lower bound alone accepts it.
+export const nonNegativeMoney = (column: AnyColumn) => sql`${column} >= 0 AND ${column} <> 'NaN'`;
+
 export const nonNegativeCheck = (name: string, column: AnyColumn) =>
   check(name, sql`${column} >= 0`);
 
@@ -25,6 +28,9 @@ export const positiveCheck = (name: string, column: AnyColumn) => check(name, sq
 
 export const nonBlankCheck = (name: string, column: AnyColumn) =>
   check(name, sql`length(btrim(${column})) > 0`);
+
+export const normalizedEmailCheck = (name: string, column: AnyColumn) =>
+  check(name, sql`${column} = lower(btrim(${column}))`);
 
 export const sqlStringList = (values: readonly [string, ...string[]], separator = sql`, `) =>
   sql.join(

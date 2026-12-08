@@ -36,7 +36,13 @@ const PdfViewer = ({
   );
 };
 
-export const SnapshotPdfList = ({ pdfs }: { pdfs: readonly ApplicationPdf[] }) => {
+export const SnapshotPdfList = ({
+  pdfs,
+  headingLevel = 4,
+}: {
+  pdfs: readonly ApplicationPdf[];
+  headingLevel?: 3 | 4 | 5;
+}) => {
   const target = use(ManagerPdfAddress);
   const [opened, setOpened] = useState<string | null>(null);
   return pdfs.map((pdf) =>
@@ -44,7 +50,7 @@ export const SnapshotPdfList = ({ pdfs }: { pdfs: readonly ApplicationPdf[] }) =
       <Disclosure
         key={pdf.id}
         title={pdf.filename}
-        headingLevel={4}
+        headingLevel={headingLevel}
         isExpanded={opened === pdf.id}
         onExpandedChange={(expanded) => setOpened(expanded ? pdf.id : null)}
       >

@@ -56,7 +56,8 @@ so storage rejects invalid writes regardless of caller.**
   such as `decision_status` must check `length(btrim(...)) > 0`.
 - **Committed money vs. unvalidated drafts:** Committed amounts use
   `moneyMinorUnits(...)` (`numeric(30, 0)`) paired with an `EUR` currency check
-  and `>= 0` bound. Unvalidated in-progress user input (such as draft form fields
+  and `nonNegativeMoney(...)`, which rejects negative amounts and PostgreSQL's
+  numeric `NaN`. Unvalidated in-progress user input (such as draft form fields
   inside `material_drafts` or `reviewer_drafts`) remains scoped to draft storage.
 - **Tenant-scoped foreign keys:** When a child row belongs to a workspace-owned
   parent (such as `assessments` or `review_requests` pointing to

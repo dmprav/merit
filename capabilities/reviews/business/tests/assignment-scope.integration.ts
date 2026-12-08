@@ -326,10 +326,10 @@ it("does not read another case that reuses this request or assessment id", async
   await database.client.query(
     `INSERT INTO review_requests (
        organization_id, case_id, id, contact_id, reviewer, material_version,
-       criteria_round_id, criteria_version, status, position
+       criteria_round_id, criteria_version, status, position, closed_by_user_id, closed_by_name, closed_by_recorded_at
      )
      SELECT organization_id, 'other-case', id, contact_id, reviewer, 1,
-       criteria_round_id, criteria_version, 'cancelled', position
+       'other-round', 1, 'cancelled', position, 'dana', 'Dana', now()
      FROM review_requests WHERE case_id = $1`,
     [caseId],
   );
@@ -382,10 +382,10 @@ it("hides another assignment's draft from this assignment scope", async ({
   await database.client.query(
     `INSERT INTO review_requests (
        organization_id, case_id, id, contact_id, reviewer, material_version, criteria_round_id,
-       criteria_version, status, position
+       criteria_version, status, position, closed_by_user_id, closed_by_name, closed_by_recorded_at
      )
      SELECT organization_id, case_id, $2, contact_id, reviewer, material_version, criteria_round_id,
-       criteria_version, 'cancelled', position + 1
+       criteria_version, 'cancelled', position + 1, 'dana', 'Dana', now()
      FROM review_requests
      WHERE id = (SELECT request_id FROM review_assignments WHERE id = $1)`,
     [separatedRound.assignmentId, requestId],

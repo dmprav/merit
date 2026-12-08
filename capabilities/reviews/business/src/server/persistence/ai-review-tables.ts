@@ -26,7 +26,7 @@ import {
   uuidPk,
 } from "@merit/db/schema";
 import { providerAdmissions } from "@merit/organizations/schema";
-import { fundingRounds, criteriaVersions } from "@merit/rounds/schema";
+import { criteriaVersions } from "@merit/rounds/schema";
 
 import {
   aiCitationAnswerParts,
@@ -64,16 +64,17 @@ export const aiReviewRuns = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.runId] }),
+    // Keep saved output and leases under the same case when a run is deleted.
+    unique("ai_review_runs_case_key").on(t.organizationId, t.runId, t.caseId),
     foreignKey({
       name: "ai_review_runs_case_fk",
-      columns: [t.organizationId, t.caseId],
-      foreignColumns: [applicationCases.organizationId, applicationCases.id],
+      columns: [t.organizationId, t.roundId, t.caseId],
+      foreignColumns: [
+        applicationCases.organizationId,
+        applicationCases.roundId,
+        applicationCases.id,
+      ],
     }).onDelete("cascade"),
-    foreignKey({
-      name: "ai_review_runs_round_fk",
-      columns: [t.organizationId, t.roundId],
-      foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
-    }),
     foreignKey({
       name: "ai_review_runs_material_fk",
       columns: [t.caseId, t.applicationVersion],
@@ -85,7 +86,7 @@ export const aiReviewRuns = pgTable(
       foreignColumns: [criteriaVersions.roundPublicId, criteriaVersions.version],
     }),
     index("ai_review_runs_case_idx").on(t.organizationId, t.caseId, t.recordedAt.desc()),
-    index("ai_review_runs_round_idx").on(t.organizationId, t.roundId),
+    index("ai_review_runs_round_idx").on(t.organizationId, t.roundId, t.caseId),
     index("ai_review_runs_material_idx").on(t.caseId, t.applicationVersion),
     index("ai_review_runs_criteria_idx").on(t.roundId, t.criteriaVersion),
     index("ai_review_runs_active_idx")
@@ -129,13 +130,19 @@ export const aiReviews = pgTable(
   },
   (t) => [
     foreignKey({
-      columns: [t.organizationId, t.caseId],
-      foreignColumns: [applicationCases.organizationId, applicationCases.id],
+      name: "ai_reviews_case_fk",
+      columns: [t.organizationId, t.roundId, t.caseId],
+      foreignColumns: [
+        applicationCases.organizationId,
+        applicationCases.roundId,
+        applicationCases.id,
+      ],
     }).onDelete("cascade"),
     foreignKey({
-      columns: [t.organizationId, t.roundId],
-      foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
-    }),
+      name: "ai_reviews_run_fk",
+      columns: [t.organizationId, t.runId, t.caseId],
+      foreignColumns: [aiReviewRuns.organizationId, aiReviewRuns.runId, aiReviewRuns.caseId],
+    }).onDelete("cascade"),
     foreignKey({
       columns: [t.caseId, t.applicationVersion],
       foreignColumns: [materialVersions.caseId, materialVersions.version],
@@ -145,10 +152,11 @@ export const aiReviews = pgTable(
       foreignColumns: [criteriaVersions.roundPublicId, criteriaVersions.version],
     }),
     unique("ai_reviews_run_key").on(t.organizationId, t.runId),
+    index("ai_reviews_run_idx").on(t.organizationId, t.runId, t.caseId),
     // The target of the children's tenant-scoped foreign keys.
     unique("ai_reviews_organization_id_id_key").on(t.organizationId, t.id),
     index("ai_reviews_case_idx").on(t.organizationId, t.caseId, t.recordedAt.desc()),
-    index("ai_reviews_round_idx").on(t.organizationId, t.roundId),
+    index("ai_reviews_round_idx").on(t.organizationId, t.roundId, t.caseId),
     index("ai_reviews_application_idx").on(t.caseId, t.applicationVersion),
     index("ai_reviews_criteria_idx").on(t.roundId, t.criteriaVersion),
     positiveCheck("ai_reviews_application_version_check", t.applicationVersion),
@@ -193,6 +201,11 @@ export const aiReviewRunLeases = pgTable(
   (t) => [
     primaryKey({ columns: [t.organizationId, t.runId] }),
     foreignKey({
+      name: "ai_review_run_leases_run_fk",
+      columns: [t.organizationId, t.runId, t.caseId],
+      foreignColumns: [aiReviewRuns.organizationId, aiReviewRuns.runId, aiReviewRuns.caseId],
+    }).onDelete("cascade"),
+    foreignKey({
       columns: [t.organizationId, t.caseId],
       foreignColumns: [applicationCases.organizationId, applicationCases.id],
     }).onDelete("cascade"),
@@ -201,8 +214,9 @@ export const aiReviewRunLeases = pgTable(
       foreignColumns: [providerAdmissions.organizationId, providerAdmissions.id],
     }).onDelete("cascade"),
     index("ai_review_run_leases_case_idx").on(t.organizationId, t.caseId),
+    index("ai_review_run_leases_run_idx").on(t.organizationId, t.runId, t.caseId),
     index("ai_review_run_leases_user_idx").on(t.userId),
-    index("ai_review_run_leases_admission_idx").on(t.organizationId, t.admissionId),
+    unique("ai_review_run_leases_admission_key").on(t.organizationId, t.admissionId),
   ],
 );
 
