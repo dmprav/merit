@@ -153,6 +153,12 @@ describe("funding round overview", () => {
       "/applications/conditional",
     );
     expect(screen.getByText("Provide the permit")).toBeVisible();
+    expect(
+      within(screen.getByRole("dialog")).getByRole("heading", {
+        name: "Applications to resolve",
+        level: 3,
+      }),
+    ).toBeVisible();
     // The dialog previews the closure; confirmed conditions are only reported once the round ended.
     expect(screen.queryByText("Conditions confirmed")).not.toBeInTheDocument();
     expect(screen.queryByText("Funded with conditions")).not.toBeInTheDocument();
@@ -234,6 +240,7 @@ describe("funding round overview", () => {
       "/applications/first",
     );
     expect(closed.getByText("Conditions confirmed")).toBeVisible();
+    expect(closed.getByRole("heading", { name: "Funded with conditions", level: 3 })).toBeVisible();
     expect(closed.getByText("Recorded by Dana Reed")).toBeVisible();
     expect(closed.getByRole("time")).toHaveAttribute("datetime", summary.endedAt);
     expect(screen.queryByRole("button", { name: "End round" })).not.toBeInTheDocument();
