@@ -9,6 +9,7 @@ it("aborts if a database check stalls without starting overlapping checks", asyn
   });
   const current = vi.fn(() => new Promise<boolean>(() => {}));
   const request = watchModelRequest(current);
+  request.start();
   await vi.advanceTimersToNextTimerAsync();
   expect(request.signal.aborted).toBe(false);
   await vi.advanceTimersToNextTimerAsync();
@@ -24,6 +25,7 @@ it("keeps a confirmed request active and aborts when authority cannot be read", 
   });
   const current = vi.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("offline"));
   const request = watchModelRequest(current);
+  request.start();
   await vi.advanceTimersToNextTimerAsync();
   expect(request.signal.aborted).toBe(false);
   await vi.advanceTimersToNextTimerAsync();

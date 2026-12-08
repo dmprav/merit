@@ -54,11 +54,58 @@ export type ProviderAttemptResult = {
 export type ProviderAttempt = {
   provider: AiProviderId;
   reserve(bounds: ProviderRequestBounds): Promise<void>;
-  /** Resolves when fetch starts or the attempt ends without dispatch. */
-  dispatched?: Promise<void>;
+  /** Start HTTP under the caller's live authorization, then release the lock. */
+  dispatch?: <T>(send: () => Promise<T>) => Promise<{ response: Promise<T> }>;
   start(): void;
   record(metadata: Partial<Omit<ProviderAttemptResult, "outcome">>): void;
   finish(outcome: ProviderAttemptResult["outcome"]): Promise<void>;
+};
+
+/** Separate preparation, committed spend, and the final consent-locked start. */
+export const providerHandoff = (
+  attempt: ProviderAttempt,
+  authorize: (send: () => void) => Promise<void>,
+) => {
+  let confirmPreparation!: (committed: boolean) => void;
+  const prepared = new Promise<boolean>((resolve) => {
+    confirmPreparation = resolve;
+  });
+  let dispatch: Promise<void> | undefined;
+  const handoff: ProviderAttempt = {
+    ...attempt,
+    async reserve(bounds) {
+      if (!(await prepared)) {
+        throw new Error("Provider request preparation did not commit.");
+      }
+      await attempt.reserve(bounds);
+    },
+    async dispatch<T>(send: () => Promise<T>) {
+      let pending: { response: Promise<T> } | undefined;
+      dispatch = authorize(() => {
+        const response = send();
+        // A fast rejection can arrive before the handoff commits.
+        void response.catch(() => undefined);
+        pending = { response };
+      });
+      try {
+        await dispatch;
+      } catch (error) {
+        // Account for an HTTP request already started even if the handoff rolls back.
+        if (!pending) {
+          throw error;
+        }
+      }
+      if (!pending) {
+        throw new Error("Provider request is no longer authorized.");
+      }
+      return pending;
+    },
+    async finish(outcome) {
+      await prepared;
+      await attempt.finish(outcome);
+    },
+  };
+  return { attempt: handoff, prepared: confirmPreparation, committed: () => dispatch };
 };
 
 export type ProviderRequestBounds = { inputBytes: number; maxOutputTokens: number };

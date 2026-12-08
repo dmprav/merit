@@ -29,17 +29,19 @@ export const watchModelRequest = (
     }
   };
 
-  const timer = setInterval(() => void check(), checkIntervalMs);
+  let timer: ReturnType<typeof setInterval> | undefined;
 
   const close = () => {
     clearInterval(timer);
     signal.removeEventListener("abort", close);
   };
 
-  if (signal.aborted) {
-    close();
-  } else {
-    signal.addEventListener("abort", close, { once: true });
-  }
-  return { signal, authority: controller.signal, close };
+  const start = () => {
+    if (!signal.aborted) {
+      timer = setInterval(() => void check(), checkIntervalMs);
+      signal.addEventListener("abort", close, { once: true });
+    }
+  };
+
+  return { signal, authority: controller.signal, start, close };
 };

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { expect, vi } from "vite-plus/test";
 
-import { withDatabase } from "@merit/db";
+import { withDatabase, type Database } from "@merit/db";
 import { databaseTest } from "@merit/test-support/database";
 
 import { createRuntimeDatabasePool } from "../src/server/database-pool.server";
@@ -12,6 +12,31 @@ const it = databaseTest.extend("logins", { scope: "file" }, async ({ database })
 }));
 
 const rowSecurityError = "The application database role must enforce workspace row security.";
+
+it("applies session timeouts on pooled and standalone connections", async ({ logins }) => {
+  const pool = createRuntimeDatabasePool(logins.worker);
+
+  const timeouts = (db: Database) =>
+    db.execute(sql`
+      SELECT current_setting('statement_timeout') AS statement_timeout,
+             current_setting('lock_timeout') AS lock_timeout,
+             current_setting('idle_in_transaction_session_timeout') AS idle_in_transaction_session_timeout
+    `);
+
+  const expected = [
+    {
+      statement_timeout: "10s",
+      lock_timeout: "5s",
+      idle_in_transaction_session_timeout: "15s",
+    },
+  ];
+  try {
+    expect((await withDatabase(logins.worker, timeouts)).rows).toEqual(expected);
+    expect((await pool.run(timeouts)).rows).toEqual(expected);
+  } finally {
+    await pool.close();
+  }
+});
 
 it("reuses a verified web connection after a rolled-back operation", async ({ logins }) => {
   const pool = createRuntimeDatabasePool(logins.web);
