@@ -163,7 +163,7 @@ export const bindApplicationPdfs = async (
   if (files.length) {
     await tx
       .update(applicationPdfs)
-      .set({ caseId, attachedAt: new Date() })
+      .set({ caseId, attachedAt: sql`clock_timestamp()` })
       .where(
         and(
           inArray(

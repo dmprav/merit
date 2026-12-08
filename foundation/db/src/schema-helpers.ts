@@ -29,6 +29,9 @@ export const positiveCheck = (name: string, column: AnyColumn) => check(name, sq
 export const nonBlankCheck = (name: string, column: AnyColumn) =>
   check(name, sql`length(btrim(${column})) > 0`);
 
+export const normalizedEmailCheck = (name: string, column: AnyColumn) =>
+  check(name, sql`${column} = lower(btrim(${column}))`);
+
 export const sqlStringList = (values: readonly [string, ...string[]], separator = sql`, `) =>
   sql.join(
     values.map((value) => sql.raw(`'${value.replaceAll("'", "''")}'`)),

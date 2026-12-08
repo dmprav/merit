@@ -633,6 +633,9 @@ it("matches grant-work permissions for AI review visibility under row security",
 
     for (const role of membershipRoles) {
       for (const administration of administrationLevels) {
+        if (administration === "owner" && role !== "program_manager") {
+          continue;
+        }
         await database.client.query(
           "UPDATE memberships SET role = $1, administration = $2 WHERE organization_id = $3 AND user_id = $4",
           [role, administration, resource.organizationId, rita.userId],
@@ -691,6 +694,7 @@ it("keeps a saved run immutable, removing it only with its application", async (
 
   await database.client.query("DELETE FROM application_cases WHERE id = $1", [address.publicId]);
   for (const table of [
+    "ai_review_runs",
     "ai_reviews",
     "ai_review_sections",
     "ai_review_items",
@@ -702,11 +706,20 @@ it("keeps a saved run immutable, removing it only with its application", async (
 });
 
 /** Copies the saved run under a new identity, returning the new run's id. */
-const copyRun = `INSERT INTO ai_reviews (run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
-     run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units, amount_currency, reasoning)
-   SELECT gen_random_uuid(), organization_id, case_id, application_version, round_id, criteria_version, provider, model,
-     run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units, amount_currency, reasoning
-   FROM ai_reviews LIMIT 1 RETURNING id`;
+const copyRun = `
+  WITH source AS (SELECT * FROM ai_reviews LIMIT 1),
+  run AS (
+    INSERT INTO ai_review_runs (run_id, organization_id, case_id, application_version, round_id, criteria_version,
+      provider, model, user_id, provenance_interface, provenance_client_id, state)
+    SELECT gen_random_uuid(), organization_id, case_id, application_version, round_id, criteria_version,
+      provider, model, run_by_user_id, provenance_interface, provenance_client_id, 'saved'
+    FROM source RETURNING run_id
+  )
+  INSERT INTO ai_reviews (run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+    run_by_user_id, run_by_name, provenance_interface, provenance_client_id, position, amount_minor_units, amount_currency, reasoning)
+  SELECT run.run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+    run_by_user_id, run_by_name, provenance_interface, provenance_client_id, position, amount_minor_units, amount_currency, reasoning
+  FROM source CROSS JOIN run RETURNING id`;
 
 const lateQuestion = (id: string) =>
   `INSERT INTO ai_review_questions (organization_id, ai_review_id, ordinal, text) VALUES ('alder', '${id}', 9, 'Late')`;

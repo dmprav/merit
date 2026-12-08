@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
@@ -27,7 +28,7 @@ import {
   recordedAt,
   sqlStringList,
 } from "@merit/db/schema";
-import { fundingRounds, criteriaVersions } from "@merit/rounds/schema";
+import { criteriaVersions } from "@merit/rounds/schema";
 
 import {
   assessmentPositions,
@@ -91,14 +92,18 @@ export const reviewRequests = pgTable(
   (t) => [
     primaryKey({ columns: [t.caseId, t.id] }),
     foreignKey({
-      columns: [t.organizationId, t.criteriaRoundPublicId],
-      foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
-    }),
-    reviewCaseForeignKey(t.organizationId, t.caseId),
+      name: "review_requests_case_fk",
+      columns: [t.organizationId, t.criteriaRoundPublicId, t.caseId],
+      foreignColumns: [
+        applicationCases.organizationId,
+        applicationCases.roundId,
+        applicationCases.id,
+      ],
+    }).onDelete("cascade"),
     reviewContactForeignKey(t.organizationId, t.contactId),
     applicationMaterialForeignKey(t.caseId, t.applicationVersion),
     reviewCriteriaForeignKey(t.criteriaRoundPublicId, t.criteriaVersion),
-    index("review_requests_round_idx").on(t.organizationId, t.criteriaRoundPublicId),
+    index("review_requests_round_idx").on(t.organizationId, t.criteriaRoundPublicId, t.caseId),
     index("review_requests_case_idx").on(t.organizationId, t.caseId),
     index("review_requests_contact_idx").on(t.organizationId, t.contactId),
     index("review_requests_material_idx").on(t.caseId, t.applicationVersion),
@@ -129,6 +134,12 @@ export const reviewRequests = pgTable(
       "review_requests_closed_cause_check",
       sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} in (${sqlStringList(reviewClosureCauses)}))`,
     ),
+    check(
+      "review_requests_closure_status_check",
+      sql`(${t.status} <> 'outstanding' OR ${t.closedByUserId} IS NULL)
+        AND (${t.status} <> 'cancelled' OR ${t.closedByUserId} IS NOT NULL)
+        AND (${t.status} = 'cancelled' OR ${t.closedCause} IS NULL)`,
+    ),
   ],
 );
 
@@ -158,6 +169,10 @@ export const assessments = pgTable(
     index("assessments_contact_idx").on(t.organizationId, t.contactId),
     index("assessments_author_user_idx").on(t.authorUserId),
     index("assessments_previous_idx").on(t.caseId, t.previousId),
+    uniqueIndex("assessments_previous_key")
+      .on(t.caseId, t.previousId)
+      .where(sql`${t.previousId} IS NOT NULL`),
+    check("assessments_previous_check", sql`${t.previousId} IS NULL OR ${t.previousId} <> ${t.id}`),
     nonNegativeCheck("assessments_position_check", t.position),
   ],
 );
@@ -187,11 +202,17 @@ export const assessmentVersions = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.caseId, t.assessmentId, t.version] }),
+    // Versions without criteria still belong to a case in the same workspace.
     reviewCaseForeignKey(t.organizationId, t.caseId),
     foreignKey({
-      columns: [t.organizationId, t.criteriaRoundPublicId],
-      foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
-    }),
+      name: "assessment_versions_case_round_fk",
+      columns: [t.organizationId, t.criteriaRoundPublicId, t.caseId],
+      foreignColumns: [
+        applicationCases.organizationId,
+        applicationCases.roundId,
+        applicationCases.id,
+      ],
+    }).onDelete("cascade"),
     foreignKey({
       columns: [t.caseId, t.assessmentId],
       foreignColumns: [assessments.caseId, assessments.id],
@@ -199,7 +220,7 @@ export const assessmentVersions = pgTable(
     applicationMaterialForeignKey(t.caseId, t.applicationVersion),
     reviewCriteriaForeignKey(t.criteriaRoundPublicId, t.criteriaVersion),
     index("assessment_versions_case_idx").on(t.organizationId, t.caseId),
-    index("assessment_versions_round_idx").on(t.organizationId, t.criteriaRoundPublicId),
+    index("assessment_versions_round_idx").on(t.organizationId, t.criteriaRoundPublicId, t.caseId),
     index("assessment_versions_material_idx").on(t.caseId, t.applicationVersion),
     index("assessment_versions_criteria_idx").on(t.criteriaRoundPublicId, t.criteriaVersion),
     positiveCheck("assessment_versions_version_check", t.version),

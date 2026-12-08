@@ -66,6 +66,13 @@ export const recommendationVersions = pgTable(
       t.authorProvenanceInterface,
       t.authorProvenanceClientId,
     ),
-    provenanceCheck("recommendation_provenance_check", t.provenanceInterface, t.provenanceClientId),
+    provenanceCheck(
+      "recommendation_provenance_check",
+      t.provenanceInterface,
+      t.provenanceClientId,
+      {
+        user: t.actorUserId,
+      },
+    ),
   ],
 );

@@ -59,8 +59,9 @@ the invited email and explicitly accept before membership is created. Inviting a
 existing member does not change their access; use **Edit access** instead.
 
 One outstanding invitation is allowed per email and organization. Invitations
-expire after seven days. **Resend** creates a new link and invalidates the previous
-one, without affecting other invitations. **Revoke** asks for confirmation. Sending
+expire after seven days. An expired invitation stays in the list until it is revoked
+or replaced. **Resend** revokes the previous invitation and creates a new link
+in the same operation. **Revoke** asks for confirmation. Sending
 failure, unconfirmed sending, expiry, and acceptance are distinct; sender acceptance
 does not prove inbox delivery. After the invitation is saved, it shows as unconfirmed
 while Merit [retries delivery](../guides/emails.md#ownership-and-delivery) and as

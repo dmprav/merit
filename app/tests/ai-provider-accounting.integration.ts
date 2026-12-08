@@ -486,7 +486,7 @@ it("withholds review material when consent is revoked after spend is reserved", 
   const { rows } = await database.client.query(
     "SELECT outcome, amount_micros FROM ai_provider_attempts JOIN ai_provider_spend USING (attempt_id)",
   );
-  expect(rows).toEqual([{ outcome: "not_sent", amount_micros: 0 }]);
+  expect(rows).toEqual([{ outcome: "not_sent", amount_micros: "0" }]);
 });
 
 it("settles the provider response even when the dispatch transaction rolls back", async ({
@@ -536,7 +536,7 @@ it("settles the provider response even when the dispatch transaction rolls back"
       outcome: "invalid_output",
       input_tokens: 3200,
       output_tokens: 800,
-      amount_micros: 2560,
+      amount_micros: "2560",
     },
   ]);
 });
@@ -567,7 +567,7 @@ it("clears the assistant claim when the handoff rolls back after sending", async
      JOIN ai_provider_spend s USING (attempt_id) WHERE p.conversation_id = $1`,
     [chat.id],
   );
-  expect(rows).toEqual([{ outcome: "succeeded", amount_micros: 2560 }]);
+  expect(rows).toEqual([{ outcome: "succeeded", amount_micros: "2560" }]);
 });
 
 it("records a distinct attempt for an assistant step reclaimed after lease expiry", async ({

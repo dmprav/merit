@@ -41,6 +41,8 @@ export const fundingRounds = pgTable(
     purpose: text().notNull(),
     currency: text().$type<"EUR">().notNull().default("EUR"),
     budgetEstablished: boolean("budget_established").notNull().default(false),
+    // Clearing the amount preserves the requirement to explain the next budget change.
+    budgetPreviouslyEstablished: boolean("budget_previously_established").notNull().default(false),
     budgetMinorUnits: moneyMinorUnits("budget_minor_units"),
     meetingDate: date("meeting_date"),
     snapshotDate: date("snapshot_date").notNull(),
@@ -55,6 +57,10 @@ export const fundingRounds = pgTable(
     nonNegativeCheck("funding_rounds_revision_check", t.revision),
     check("funding_rounds_currency_check", sql`${t.currency} = 'EUR'`),
     check("funding_rounds_budget_check", nonNegativeMoney(t.budgetMinorUnits)),
+    check(
+      "funding_rounds_budget_established_check",
+      sql`${t.budgetEstablished} = (${t.budgetMinorUnits} IS NOT NULL)`,
+    ),
     nonBlankCheck("funding_rounds_decision_status_check", t.decisionStatus),
     positiveCheck("funding_rounds_criteria_version_check", t.criteriaVersion),
   ],

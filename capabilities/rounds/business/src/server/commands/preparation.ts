@@ -121,7 +121,9 @@ export const editFundingRound = async (
   };
   return writeOpenPreparationRound(db, actor.userId, target, async (row) => {
     const budgetPreviouslySet =
-      request.change.section === "budget" && row.round.budget === null && row.budgetEstablished;
+      request.change.section === "budget" &&
+      row.round.budget === null &&
+      row.budgetPreviouslyEstablished;
     const result = prepareRoundChange(row.round, request.change, { budgetPreviouslySet });
     if (!result.ok) {
       return { status: "invalid", error: result.error } as const;

@@ -42,6 +42,10 @@ export const aiProviderAttempts = pgTable(
     enumCheck("ai_provider_attempts_provider_check", t.provider, aiProviderIds),
     enumCheck("ai_provider_attempts_outcome_check", t.outcome, providerAttemptOutcomes),
     check(
+      "ai_provider_attempts_completion_check",
+      sql`${t.completedAt} IS NULL OR ${t.completedAt} >= ${t.startedAt}`,
+    ),
+    check(
       "ai_provider_attempts_origin_check",
       sql`(${t.feature} = 'assistant' AND ${t.conversationId} IS NOT NULL AND ${t.turnNumber} IS NOT NULL AND ${t.turnNumber} > 0 AND ${t.runId} IS NULL)
         OR (${t.feature} = 'ai_review' AND ${t.runId} IS NOT NULL AND ${t.conversationId} IS NULL AND ${t.turnNumber} IS NULL)`,
