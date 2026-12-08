@@ -1447,6 +1447,46 @@ it("loads assignments independently of the management view before allowing manua
   expect(participation.read).toHaveBeenCalledTimes(1);
 });
 
+it("keeps independent correction available when participation reads fail", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+  const participation: ManagerReviewerData = {
+    read: vi.fn<ManagerReviewerData["read"]>().mockRejectedValue(new Error("Offline")),
+    invite: vi.fn(),
+    manage: vi.fn(),
+    refresh: vi.fn(),
+  };
+  const pending = { ...request, contactId: assessment.contactId, reviewer: assessment.reviewer };
+  const { user } = renderReview({
+    application: { ...application, reviews: { ...application.reviews, requests: [pending] } },
+    data: { draftKey, workspaceSlug: "alder", participation, save: vi.fn(), refresh: vi.fn() },
+  });
+
+  await user.click(screen.getByRole("button", { name: "Manage reviews" }));
+  await waitForWithTimers(() =>
+    expect(
+      screen.getByRole("alertdialog", {
+        name: "The latest reviewer participation could not be loaded.",
+      }),
+    ).toBeVisible(),
+  );
+  await user.click(screen.getByRole("button", { name: "Close review task" }));
+
+  expect(
+    screen.getByRole("button", { name: `Request actions for ${pending.reviewer}` }),
+  ).toBeDisabled();
+  const assessmentActions = screen.getByRole("button", {
+    name: `Assessment actions for ${assessment.reviewer}`,
+  });
+  expect(assessmentActions).toBeEnabled();
+  await user.click(assessmentActions);
+  const menu = within(await screen.findByRole("menu"));
+  expect(
+    menu.queryByRole("menuitem", { name: "Record follow-up assessment" }),
+  ).not.toBeInTheDocument();
+  await user.click(menu.getByRole("menuitem", { name: "Edit recorded assessment" }));
+  expect(await screen.findByRole("form", { name: "Edit recorded assessment" })).toBeVisible();
+});
+
 it("disables an invited reviewer in the record picker", async () => {
   const invited = { ...request, contactId: assessment.contactId, reviewer: assessment.reviewer };
   let finish!: (value: Awaited<ReturnType<ManagerReviewerData["read"]>>) => void;

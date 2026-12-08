@@ -48,12 +48,9 @@ export const reviewItemActions = ({
   }
 
   const blockedContacts = recordingBlockedContactIds(work.pending, participation);
-  const actionsDisabled =
-    disabled ||
-    work.editing ||
-    work.hasChangedDraft ||
-    work.saving ||
-    Boolean(participation && !participation.loaded);
+  const actionsDisabled = disabled || work.editing || work.hasChangedDraft || work.saving;
+  const participationUnloaded = Boolean(participation && !participation.loaded);
+  const participationLoading = participationUnloaded && !participation?.refreshError;
 
   const assessmentActions = (assessment: ReviewState["assessments"][number]) => (
     <AssessmentActions
@@ -61,7 +58,7 @@ export const reviewItemActions = ({
       canRecordFollowUp={!blockedContacts.includes(assessment.contactId)}
       work={work}
       onStart={start}
-      disabled={actionsDisabled}
+      disabled={actionsDisabled || participationLoading}
       reviewHeading={reviewHeading}
     />
   );
@@ -75,7 +72,7 @@ export const reviewItemActions = ({
       }
       work={work}
       onStart={start}
-      disabled={actionsDisabled}
+      disabled={actionsDisabled || participationUnloaded}
       workspaceSlug={workspaceSlug}
     />
   );
