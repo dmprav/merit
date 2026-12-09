@@ -407,8 +407,10 @@ describe("AI review section", () => {
       const notice = within(await screen.findByRole("alert"));
       const action = notice.getByRole("button", { name: control });
       const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" });
+      const onElsewhereBlur = vi.fn();
       if (focused === "Elsewhere") {
         await user.click(elsewhere);
+        elsewhere.addEventListener("blur", onElsewhereBlur);
         // A virtual click can invoke the action while focus stays elsewhere.
         act(() => action.click());
       } else {
@@ -419,6 +421,7 @@ describe("AI review section", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       const runControl = screen.getByRole("button", { name: "Running AI review…" });
       expect(focused === "Elsewhere" ? elsewhere : runControl).toHaveFocus();
+      expect(onElsewhereBlur).not.toHaveBeenCalled();
     },
   );
 
