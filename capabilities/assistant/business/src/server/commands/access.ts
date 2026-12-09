@@ -110,18 +110,17 @@ export const settleReviewActions = async (
 
     const { name, input } = action.preview;
     action.result = outcome.result;
+    recordReceipt(
+      state,
+      name,
+      input,
+      { ...outcome, result: { ...outcome.result, phase: "execution" } },
+      action.id,
+    );
     if (outcome.kind === "failed") {
-      recordReceipt(
-        state,
-        name,
-        input,
-        { ...outcome, result: { ...outcome.result, phase: "execution" } },
-        action.id,
-      );
       action.status = "failed";
       action.retry = outcome.retry;
     } else {
-      recordReceipt(state, name, input, outcome, action.id);
       action.status = "succeeded";
     }
   }

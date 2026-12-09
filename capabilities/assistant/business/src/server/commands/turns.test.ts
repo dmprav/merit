@@ -1466,7 +1466,41 @@ it.each([
   expect(ctx.catalog.readReviewOutcome).not.toHaveBeenCalled();
   expect(await ctx.turns.advance(...address)).toBe("finished");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+
+  await ctx.turns.start(...address, { message: "What did the review find?" });
+  await ctx.run();
+  const receipts = ctx.model.mock.calls
+    .at(-1)?.[0]
+    .messages.filter((message) => message.role === "tool" && message.name === "run_ai_review");
+  expect(receipts).toMatchObject([
+    { result: { status: "ok", phase: "preview" } },
+    ...(outcome === "ok" ? [{ result: { status: "ok", phase: "execution" } }] : []),
+  ]);
 });
+
+it.each(["worker", "open"] as const)(
+  "records a saved review for the next turn after %s settlement",
+  async (settler) => {
+    const ctx = settler === "open" ? await stoppedReview() : await acceptedReview();
+    ctx.catalog.readReviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
+    if (settler === "worker") {
+      await ctx.run();
+    }
+    expect(await ctx.open()).toMatchObject({
+      groups: [{ actions: [{ status: "succeeded", canRetry: false }] }],
+    });
+
+    await ctx.turns.start(...address, { message: "What did the review find?" });
+    await ctx.run();
+    expect(ctx.model.mock.calls.at(-1)?.[0].messages).toContainEqual(
+      expect.objectContaining({
+        role: "tool",
+        name: "run_ai_review",
+        result: { status: "ok", phase: "execution" },
+      }),
+    );
+  },
+);
 
 it.each([
   ["stop", "failed"],
