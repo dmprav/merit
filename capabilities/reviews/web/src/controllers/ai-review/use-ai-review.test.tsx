@@ -75,32 +75,13 @@ it("runs once at a time and refreshes the page after a saved review", async () =
   expect(result.current?.failure).toBeNull();
 });
 
-it("refreshes stale material before allowing another explicitly requested run", async () => {
+it("reports an unexpected conflict as a failed run without refreshing the page", async () => {
   const { page, result } = setupPage({ status: "conflict" });
-  let finishEarlierRead!: () => void;
-  vi.mocked(page.refresh)
-    .mockReturnValueOnce(
-      new Promise<void>((resolve) => {
-        finishEarlierRead = resolve;
-      }),
-    )
-    .mockRejectedValueOnce(new Error("Offline"));
-  let earlierRead!: Promise<void>;
-  act(() => {
-    earlierRead = result.current!.refresh();
-  });
+
   await act(() => result.current!.run());
-  await act(async () => {
-    finishEarlierRead();
-    await earlierRead;
-  });
-  expect(result.current!.awaitingCurrent).toBe(true);
-  await act(() => result.current!.run());
-  await act(() => result.current!.refresh());
-  expect(result.current!.awaitingCurrent).toBe(false);
-  expect(page.run).toHaveBeenCalledOnce();
-  await act(() => result.current!.run());
-  expect(page.run).toHaveBeenCalledTimes(2);
+
+  expect(result.current?.failure).toEqual({ kind: "failed" });
+  expect(page.refresh).not.toHaveBeenCalled();
 });
 
 it("reports a failed run without counting a save", async () => {
