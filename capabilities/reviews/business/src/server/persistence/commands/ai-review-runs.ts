@@ -1,4 +1,4 @@
-import { and, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { readMaterialVersionRecord } from "@merit/applications/scope";
@@ -59,6 +59,24 @@ export const transitionRun = (
     .update(aiReviewRuns)
     .set({ state: to, retryAt: retryAt ? new Date(retryAt) : null })
     .where(and(runAddressFilter(work), inArray(aiReviewRuns.state, from)));
+
+export const cancelPendingRun = async (
+  tx: Transaction,
+  work: AiReviewRunWork & { caseId: string },
+) => {
+  const [cancelled] = await tx
+    .update(aiReviewRuns)
+    .set({ state: "cancelled", retryAt: null })
+    .where(
+      and(
+        runAddressFilter(work),
+        eq(aiReviewRuns.caseId, work.caseId),
+        inArray(aiReviewRuns.state, ["queued", "running"]),
+      ),
+    )
+    .returning({ runId: aiReviewRuns.runId });
+  return cancelled;
+};
 
 export const reviewRunAddress = async (db: Database, work: AiReviewRunWork) =>
   (

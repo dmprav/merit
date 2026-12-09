@@ -1,16 +1,17 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "@merit/db";
 
 import { reviewAssignments } from "./reviewer-schema";
 import { reviewRequests, reviewStates } from "./schema";
 
-/** The requests and linked assignments that closing this case will cancel. */
-export const readOutstandingCaseReviews = (db: Database, caseId: string) =>
+/** The requests and linked assignments that closing these cases will cancel. */
+const selectOutstandingReviews = (db: Database, scope: SQL) =>
   db
     .select({
       request: {
         id: reviewRequests.id,
+        caseId: reviewRequests.caseId,
         organizationId: reviewRequests.organizationId,
         reviewer: reviewRequests.reviewer,
         contactId: reviewRequests.contactId,
@@ -34,5 +35,19 @@ export const readOutstandingCaseReviews = (db: Database, caseId: string) =>
         ne(reviewAssignments.status, "cancelled"),
       ),
     )
-    .where(and(eq(reviewRequests.caseId, caseId), eq(reviewRequests.status, "outstanding")))
-    .orderBy(reviewRequests.position, reviewRequests.id);
+    .where(and(scope, eq(reviewRequests.status, "outstanding")))
+    .orderBy(reviewRequests.caseId, reviewRequests.position, reviewRequests.id);
+
+export const readOutstandingCaseReviews = (db: Database, caseId: string) =>
+  selectOutstandingReviews(db, eq(reviewRequests.caseId, caseId));
+
+export const readOutstandingReviews = (
+  db: Database,
+  scope: { organizationId: string; roundId: string; caseIds: readonly string[] },
+) =>
+  selectOutstandingReviews(
+    db,
+    sql`${reviewRequests.organizationId} = ${scope.organizationId}
+    and ${reviewRequests.criteriaRoundPublicId} = ${scope.roundId}
+    and ${reviewRequests.caseId} = any(${sql.param(scope.caseIds)}::text[])`,
+  );

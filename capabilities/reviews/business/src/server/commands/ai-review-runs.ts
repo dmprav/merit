@@ -3,6 +3,7 @@ import type { DatabaseRunner, Transaction } from "@merit/db";
 import { walkKeysetPages } from "@merit/db/paging";
 import { actorProvenance, type Actor } from "@merit/identity";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
+import { lockGrantWorkspace } from "@merit/organizations/locks";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
 import {
@@ -21,7 +22,7 @@ import {
   listPendingAiReviewRuns,
   readPinnedRunBasis,
   insertRun,
-  transitionRun,
+  cancelPendingRun,
 } from "../persistence/commands/ai-review-runs";
 import { readAiReviewVersions } from "../persistence/commands/ai-reviews";
 import { differsFromExpected, runAvailability } from "./ai-reviews";
@@ -158,20 +159,23 @@ export const cancelAiReviewRun = async (
   const request = parsed.data;
   const cancelled = await database((db) =>
     writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
-      const access = await lockApplicationCase(tx, actor.userId, request);
+      // Assistant Stop holds its conversation lock. Only the exact run needs a write lock.
+      const access = await lockGrantWorkspace(tx, actor.userId, request.workspaceSlug, "share");
       if (!access) {
         return { result: missing };
       }
       const work = { organizationId: access.organizationId, runId: request.runId };
-      const run = await findRun(tx, work);
-      if (run?.caseId === request.publicId && (run.state === "queued" || run.state === "running")) {
-        await transitionRun(tx, work, ["queued", "running"], "cancelled");
+      const run = await cancelPendingRun(tx, { ...work, caseId: request.publicId });
+      if (run) {
         return {
           work,
           result: { status: "ok", run: { runId: run.runId, state: "cancelled" } } as const,
         };
       }
-      return { work, result: await readRunResult(tx, work.organizationId, request, run) };
+      return {
+        work,
+        result: await readRunResult(tx, work.organizationId, request, await findRun(tx, work)),
+      };
     }),
   );
   if (

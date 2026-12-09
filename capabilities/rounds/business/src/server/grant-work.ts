@@ -16,7 +16,7 @@ export type RoundClosureWork = {
   ) => Promise<{ summary: RoundClosureSummary; casesWithOutstandingReviews: string[] }>;
   closeReviews: (
     locked: LockedFundingRound<"update">,
-    caseId: string,
+    caseIds: readonly string[],
     recorder: { actor: Actor; name: string },
   ) => Promise<void>;
 };

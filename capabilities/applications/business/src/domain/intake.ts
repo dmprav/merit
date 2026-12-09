@@ -96,7 +96,10 @@ export const canDeleteApplication = (application: IntakeState, usage: Applicatio
 export const canStartIntakeRevision = (application: IntakeState, working: WorkingRevision | null) =>
   !isWithdrawn(application) && application.intakeStatus !== "in_preparation" && working === null;
 
-export const canEditIntakeContent = (application: IntakeState, working: WorkingRevision | null) =>
+export const canEditIntakeContent = (
+  application: IntakeState,
+  working: Pick<WorkingRevision, "kind"> | null,
+) =>
   !isWithdrawn(application) && (application.intakeStatus === "in_preparation" || working !== null);
 
 const withNewMaterialVersion = (

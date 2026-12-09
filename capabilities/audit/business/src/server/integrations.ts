@@ -1,1 +1,1 @@
-export { recordAuditEvent } from "./persistence/commands/events";
+export { recordAuditEvent, recordAuditEvents } from "./persistence/commands/events";

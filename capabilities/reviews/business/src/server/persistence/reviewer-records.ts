@@ -20,6 +20,13 @@ import {
 
 import { currentMembership, reviewerAssignmentAuthority } from "./reviewer-authority";
 import { reviewAssignments, reviewerMessages } from "./reviewer-schema";
+import {
+  assignmentMaterialJoin,
+  assignmentRequestJoin,
+  assignmentSummary,
+  assignmentSummaryJoin,
+  reviewerTargetTitle,
+} from "./reviewer-target";
 import { reviewRequests } from "./schema";
 
 export {
@@ -57,7 +64,7 @@ const selectReviewerRows = (db: Database, reviewerId?: string) =>
       applicationVersion: reviewRequests.applicationVersion,
       criteriaVersion: reviewRequests.criteriaVersion,
       criteriaRoundId: reviewRequests.criteriaRoundPublicId,
-      title: sql<string>`coalesce(${materialVersions.title}, shell.title)`,
+      title: reviewerTargetTitle,
       assignmentCriteriaChanged: sql<boolean | null>`shell.criteria_changed`,
       applicant: sql<string>`coalesce(${materialVersions.applicantOrganization}, shell.applicant, '')`,
       currentVersion: applicationCases.materialVersion,
@@ -75,27 +82,12 @@ const selectReviewerRows = (db: Database, reviewerId?: string) =>
       >`(select status from reviewer_messages where assignment_id = ${reviewAssignments.id} and kind = 'submission' order by ${latestMessageOrder} limit 1)`,
     })
     .from(reviewAssignments)
+    .innerJoin(reviewRequests, assignmentRequestJoin)
+    .leftJoin(materialVersions, assignmentMaterialJoin)
+    .leftJoin(assignmentSummary, assignmentSummaryJoin)
     .innerJoin(organizations, eq(organizations.id, reviewAssignments.organizationId))
     .innerJoin(applicationCases, eq(applicationCases.id, reviewAssignments.caseId))
-    .innerJoin(fundingRounds, eq(fundingRounds.id, applicationCases.roundId))
-    .innerJoin(
-      reviewRequests,
-      and(
-        eq(reviewRequests.caseId, reviewAssignments.caseId),
-        eq(reviewRequests.id, reviewAssignments.requestId),
-      ),
-    )
-    .leftJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, reviewAssignments.caseId),
-        eq(materialVersions.version, reviewRequests.applicationVersion),
-      ),
-    )
-    .leftJoin(
-      sql`merit_assignment_summary() shell`,
-      sql`shell.assignment_id = ${reviewAssignments.id}`,
-    );
+    .innerJoin(fundingRounds, eq(fundingRounds.id, applicationCases.roundId));
 
 type RawReviewerRow = Awaited<ReturnType<typeof selectReviewerRows>>[number];
 
@@ -296,6 +288,27 @@ export const listReviewerRecords = async (db: Database, userId: string, workspac
     db,
     await selectReviewerList(db, userId, workspaceSlug).orderBy(desc(reviewAssignments.createdAt)),
   );
+
+export const readPinnedReviewerTargets = async (db: Database, userId: string, ids: string[]) => {
+  if (!ids.length) {
+    return [];
+  }
+  const authority = reviewerAssignmentAuthority(db, userId);
+  return db
+    .select({
+      id: reviewAssignments.id,
+      title: reviewerTargetTitle,
+      slug: organizations.slug,
+      organization: organizations.name,
+    })
+    .from(reviewAssignments)
+    .innerJoin(authority, eq(authority.id, reviewAssignments.id))
+    .innerJoin(organizations, eq(organizations.id, reviewAssignments.organizationId))
+    .innerJoin(reviewRequests, assignmentRequestJoin)
+    .leftJoin(materialVersions, assignmentMaterialJoin)
+    .leftJoin(assignmentSummary, assignmentSummaryJoin)
+    .where(inArray(reviewAssignments.id, ids));
+};
 
 export const listManagerReviewerRecords = async (
   db: Database,

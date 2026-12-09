@@ -13,6 +13,11 @@ type StagedPdfScope = {
   sample?: PdfSample;
 };
 
+export const lockStagedApplicationPdfs = (tx: Transaction, organizationId: string) =>
+  tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`staged-application-pdfs:${organizationId}`}, 0))`,
+  );
+
 const stagedPdfWhere = (scope: StagedPdfScope) =>
   and(
     eq(applicationPdfs.organizationId, scope.organizationId),
@@ -27,7 +32,7 @@ const stagedPdfWhere = (scope: StagedPdfScope) =>
     scope.sample ? eq(applicationPdfs.sample, scope.sample) : undefined,
   );
 
-/** Unattached files matching the scope. The caller holds the workspace lock. */
+/** Unattached files matching the scope. Registration holds the workspace's staging lock. */
 export const countStagedApplicationPdfs = async (tx: Transaction, scope: StagedPdfScope) => {
   const [row] = await tx
     .select({ count: sql<number>`count(*)::int` })
@@ -143,6 +148,7 @@ export const canAttachApplicationPdfs = async (
         ),
       ),
     )
+    .orderBy(applicationPdfs.id)
     .for("update");
   return files.every((file) =>
     rows.some(

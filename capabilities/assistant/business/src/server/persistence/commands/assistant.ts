@@ -90,7 +90,9 @@ export const updateConversation = async (
     tx,
     owner,
     "read_workspace",
-    typeof update === "function" && intent !== "conversation" ? "update" : "share",
+    typeof update === "function" && intent !== "conversation" && intent !== "stop"
+      ? "update"
+      : "share",
   );
   if (!member) {
     return null;
