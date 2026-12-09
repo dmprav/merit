@@ -25,6 +25,8 @@ const resultSchema = z.object({
   ),
 });
 const source = "capabilities/grantmaking/web/src/views/probe.ts";
+const crossCapabilityMessage =
+  "Capability server imports require an approved consumer and public entry";
 const schemaImportMessage = "Business persistence schemas can only be imported from persistence";
 const appDemoEntryMessage =
   "Application server code accesses capability demo entries through app demo modules";
@@ -994,19 +996,21 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     },
   );
 
-  test("business code cannot import a public web entry", async () => {
+  test.each([
+    ["organizations", "Business code cannot"],
+    ["grantmaking", crossCapabilityMessage],
+  ])("contacts business cannot import a public %s web entry", async (name, message) => {
     await check(
       {
-        "capabilities/contacts/business/src/server/commands/probe.ts":
-          'export { value } from "@merit/grantmaking-web";',
-        "capabilities/grantmaking/web/package.json": JSON.stringify({
-          name: "@merit/grantmaking-web",
+        "capabilities/contacts/business/src/server/commands/probe.ts": `export { value } from "@merit/${name}-web";`,
+        [`capabilities/${name}/web/package.json`]: JSON.stringify({
+          name: `@merit/${name}-web`,
           type: "module",
           exports: "./src/value.ts",
         }),
-        "capabilities/grantmaking/web/src/value.ts": "export const value = 1;",
+        [`capabilities/${name}/web/src/value.ts`]: "export const value = 1;",
       },
-      "Business code cannot",
+      message,
     );
   });
 
@@ -1745,9 +1749,6 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     ),
   };
 
-  const crossCapabilityMessage =
-    "Capability server imports require an approved consumer and public entry";
-
   test("the assistant host and workers use their approved server entries", async () => {
     await check({
       ...extractedCapabilityFiles,
@@ -2325,6 +2326,12 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
           exports: { ".": "./src/index.ts" },
         }),
         "capabilities/reviews/web/src/index.ts": "export const judgment = 1;",
+        "capabilities/reviews/ai/package.json": JSON.stringify({
+          name: "@merit/reviews-ai",
+          type: "module",
+          exports: { ".": "./src/tools.ts" },
+        }),
+        "capabilities/reviews/ai/src/tools.ts": "export const tools = 1;",
         "capabilities/grantmaking/ai/package.json": JSON.stringify({
           name: "@merit/grantmaking-ai",
           type: "module",
@@ -2339,6 +2346,12 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
           'export { judgment } from "@merit/reviews-web";',
         "capabilities/recommendations/ai/src/probe.ts":
           'export { tools } from "@merit/grantmaking-ai";',
+        "capabilities/recommendations/ai/src/probe-web.ts":
+          'export { judgment } from "@merit/reviews-web";',
+        "capabilities/recommendations/business/src/probe-ai.ts":
+          'export { tools } from "@merit/reviews-ai";',
+        "capabilities/recommendations/web/src/probe-ai.ts":
+          'export { tools } from "@merit/reviews-ai";',
         "capabilities/recommendations/web/src/allowed.ts":
           'export type { Value as Round } from "@merit/rounds/domain"; export type { Value } from "@merit/recommendations/domain";',
         "capabilities/recommendations/web/tests/scenario.integration.ts":
@@ -2348,11 +2361,17 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     );
 
     expect(report.diagnostics.map(({ filename }) => filename).toSorted()).toEqual([
+      "capabilities/recommendations/ai/src/probe-web.ts",
       "capabilities/recommendations/ai/src/probe.ts",
       "capabilities/recommendations/business/src/domain/probe.ts",
+      "capabilities/recommendations/business/src/probe-ai.ts",
+      "capabilities/recommendations/web/src/probe-ai.ts",
       "capabilities/recommendations/web/src/probe-business.ts",
       "capabilities/recommendations/web/src/probe-web.ts",
     ]);
+    for (const { filename, message, help } of report.diagnostics) {
+      expect(`${message} ${help ?? ""}`, filename).toContain(crossCapabilityMessage);
+    }
   });
 
   test.each([

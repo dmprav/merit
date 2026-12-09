@@ -126,19 +126,6 @@ export const policies = [
     },
     "Business persistence schemas can only be imported from persistence.",
   ),
-  ...directionRules,
-  forbid(
-    {
-      element: {
-        path: "capabilities/{rounds,applications,reviews,recommendations,decisions}/{business,web}",
-      },
-    },
-    {
-      element: { path: "capabilities/grantmaking/business" },
-      ...category("{business-examples,business-demo,test}"),
-    },
-    "Use capability-owned test fixtures. Combined grantmaking fixtures belong in composition.",
-  ),
   forbid(
     {
       element: { path: ["capabilities/access", "capabilities/audit/business"] },
@@ -217,6 +204,20 @@ export const policies = [
     category("web-data", ["test"]),
     category("{web-view,web-controller}"),
     "Data adapters cannot depend on views or controllers.",
+  ),
+  // Capability direction takes precedence over general layer rules.
+  ...directionRules,
+  forbid(
+    {
+      element: {
+        path: "capabilities/{rounds,applications,reviews,recommendations,decisions}/{business,web}",
+      },
+    },
+    {
+      element: { path: "capabilities/grantmaking/business" },
+      ...category("{business-examples,business-demo,test}"),
+    },
+    "Use capability-owned test fixtures. Combined grantmaking fixtures belong in composition.",
   ),
   ...Object.entries(businessRoles).map(([role, [, allowed]]) =>
     forbid(
