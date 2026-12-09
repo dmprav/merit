@@ -387,6 +387,41 @@ describe("AI review section", () => {
     expect(within(alert).getByRole("button", { name: "Refresh" })).toBeVisible();
   });
 
+  it.each([
+    { control: "Refresh", focused: "Refresh" },
+    { control: "Retry this submission", focused: "Retry this submission" },
+    { control: "Refresh", focused: "Elsewhere" },
+  ])(
+    "returns focus from the unconfirmed notice when $control removes it (focused: $focused)",
+    async ({ control, focused }) => {
+      const user = userEvent.setup();
+      const pending = new Promise<Awaited<ReturnType<AiReviewData["read"]>>>(() => {});
+      const run = vi
+        .fn<AiReviewData["run"]>()
+        .mockResolvedValueOnce({ status: "unavailable" })
+        .mockReturnValue(pending);
+      show(aiReviewDataFixture({ run, read: () => pending }));
+
+      await user.click(screen.getByRole("button", { name: "Run AI review" }));
+
+      const notice = within(await screen.findByRole("alert"));
+      const action = notice.getByRole("button", { name: control });
+      const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" });
+      if (focused === "Elsewhere") {
+        await user.click(elsewhere);
+        // A virtual click can invoke the action while focus stays elsewhere.
+        act(() => action.click());
+      } else {
+        action.focus();
+        await user.keyboard("{Enter}");
+      }
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      const runControl = screen.getByRole("button", { name: "Running AI review…" });
+      expect(focused === "Elsewhere" ? elsewhere : runControl).toHaveFocus();
+    },
+  );
+
   it("confirms a saved review and recovers when only the refresh failed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -642,6 +677,35 @@ describe("AI review in full", () => {
     await user.click(section().getByRole("button", { name: "Back to assessments" }));
     expect(screen.queryByRole("region", { name: "AI review details" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Merit AI/ })).toHaveFocus();
+  });
+
+  it("returns focus to the latest overview review after a newer run saves while reading", async () => {
+    const user = userEvent.setup();
+    const reading = earlierAiReviewFixture();
+    const newer = aiReviewFixture();
+    let save!: () => void;
+
+    const run: AiReviewData["run"] = (runId) =>
+      new Promise((resolve) => {
+        save = () => resolve({ status: "ok", run: { runId, state: "saved", review: newer } });
+      });
+
+    render(
+      <ReloadingHarness
+        data={aiReviewDataFixture({ reviews: [reading], run })}
+        reloaded={{ reviews: [newer, reading] }}
+      />,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Run again" }));
+    await user.click(screen.getByRole("button", { name: /Merit AI/ }));
+    await act(async () => save());
+
+    await user.click(section().getByRole("button", { name: "Back to assessments" }));
+
+    expect(screen.queryByRole("region", { name: "AI review details" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Merit AI.*€24,000/ })).toHaveFocus();
   });
 
   it("keeps earlier runs behind a disclosure and opens one in full", async () => {
