@@ -1,11 +1,47 @@
 import { randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
+import { drizzle } from "drizzle-orm/node-postgres";
 
+import { seedExampleReviewer } from "@merit/grantmaking/testing";
 import { openNavigation, closeNavigation } from "@merit/test-support/browser/navigation";
 
 import { invitationLink } from "./mailpit.ts";
 import { test, expect } from "./workspace-test.ts";
+
+test("reinstating an invited reviewer returns focus after the workspace refresh", async ({
+  page,
+  workspaceDatabase,
+}) => {
+  await seedExampleReviewer(drizzle(workspaceDatabase));
+  const { case_id: applicationId } = (
+    await workspaceDatabase.query<{ case_id: string }>(
+      "SELECT case_id FROM review_assignments WHERE email = 'reviewer@example.test' ORDER BY case_id LIMIT 1",
+    )
+  ).rows[0]!;
+
+  await page.goto(`/app/alder/applications/${applicationId}?tab=reviews`);
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.getByRole("button", { name: "Manage reviews", exact: true }).press("Enter");
+  const participation = page.getByRole("region", { name: "Reviewer participation" });
+  const more = participation.getByRole("button", {
+    name: "More actions for Robin Ellis",
+    exact: true,
+  });
+  await expect(more).toBeEnabled();
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: "End access", exact: true }).press("Enter");
+  const end = page.getByRole("dialog", { name: "End Robin Ellis’s access?" });
+  await end.getByRole("button", { name: "End access", exact: true }).press("Enter");
+  await expect(end).toHaveCount(0);
+
+  const reinstate = participation.getByRole("button", { name: "Reinstate assignment" });
+  await expect(reinstate).toBeEnabled();
+  await reinstate.press("Enter");
+
+  await expect(reinstate).toHaveCount(0);
+  await expect(more).toBeFocused();
+});
 
 test("an invited reviewer independently accepts, saves, submits and amends @cross-browser", async ({
   page,

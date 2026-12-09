@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ReviewerSummary } from "@merit/reviews/api";
@@ -104,14 +104,35 @@ const useManagerFeedback = (work: ManagerWork, errorKey: ManagerError, dialogOpe
 
 const useReviewerActionFocus = (assignments: ManagerWork["assignments"], canRestore: boolean) => {
   const section = useRef<HTMLElement>(null);
+  const restored = useRef<HTMLElement | null>(null);
   const [focusTarget, setFocusTarget] = useState<ReviewerFocus | null>(null);
-  useEffect(() => {
+
+  // The workspace refresh can briefly disable a trigger that has already received focus.
+  // Keep the return available until focus moves to another control.
+  useLayoutEffect(() => {
+    if (!focusTarget) {
+      return;
+    }
+
+    const release = (event: FocusEvent) => {
+      if (restored.current && event.target !== restored.current && event.target !== document.body) {
+        restored.current = null;
+        setFocusTarget(null);
+      }
+    };
+
+    document.addEventListener("focusin", release);
+    return () => document.removeEventListener("focusin", release);
+  }, [focusTarget]);
+
+  useLayoutEffect(() => {
     if (!focusTarget || !canRestore) {
       return;
     }
     const frame = requestAnimationFrame(() => {
-      setFocusTarget(null);
-      if (document.activeElement !== document.body) {
+      const active = document.activeElement;
+      if (active !== document.body && active !== restored.current) {
+        setFocusTarget(null);
         return;
       }
 
@@ -123,11 +144,23 @@ const useReviewerActionFocus = (assignments: ManagerWork["assignments"], canRest
         section.current?.querySelectorAll<HTMLButtonElement>("button[data-assignment-actions]") ??
           [],
       ).find((button) => button.dataset.assignmentActions === assignmentId);
-      (trigger?.isConnected && !trigger.matches(":disabled") ? trigger : section.current)?.focus();
+      const destination =
+        trigger?.isConnected && !trigger.matches(":disabled") ? trigger : section.current;
+      restored.current = destination;
+      if (destination !== active) {
+        destination?.focus();
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [focusTarget, canRestore, assignments]);
-  return { section, setFocusTarget };
+
+  return {
+    section,
+    setFocusTarget: (target: ReviewerFocus) => {
+      restored.current = null;
+      setFocusTarget(target);
+    },
+  };
 };
 
 export const ManagerReviewers = ({
