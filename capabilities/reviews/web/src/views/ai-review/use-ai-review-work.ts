@@ -8,7 +8,7 @@ import { useAiReview } from "../../controllers/ai-review/use-ai-review";
 /** Which saved run the reference pane shows, with focus and position restored on Back. */
 const useAiReviewReading = (reviews: readonly AiReviewEntry[]) => {
   const navigation = useReadingNavigation<{ id: string }>();
-  const triggers = useRef(new Map<string, HTMLButtonElement>());
+  const overviewTrigger = useRef<HTMLButtonElement>(null);
   const selected = reviews.find((review) => review.id === navigation.destination?.id) ?? null;
 
   return {
@@ -17,9 +17,11 @@ const useAiReviewReading = (reviews: readonly AiReviewEntry[]) => {
     root: navigation.root,
     heading: navigation.heading,
     back: navigation.back,
+    registerOverviewTrigger: (element: HTMLButtonElement | null) => {
+      overviewTrigger.current = element;
+    },
     /** Choose a run from the overview. */
-    open: (id: string) =>
-      navigation.reset({ id }, () => triggers.current.get(`overview:${id}`) ?? null),
+    open: (id: string) => navigation.reset({ id }, () => overviewTrigger.current),
     /** Choose an earlier run from the one on screen. */
     openEarlier: (id: string) =>
       navigation.open(
@@ -30,13 +32,6 @@ const useAiReviewReading = (reviews: readonly AiReviewEntry[]) => {
           ) ?? null,
       ),
     close: () => navigation.reset(),
-    registerTrigger: (id: string, element: HTMLButtonElement | null) => {
-      if (element) {
-        triggers.current.set(`overview:${id}`, element);
-      } else {
-        triggers.current.delete(`overview:${id}`);
-      }
-    },
   };
 };
 
