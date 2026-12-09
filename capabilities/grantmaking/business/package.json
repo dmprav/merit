@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./api": "./src/api/index.ts",
+    "./schema": "./src/server/persistence/navigation-schema.ts",
     "./server": "./src/server/index.ts",
     "./examples": "./src/examples/get-example-round.ts",
     "./examples/local-personas": "./src/examples/local-personas.ts",

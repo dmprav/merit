@@ -1,35 +1,21 @@
-import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
+import { getTableName, is } from "drizzle-orm";
+import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import { assert, expect, test } from "vite-plus/test";
 
-import {
-  applicationCases,
-  applicationPdfs,
-  materialVersions,
-  pendingFileDeletions,
-} from "@merit/applications/schema";
-import {
-  assistantActions,
-  assistantConversations,
-  assistantDependencies,
-  assistantMessageCitations,
-  assistantSources,
-} from "@merit/assistant/schema";
-import { auditEvents } from "@merit/audit/schema";
-import { guestSessions } from "@merit/auth/schema";
-import { committeeDecisionVersions, decisionConditionConfirmations } from "@merit/decisions/schema";
-import { memberships, organizations, providerAdmissions } from "@merit/organizations/schema";
+import * as applicationsSchema from "@merit/applications/schema";
+import * as assistantSchema from "@merit/assistant/schema";
+import * as auditSchema from "@merit/audit/schema";
+import * as authSchema from "@merit/auth/schema";
+import * as contactsSchema from "@merit/contacts/schema";
+import * as recordingSchema from "@merit/db/recording-schema";
+import * as decisionsSchema from "@merit/decisions/schema";
+import * as grantmakingSchema from "@merit/grantmaking/schema";
+import * as organizationsSchema from "@merit/organizations/schema";
 import { publicIdSchema } from "@merit/public-id";
-import { recommendationVersions } from "@merit/recommendations/schema";
-import { reviewAssignments, reviewerMessages } from "@merit/reviews/participation-schema";
-import {
-  aiReviewRunLeases,
-  aiReviewRuns,
-  aiReviews,
-  assessments,
-  assessmentVersions,
-  reviewRequests,
-} from "@merit/reviews/schema";
-import { fundingRounds } from "@merit/rounds/schema";
+import * as recommendationsSchema from "@merit/recommendations/schema";
+import * as reviewParticipationSchema from "@merit/reviews/participation-schema";
+import * as reviewsSchema from "@merit/reviews/schema";
+import * as roundsSchema from "@merit/rounds/schema";
 import { databaseTest as it } from "@merit/test-support/database";
 
 it("generates public IDs accepted by the shared contract", async ({ database }) => {
@@ -232,72 +218,91 @@ it("enforces SQL CHECK constraints on status, kind, role, and delivery columns",
   expect(uncheckedColumns.rows).toEqual([]);
 });
 
+// PostgreSQL truncates these ASCII identifiers at 63 bytes.
+const postgresNames = (names: (string | undefined)[]) =>
+  names.filter((name) => name !== undefined).map((name) => name.slice(0, 63));
+
 it("installs the declared constraints and indexes in the baseline", async ({ database }) => {
-  const { rows } = await database.client.query<{ table_name: string; name: string }>(`
-    SELECT c.relname AS table_name, con.conname AS name
+  const tables = [
+    applicationsSchema,
+    assistantSchema,
+    auditSchema,
+    authSchema,
+    contactsSchema,
+    recordingSchema,
+    decisionsSchema,
+    grantmakingSchema,
+    organizationsSchema,
+    recommendationsSchema,
+    reviewParticipationSchema,
+    reviewsSchema,
+    roundsSchema,
+  ].flatMap((schema) => Object.values(schema).filter((value) => is(value, PgTable)));
+  const { rows: installedTables } = await database.client.query<{ table_name: string }>(`
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+  `);
+  expect(tables.map(getTableName).sort()).toEqual(
+    installedTables.map(({ table_name }) => table_name).sort(),
+  );
+
+  const { rows } = await database.client.query<{
+    table_name: string;
+    name: string;
+    is_index: boolean;
+  }>(`
+    SELECT c.relname AS table_name, con.conname AS name, false AS is_index
     FROM pg_constraint con
     JOIN pg_class c ON c.oid = con.conrelid
     WHERE con.connamespace = 'public'::regnamespace
     UNION ALL
-    SELECT tablename, indexname FROM pg_indexes WHERE schemaname = 'public'
+    SELECT tablename, indexname, true FROM pg_indexes WHERE schemaname = 'public'
   `);
   const installed = new Set(rows.map(({ table_name, name }) => `${table_name}.${name}`));
-  const tables = [
-    applicationCases,
-    applicationPdfs,
-    pendingFileDeletions,
-    assistantActions,
-    assistantConversations,
-    assistantDependencies,
-    assistantMessageCitations,
-    assistantSources,
-    auditEvents,
-    committeeDecisionVersions,
-    decisionConditionConfirmations,
-    guestSessions,
-    memberships,
-    organizations,
-    providerAdmissions,
-    aiReviewRuns,
-    aiReviews,
-    aiReviewRunLeases,
-    reviewAssignments,
-    reviewerMessages,
-    reviewRequests,
-    assessments,
-    assessmentVersions,
-    fundingRounds,
-  ];
-  const declared = tables.flatMap((table) => {
-    const config = getTableConfig(table);
-    // PostgreSQL truncates these ASCII identifiers at 63 bytes.
-    return [
-      ...config.checks.map(({ name }) => name),
-      ...config.uniqueConstraints.map((constraint) => constraint.getName()),
-      ...config.foreignKeys.map((key) => key.getName()),
-      ...config.indexes.map(({ config: index }) => index.name),
-    ]
-      .filter((name) => name !== undefined)
-      .map((name) => `${config.name}.${name.slice(0, 63)}`);
-  });
+  const exactIndexTables = new Set<PgTable>([
+    grantmakingSchema.navigationPins,
+    organizationsSchema.aiProviderSpend,
+  ]);
+  const missing: string[] = [];
+  for (const table of tables) {
+    const { name, checks, uniqueConstraints, foreignKeys, indexes } = getTableConfig(table);
+    const declared = postgresNames([
+      ...checks.map(({ name }) => name),
+      ...uniqueConstraints.map((constraint) => constraint.getName()),
+      ...foreignKeys.map((key) => key.getName()),
+    ]);
+    const indexNames = postgresNames(indexes.map(({ config }) => config.name));
 
-  expect(declared.filter((name) => !installed.has(name))).toEqual([]);
+    if (exactIndexTables.has(table)) {
+      const installedIndexes = rows
+        .filter(({ table_name, is_index }) => table_name === name && is_index)
+        .map((row) => row.name);
+      expect(new Set(installedIndexes), name).toEqual(new Set([`${name}_pkey`, ...indexNames]));
+    } else {
+      declared.push(...indexNames);
+    }
+
+    const qualifiedNames = declared.map((objectName) => `${name}.${objectName}`);
+    missing.push(...qualifiedNames.filter((objectName) => !installed.has(objectName)));
+  }
+  expect(missing).toEqual([]);
 });
 
 test.each([
   {
-    table: fundingRounds,
-    column: fundingRounds.budgetMinorUnits,
+    table: roundsSchema.fundingRounds,
+    column: roundsSchema.fundingRounds.budgetMinorUnits,
     constraint: "funding_rounds_budget_check",
   },
   {
-    table: materialVersions,
-    column: materialVersions.requestedMinorUnits,
+    table: applicationsSchema.materialVersions,
+    column: applicationsSchema.materialVersions.requestedMinorUnits,
     constraint: "material_requested_check",
   },
   {
-    table: recommendationVersions,
-    column: recommendationVersions.allocationMinorUnits,
+    table: recommendationsSchema.recommendationVersions,
+    column: recommendationsSchema.recommendationVersions.allocationMinorUnits,
     constraint: "recommendation_allocation_check",
   },
 ])("generates a nonnegative, NaN-rejecting Drizzle CHECK for $constraint", (entry) => {
@@ -919,7 +924,7 @@ it("requires demo lifetime and seed metadata at the database boundary", async ({
     { demoExpiresAt: new Date(), demoSeedVersion: 0 },
   ]) {
     await expect(
-      db.insert(organizations).values({
+      db.insert(organizationsSchema.organizations).values({
         id: crypto.randomUUID(),
         slug: `demo-${crypto.randomUUID()}`,
         name: "Invalid demo",

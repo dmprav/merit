@@ -95,17 +95,6 @@ test("generates the cached-token invariant and bigint spend in Drizzle", () => {
   expect(aiProviderSpend.amountMicros.getSQLType()).toBe("bigint");
 });
 
-it("installs the declared provider spend indexes", async ({ database }) => {
-  const { name, indexes } = getTableConfig(aiProviderSpend);
-  const { rows } = await database.client.query<{ indexname: string }>(
-    "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = $1",
-    [name],
-  );
-  expect(new Set(rows.map(({ indexname }) => indexname))).toEqual(
-    new Set([`${name}_pkey`, ...indexes.map(({ config }) => config.name)]),
-  );
-});
-
 it("prepares one pending receipt per attempt with unknown usage", async ({
   db,
   runtime,
