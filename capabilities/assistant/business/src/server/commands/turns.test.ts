@@ -1442,8 +1442,22 @@ it("accepts once and waits on the exact run across worker steps without holding 
   expect(await ctx.turns.advance(...address)).toBe("waiting");
   saved = true;
   expect(await ctx.turns.advance(...address)).toBe("progressed");
-  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
+  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
+    status: "succeeded",
+    canRetry: false,
+  });
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+
+  await ctx.run();
+  await ctx.turns.start(...address, { message: "What did the review find?" });
+  await ctx.run();
+  expect(ctx.model.mock.calls.at(-1)?.[0].messages).toContainEqual(
+    expect.objectContaining({
+      role: "tool",
+      name: "run_ai_review",
+      result: { status: "ok", phase: "execution" },
+    }),
+  );
 });
 
 it.each([
@@ -1478,29 +1492,23 @@ it.each([
   ]);
 });
 
-it.each(["worker", "open"] as const)(
-  "records a saved review for the next turn after %s settlement",
-  async (settler) => {
-    const ctx = settler === "open" ? await stoppedReview() : await acceptedReview();
-    ctx.catalog.readReviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
-    if (settler === "worker") {
-      await ctx.run();
-    }
-    expect(await ctx.open()).toMatchObject({
-      groups: [{ actions: [{ status: "succeeded", canRetry: false }] }],
-    });
+it("records a saved review for the next turn when opening a stopped conversation", async () => {
+  const ctx = await stoppedReview();
+  ctx.catalog.readReviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
+  expect(await ctx.open()).toMatchObject({
+    groups: [{ actions: [{ status: "succeeded", canRetry: false }] }],
+  });
 
-    await ctx.turns.start(...address, { message: "What did the review find?" });
-    await ctx.run();
-    expect(ctx.model.mock.calls.at(-1)?.[0].messages).toContainEqual(
-      expect.objectContaining({
-        role: "tool",
-        name: "run_ai_review",
-        result: { status: "ok", phase: "execution" },
-      }),
-    );
-  },
-);
+  await ctx.turns.start(...address, { message: "What did the review find?" });
+  await ctx.run();
+  expect(ctx.model.mock.calls.at(-1)?.[0].messages).toContainEqual(
+    expect.objectContaining({
+      role: "tool",
+      name: "run_ai_review",
+      result: { status: "ok", phase: "execution" },
+    }),
+  );
+});
 
 it.each([
   ["stop", "failed"],
