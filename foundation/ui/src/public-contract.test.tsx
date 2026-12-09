@@ -27,6 +27,7 @@ import * as editorLoading from "@merit/ui/editor-loading";
 import * as fieldGroup from "@merit/ui/field-group";
 import * as icon from "@merit/ui/icon";
 import * as inlineName from "@merit/ui/inline-name";
+import { isComposing } from "@merit/ui/is-composing";
 import * as judgment from "@merit/ui/judgment";
 import * as layout from "@merit/ui/layout";
 import * as link from "@merit/ui/link";
@@ -160,6 +161,12 @@ it("names icons for what they draw, never for a Merit concept", () => {
   expect(iconNames.filter((name) => ["application", "team", "contacts"].includes(name))).toEqual(
     [],
   );
+});
+
+it("exposes the shared keyboard composition check", () => {
+  expect(isComposing(new KeyboardEvent("keydown", { isComposing: true }))).toBe(true);
+  expect(isComposing(new KeyboardEvent("keydown", { keyCode: 229 }))).toBe(true);
+  expect(isComposing(new KeyboardEvent("keydown", { key: "Escape" }))).toBe(false);
 });
 
 it("checks every public module", () => {

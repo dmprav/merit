@@ -13,6 +13,13 @@ const testFiles = [
   "interfaces/emails/src/features/*/previews/**",
 ];
 
+const productSource = [
+  "**/app/src/**",
+  "**/capabilities/*/web/src/**",
+  "**/foundation/*/src/**",
+  "**/interfaces/*/src/**",
+];
+
 const matchMedia = {
   name: "matchMedia",
   message: "Use the shared media query helpers in foundation/ui/src/foundations/viewport.ts.",
@@ -146,12 +153,12 @@ export default defineConfig({
         rules: { "merit-architecture/subtle-digest": "error" },
       },
       {
-        files: [
-          "**/app/src/**",
-          "**/capabilities/*/web/src/**",
-          "**/foundation/*/src/**",
-          "**/interfaces/*/src/**",
-        ],
+        files: productSource,
+        excludeFiles: [...testFiles, "**/foundation/ui/src/foundations/is-composing.ts"],
+        rules: { "merit-architecture/keyboard-composition": "error" },
+      },
+      {
+        files: productSource,
         excludeFiles: [...testFiles, "**/foundation/ui/src/foundations/viewport.ts"],
         rules: {
           "no-restricted-globals": ["error", { globals: [matchMedia], checkGlobalObject: true }],

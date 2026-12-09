@@ -466,6 +466,61 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     });
   });
 
+  describe("keyboard composition boundary", () => {
+    test.each([
+      ["app/src/shell/probe.ts", "event.isComposing"],
+      [source, "event.nativeEvent.isComposing"],
+      ["foundation/forms/src/form/probe.ts", "event?.isComposing"],
+      ["interfaces/site/src/routes/probe.ts", 'event["isComposing"]'],
+    ])("rejects %s using %s", async (path, read) => {
+      const report = await check(
+        { [path]: `export const check = (event: KeyboardEvent) => ${read};` },
+        "Use isComposing from @merit/ui/is-composing to handle Safari IME keys.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(
+        "merit-architecture(keyboard-composition)",
+      );
+    });
+
+    test.each([
+      "isComposing",
+      "isComposing: active",
+      '"isComposing": active',
+      '["isComposing"]: active',
+      "[`isComposing`]: active",
+    ])("rejects destructuring %s from a keyboard event", async (property) => {
+      const report = await check(
+        {
+          [source]: `export const check = (event: KeyboardEvent) => { const { ${property} } = event; };`,
+        },
+        "Use isComposing from @merit/ui/is-composing to handle Safari IME keys.",
+        true,
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(
+        "merit-architecture(keyboard-composition)",
+      );
+    });
+
+    test("allows raw composition properties in the shared helper and test doubles", async () => {
+      await check({
+        "foundation/ui/src/foundations/is-composing.ts":
+          "export const check = ({ isComposing }: KeyboardEvent) => isComposing;",
+        "foundation/forms/src/form/probe.test.ts":
+          "export const check = (event: KeyboardEvent) => event.isComposing;",
+      });
+    });
+
+    test("allows creating objects and binding other properties", async () => {
+      await check({
+        [source]: [
+          'const isComposing = "key";',
+          "export const event = { isComposing: true };",
+          "export const check = ({ [isComposing]: key }: KeyboardEvent) => key;",
+        ].join("\n"),
+      });
+    });
+  });
+
   describe("viewport media query boundary", () => {
     test.each([
       ["foundation/ui/src/patterns/probe.ts", "window.matchMedia"],

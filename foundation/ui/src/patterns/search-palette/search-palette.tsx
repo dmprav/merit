@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ButtonBase } from "../../components/button/button-base";
 import { ModalFrame, type ModalFrameProps } from "../../components/dialog/modal-frame";
 import { IconBase } from "../../components/icon/icon-base";
+import { isComposing } from "../../foundations/is-composing";
 import scrollStyles from "../../foundations/scroll-area.module.css";
 import { StatusMessage } from "../status-message/status-message";
 import styles from "./search-palette.module.css";
@@ -37,7 +38,15 @@ const usePaletteRoot = ({
     if (navigationKeys.has(event.key)) {
       setNavigated({ resultsId });
     }
-    if (onEscape && event.key === "Escape" && !event.nativeEvent.isComposing) {
+    if (event.key !== "Escape") {
+      return;
+    }
+    if (isComposing(event.nativeEvent)) {
+      // Keep React Aria's clear and dismiss shortcuts out of the IME's Escape.
+      event.stopPropagation();
+      return;
+    }
+    if (onEscape) {
       event.stopPropagation();
       onEscape();
     }
