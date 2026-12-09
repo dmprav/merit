@@ -179,14 +179,19 @@ const ReviewerReference = ({
           title={labels.material}
           meta={t("applicationVersion", { version: assignment.applicationVersion })}
         >
-          <Stack gap={4}>
+          {/* Spaced like the applicant submission, so the passages stay apart from the last answer. */}
+          <Stack gap={6}>
             {assignment.materialChanged && <Notice tone="warning">{t("changed")}</Notice>}
             {material.submission && <SubmissionAnswers answers={material.submission.answers} />}
-            {material.evidence.map((evidence, index) => (
-              <blockquote key={index}>
-                <Reading>{evidence.passage}</Reading>
-              </blockquote>
-            ))}
+            {material.evidence.length > 0 && (
+              <Stack gap={4}>
+                {material.evidence.map((evidence, index) => (
+                  <blockquote key={index}>
+                    <Reading>{evidence.passage}</Reading>
+                  </blockquote>
+                ))}
+              </Stack>
+            )}
           </Stack>
         </Section>
       </div>
