@@ -560,7 +560,8 @@ test("application reading keeps desktop navigation fixed and restores reference 
   await expect(page.getByRole("button", { name: "Demo guide", exact: true })).toBeEnabled();
 
   const submission = page.getByRole("region", { name: "Applicant submission", exact: true });
-  const viewport = submission.locator("..");
+  // The reference pane's scroll viewport; the submission is one section inside it.
+  const viewport = page.getByRole("group", { name: "Reference", exact: true });
   const title = page.getByRole("heading", { name: "Ride Together", exact: true });
   const budgetAnswer = submission.getByText(/^Accessible transport:/);
   if (testInfo.project.name === "desktop") {
@@ -764,7 +765,8 @@ test("split editor keeps the draft and reference available without moving save a
   const reasoning = page.getByRole("textbox", { name: "Reasoning", exact: true });
   const save = page.getByRole("button", { name: "Save recommendation", exact: true });
   const submission = page.getByRole("region", { name: "Applicant submission", exact: true });
-  const viewport = submission.locator("..");
+  // The reference pane's scroll viewport; the submission is one section inside it.
+  const viewport = page.getByRole("group", { name: "Reference", exact: true });
   const mobile = testInfo.project.name === "mobile";
 
   const chooseReference = async (name: string) => {
