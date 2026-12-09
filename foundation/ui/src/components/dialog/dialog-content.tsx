@@ -54,7 +54,7 @@ export const DialogContent = ({
   const frame = useContext(DialogFrameContext);
 
   return (
-    <FrameContent framed={frame.framed} data-dialog-content onFocus={revealFocusedControl}>
+    <FrameContent framed={frame.framed} onFocus={revealFocusedControl}>
       <DialogFrameContext value={unframed}>
         <FrameBody
           framed={frame.framed}

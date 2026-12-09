@@ -150,21 +150,15 @@ const PaletteFooter = ({
 
 /**
  * A search box near the top of the page with no visible title bar. `title` names the dialog for
- * assistive technology, and a small close control floats over the end of the first row. Outside
- * presses dismiss it unless `isDismissable` is false. On viewports up to 600px wide the box fills
- * the screen. `closeLabel` names the floating close control.
+ * assistive technology, and a small close control floats over the end of the first row. On viewports
+ * up to 600px wide the box fills the screen. `closeLabel` names the floating close control.
  */
 export const SearchPaletteDialog = ({
   title,
   closeLabel,
-  isDismissable = true,
-  isDismissDisabled,
   children,
   ...props
-}: Pick<
-  ModalFrameProps,
-  "isOpen" | "defaultOpen" | "onOpenChange" | "isDismissable" | "isDismissDisabled" | "trigger"
-> & {
+}: Pick<ModalFrameProps, "isOpen" | "onOpenChange" | "trigger"> & {
   title: string;
   /** Defaults to the shared “Close dialog” message. */
   closeLabel?: string;
@@ -175,8 +169,7 @@ export const SearchPaletteDialog = ({
   return (
     <ModalFrame
       {...props}
-      isDismissable={isDismissable}
-      isDismissDisabled={isDismissDisabled}
+      isDismissable
       aria-label={title}
       classNames={{ overlay: styles.overlay, modal: styles.modal, dialog: styles.dialog }}
     >
@@ -186,7 +179,6 @@ export const SearchPaletteDialog = ({
             variant="quiet"
             iconOnly
             aria-label={closeLabel ?? t("closeDialog")}
-            isDisabled={isDismissDisabled}
             onPress={close}
             className={styles.close}
           >

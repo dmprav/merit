@@ -72,7 +72,7 @@ describe("search palette", () => {
       const onOpenChange = vi.fn();
       const user = userEvent.setup();
       render(
-        <SearchPaletteDialog title="Search the workspace" defaultOpen onOpenChange={onOpenChange}>
+        <SearchPaletteDialog title="Search the workspace" isOpen onOpenChange={onOpenChange}>
           <Palette onEscape={onEscape} />
         </SearchPaletteDialog>,
       );
