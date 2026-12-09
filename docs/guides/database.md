@@ -64,6 +64,11 @@ so storage rejects invalid writes regardless of caller.**
   `application_cases` and `contacts`), declare the composite
   `(organization_id, <fk>)` foreign key and omit a redundant single-column FK on
   the same columns.
+- **Case and round anchoring:** A table with `case_id` and `round_id` or
+  `criteria_round_id` must use one foreign key to `application_cases` covering
+  the case and round columns. `audit_events` keeps historical context after
+  live records are deleted. A `grant_navigation_pins` row targets exactly one
+  round, case, or assignment. Both tables are exempt from the composite key rule.
 - **Intentional non-FK snapshots:** Creation idempotency receipts
   (`round_creation_receipts`, `application_creation_receipts`) and historical
   membership references (`review_assignments.membership_id`) intentionally survive
