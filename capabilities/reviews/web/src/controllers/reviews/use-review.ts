@@ -80,15 +80,11 @@ export const useReview = ({
   );
 
   const [replacementId, setReplacementId] = useState<string | null>(null);
-  const state = application.reviews;
+  const { reviews: state, version: applicationVersion } = application;
   const criteriaVersion = round.criteriaVersion;
   const pending = state.requests.filter((request) => request.status === "outstanding");
 
-  const currentBaseline = {
-    revision: state.revision,
-    applicationVersion: application.version,
-    criteriaVersion,
-  };
+  const currentBaseline = { revision: state.revision, applicationVersion, criteriaVersion };
 
   const { draft, setError, setRefusedSave, ...editor } = useReviewEditing(
     application,
@@ -150,7 +146,11 @@ export const useReview = ({
       save({ action: "request", id: crypto.randomUUID(), contactId, replacesId: null }).then(
         setError,
       ),
-    cancelRequest: (id: string) => save({ action: "cancel", id }).then(setError),
+    cancelRequest: async (id: string) => {
+      const failure = await save({ action: "cancel", id });
+      setError(failure);
+      return failure;
+    },
     saveDraft,
   };
 };

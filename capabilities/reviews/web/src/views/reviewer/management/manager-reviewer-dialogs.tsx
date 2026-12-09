@@ -61,13 +61,15 @@ export const InviteReviewerDialog = ({
   request,
   isOpen,
   onClose,
-}: DialogProps<{ request: ReviewRequest | null }>) => {
+  onSuccess,
+}: DialogProps<{ request: ReviewRequest | null; onSuccess: (id: string) => void }>) => {
   const { t } = useTranslation("reviewer");
   const { form, submission } = useForm({
     defaultValues: { due: "" },
     schema: z.object({ due: z.union([z.literal(""), z.iso.date(t("dateInvalid"))]) }),
     onSubmit: async ({ due }) => {
       if (request && (await work.invite(request.id, due || null))) {
+        onSuccess(request.id);
         onClose();
       }
       return null;
@@ -121,13 +123,19 @@ export const ClearConflictDialog = ({
   assignment,
   isOpen,
   onClose,
-}: DialogProps<{ assignment: ReviewerSummary | null; canClear: boolean }>) => {
+  onSuccess,
+}: DialogProps<{
+  assignment: ReviewerSummary | null;
+  canClear: boolean;
+  onSuccess: (id: string) => void;
+}>) => {
   const { t } = useTranslation("reviewer");
   const { form, submission } = useForm({
     defaultValues: { resolution: "" },
     schema: z.object({ resolution: z.string().trim().min(1, t("resolutionRequired")).max(2000) }),
     onSubmit: async ({ resolution }) => {
       if (canClear && assignment && (await work.manage(assignment, "clear_conflict", resolution))) {
+        onSuccess(assignment.id);
         onClose();
       }
       return null;

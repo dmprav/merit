@@ -76,6 +76,7 @@ type AssignmentProps = {
   assignment: ManagerWork["assignments"][number];
   work: ManagerWork;
   onClear: () => void;
+  onReinstate: () => void;
   onRevoke: () => void;
 };
 
@@ -83,6 +84,7 @@ export const ReviewerAssignment = ({
   assignment,
   work,
   onClear,
+  onReinstate,
   onRevoke,
   readOnly,
   historySource,
@@ -123,6 +125,7 @@ export const ReviewerAssignment = ({
               work={work}
               triggerRef={historyTrigger}
               onClear={onClear}
+              onReinstate={onReinstate}
               onRevoke={onRevoke}
               onHistory={() => {
                 open(true, () => historyTrigger.current);
@@ -236,6 +239,7 @@ const AssignmentActions = ({
   assignment,
   work,
   onClear,
+  onReinstate,
   onRevoke,
   onHistory,
   readOnly,
@@ -258,7 +262,11 @@ const AssignmentActions = ({
         <Button
           variant="secondary"
           isDisabled={work.pending}
-          onPress={() => void work.manage(assignment, "reinstate")}
+          onPress={async () => {
+            if (await work.manage(assignment, "reinstate")) {
+              onReinstate();
+            }
+          }}
         >
           {t("reinstate")}
         </Button>
@@ -268,6 +276,7 @@ const AssignmentActions = ({
         trigger={
           <Button
             ref={triggerRef}
+            data-assignment-actions={assignment.id}
             variant="quiet"
             iconOnly
             isDisabled={work.pending}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ReviewerSummary } from "@merit/reviews/api";
@@ -48,6 +48,8 @@ const managerError = (failure: ManagerWork["failure"]): ManagerError => {
   }
   return failure.status === "conflict" ? "stale" : "unavailable";
 };
+
+type ReviewerFocus = { requestId: string } | { assignmentId: string };
 
 const canClearConflict = (assignment: ReviewerSummary | undefined) =>
   assignment?.status === "conflict" && !assignment.endedAt;
@@ -100,6 +102,34 @@ const useManagerFeedback = (work: ManagerWork, errorKey: ManagerError, dialogOpe
   );
 };
 
+const useReviewerActionFocus = (assignments: ManagerWork["assignments"], canRestore: boolean) => {
+  const section = useRef<HTMLElement>(null);
+  const [focusTarget, setFocusTarget] = useState<ReviewerFocus | null>(null);
+  useEffect(() => {
+    if (!focusTarget || !canRestore) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      setFocusTarget(null);
+      if (document.activeElement !== document.body) {
+        return;
+      }
+
+      const assignmentId =
+        "assignmentId" in focusTarget
+          ? focusTarget.assignmentId
+          : assignments.find((assignment) => assignment.requestId === focusTarget.requestId)?.id;
+      const trigger = Array.from(
+        section.current?.querySelectorAll<HTMLButtonElement>("button[data-assignment-actions]") ??
+          [],
+      ).find((button) => button.dataset.assignmentActions === assignmentId);
+      (trigger?.isConnected && !trigger.matches(":disabled") ? trigger : section.current)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusTarget, canRestore, assignments]);
+  return { section, setFocusTarget };
+};
+
 export const ManagerReviewers = ({
   reviews,
   work,
@@ -115,73 +145,83 @@ export const ManagerReviewers = ({
       work.assignments.some((assignment) => assignment.id === target.id && canRevoke(assignment)),
   );
   const clearing = useDialogTarget<ReviewerSummary>();
+  const dialogOpen = inviting.isOpen || clearing.isOpen || revoking.isOpen;
+  const { section, setFocusTarget } = useReviewerActionFocus(
+    work.assignments,
+    !dialogOpen && !work.pending,
+  );
   const uninvited = reviews.requests.filter(
     (request) =>
       request.status === "outstanding" &&
       !work.assignments.some((assignment) => assignment.requestId === request.id),
   );
-  useManagerFeedback(work, errorKey, inviting.isOpen || clearing.isOpen || revoking.isOpen);
+  useManagerFeedback(work, errorKey, dialogOpen);
 
   return (
-    <Stack as="section" gap={3} aria-label={t("reviewerAccess")}>
-      {work.loaded && !reviews.requests.length && <p>{t("noAssignments")}</p>}
-      {!readOnly &&
-        work.loaded &&
-        uninvited.map((request) => (
-          <UninvitedRequest
-            key={request.id}
-            request={request}
-            isDisabled={work.pending}
-            onInvite={() => inviting.open(request)}
-          />
-        ))}
-      {work.assignments.length > 0 && (
-        <Stack gap={4} divided="between">
-          {work.assignments.map((assignment) => (
-            <ReviewerAssignment
-              key={assignment.id}
-              assignment={assignment}
-              readOnly={readOnly || Boolean(assignment.endedAt)}
-              historySource={work.historySource?.(assignment)}
-              work={work}
-              onClear={() => clearing.open(assignment)}
-              onRevoke={() => revoking.open(assignment)}
+    <section ref={section} tabIndex={-1} aria-label={t("reviewerAccess")}>
+      <Stack gap={3}>
+        {work.loaded && !reviews.requests.length && <p>{t("noAssignments")}</p>}
+        {!readOnly &&
+          work.loaded &&
+          uninvited.map((request) => (
+            <UninvitedRequest
+              key={request.id}
+              request={request}
+              isDisabled={work.pending}
+              onInvite={() => inviting.open(request)}
             />
           ))}
-        </Stack>
-      )}
-      <InviteReviewerDialog
-        key={`invite-${inviting.key}`}
-        work={work}
-        errorKey={errorKey}
-        request={
-          readOnly
-            ? null
-            : (uninvited.find((request) => request.id === inviting.target?.id) ?? null)
-        }
-        isOpen={inviting.isOpen}
-        onClose={inviting.close}
-      />
-      <ClearConflictDialog
-        key={`clear-${clearing.key}`}
-        work={work}
-        errorKey={errorKey}
-        assignment={work.latestAfterConflict(clearing.target)}
-        canClear={
-          !readOnly &&
-          canClearConflict(work.assignments.find((item) => item.id === clearing.target?.id))
-        }
-        isOpen={clearing.isOpen}
-        onClose={clearing.close}
-      />
-      <RevokeAssignmentDialog
-        assignment={work.latestAfterConflict(revoking.target)}
-        isOpen={revoking.isOpen}
-        onClose={revoking.close}
-        errorKey={errorKey}
-        work={work}
-      />
-    </Stack>
+        {work.assignments.length > 0 && (
+          <Stack gap={4} divided="between">
+            {work.assignments.map((assignment) => (
+              <ReviewerAssignment
+                key={assignment.id}
+                assignment={assignment}
+                readOnly={readOnly || Boolean(assignment.endedAt)}
+                historySource={work.historySource?.(assignment)}
+                work={work}
+                onClear={() => clearing.open(assignment)}
+                onReinstate={() => setFocusTarget({ assignmentId: assignment.id })}
+                onRevoke={() => revoking.open(assignment)}
+              />
+            ))}
+          </Stack>
+        )}
+        <InviteReviewerDialog
+          key={`invite-${inviting.key}`}
+          work={work}
+          errorKey={errorKey}
+          request={
+            readOnly
+              ? null
+              : (uninvited.find((request) => request.id === inviting.target?.id) ?? null)
+          }
+          isOpen={inviting.isOpen}
+          onClose={inviting.close}
+          onSuccess={(requestId) => setFocusTarget({ requestId })}
+        />
+        <ClearConflictDialog
+          key={`clear-${clearing.key}`}
+          work={work}
+          errorKey={errorKey}
+          assignment={work.latestAfterConflict(clearing.target)}
+          canClear={
+            !readOnly &&
+            canClearConflict(work.assignments.find((item) => item.id === clearing.target?.id))
+          }
+          isOpen={clearing.isOpen}
+          onClose={clearing.close}
+          onSuccess={(assignmentId) => setFocusTarget({ assignmentId })}
+        />
+        <RevokeAssignmentDialog
+          assignment={work.latestAfterConflict(revoking.target)}
+          isOpen={revoking.isOpen}
+          onClose={revoking.close}
+          errorKey={errorKey}
+          work={work}
+        />
+      </Stack>
+    </section>
   );
 };
 

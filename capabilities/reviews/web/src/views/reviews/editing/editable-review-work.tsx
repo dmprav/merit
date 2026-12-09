@@ -15,7 +15,7 @@ import type { ReviewReading } from "../reading/use-review-reading";
 import type { ReviewWorkProps, ReviewWorkspace } from "../review-work";
 import styles from "../review-work.module.css";
 import { ReviewTaskClose, ReviewTaskEditor, RetainedReview } from "./review-task-editor";
-import { ReviewToolbar, reviewItemActions } from "./review-work-actions";
+import { ReviewToolbar, useReviewItemActions } from "./review-work-actions";
 
 export const EditableReviewWork = ({
   application,
@@ -70,7 +70,7 @@ export const EditableReviewWork = ({
   );
   const headerActions = !children && actions;
 
-  const itemActions = reviewItemActions({
+  const itemActions = useReviewItemActions({
     work,
     participation,
     start,

@@ -55,7 +55,10 @@ missing. The optional response date never becomes a submission deadline.
 The participation controller keeps command failures separate from refresh failures.
 A confirmed invitation or access change closes its dialog and retains the known
 assignment even if refreshing fails. Refresh retries the assignment and workspace
-reads after a saved change; it never repeats that command.
+reads after a saved change; it never repeats that command. When a successful
+invitation, clearance, or reinstatement removes the focused control, focus returns
+to the affected reviewer's **More actions** button or the reviewer participation
+region if the button is unavailable.
 
 ## Writing and amending
 

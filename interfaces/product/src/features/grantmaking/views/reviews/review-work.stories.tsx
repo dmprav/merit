@@ -110,10 +110,12 @@ const ReviewsPreview = ({
   initialReviews = submittedReviews,
   refreshFailure = false,
   concurrentChange = false,
+  concurrentCancellation = false,
 }: {
   initialReviews?: ReviewState;
   refreshFailure?: boolean;
   concurrentChange?: boolean;
+  concurrentCancellation?: boolean;
 }) => {
   const client = useQueryClient();
   const [state, setState] = useState(initialReviews);
@@ -237,6 +239,17 @@ const ReviewsPreview = ({
                 };
               });
             }
+            if (concurrentCancellation) {
+              setState((current) => ({
+                ...current,
+                revision: reviewRevisionSchema.parse(current.revision + 1),
+                requests: current.requests.map((request) =>
+                  request.contactId === jules && request.status === "outstanding"
+                    ? { ...request, status: "cancelled", closedBy: recorder }
+                    : request,
+                ),
+              }));
+            }
             await transport.refresh();
           },
         }}
@@ -353,6 +366,30 @@ export const LoadingReviewContacts: Story = {
     return () => {
       window.removeEventListener("story:release-review-contacts", release);
       release();
+    };
+  },
+};
+
+/** Another manager has cancelled the same request by the time the save responds. */
+export const CancellationConflict: Story = {
+  args: { concurrentCancellation: true },
+  beforeEach: () => {
+    const save = mocked(saveReview).getMockImplementation()!;
+    let resolve!: () => void;
+    const promise = new Promise<void>((complete) => {
+      resolve = complete;
+    });
+    window.addEventListener("story:resolve-cancellation-conflict", resolve, { once: true });
+    mocked(saveReview).mockImplementation(async (options) => {
+      if (options.data.change.action !== "cancel") {
+        return save(options);
+      }
+      await promise;
+      return { status: "conflict" };
+    });
+    return () => {
+      window.removeEventListener("story:resolve-cancellation-conflict", resolve);
+      resolve();
     };
   },
 };
