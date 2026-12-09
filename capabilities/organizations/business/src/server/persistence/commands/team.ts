@@ -4,7 +4,7 @@ import type { OrganizationSubject } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
 import type { Transaction } from "@merit/db";
 
-import { memberships, organizations } from "../membership-schema";
+import { memberships } from "../membership-schema";
 import { invitations, readableInvitation } from "../schema";
 import { subjectQuery, pending } from "../team";
 
@@ -14,15 +14,6 @@ export const readSubject = async (tx: Transaction, organizationId: string, actor
 /** Invitation acceptance has no membership update policy, so it cannot lock the issuer. */
 export const readIssuer = async (tx: Transaction, organizationId: string, actor: string) =>
   (await subjectQuery(tx, organizationId, actor))[0];
-
-export const lockWorkspace = async (tx: Transaction, slug: string) => {
-  const [organization] = await tx
-    .select()
-    .from(organizations)
-    .where(eq(organizations.slug, slug))
-    .for("update");
-  return organization;
-};
 
 export const findInvitationById = async (tx: Transaction, id: string) => {
   const [invitation] = await tx

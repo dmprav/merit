@@ -1,19 +1,17 @@
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
-import type { Transaction } from "@merit/db";
 import type { Actor } from "@merit/identity";
+import type { LockedWorkspace } from "@merit/organizations/locks";
 import { fundingRounds } from "@merit/rounds/schema";
 
 import { reviewAssignments } from "../reviewer-schema";
 import { updateParticipatingRequests } from "./participating-requests";
 import { cancelReviewerAssignments } from "./reviewer-events";
 
-/** Organizations holds the exclusive workspace lock before ending membership authority. */
 export const revokeMembershipReviews = async (
-  tx: Transaction,
+  { tx, organizationId }: LockedWorkspace<"update">,
   input: {
-    organizationId: string;
     membershipId: string;
     userId: string;
     actor: Actor;
@@ -33,7 +31,7 @@ export const revokeMembershipReviews = async (
     .innerJoin(fundingRounds, eq(fundingRounds.id, applicationCases.roundId))
     .where(
       and(
-        eq(reviewAssignments.organizationId, input.organizationId),
+        eq(reviewAssignments.organizationId, organizationId),
         eq(reviewAssignments.membershipId, input.membershipId),
         isNull(reviewAssignments.accessRevokedAt),
         or(

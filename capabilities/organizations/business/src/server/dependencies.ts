@@ -3,15 +3,16 @@ import type { Actor } from "@merit/identity";
 import type { Keyring } from "@merit/workflows/encryption";
 import type { OutcomeWait } from "@merit/workflows/outcome";
 
+import type { LockedWorkspace } from "./persistence/commands/locks";
+
 /** The delivery workflow receives the token through the encrypted payload codec. */
 export type InvitationWork = { invitationId: string; token: string };
 
 export type Dependencies = {
   invitationKey: () => Keyring;
   revokeReviewAccess: (
-    tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+    locked: LockedWorkspace<"update">,
     input: {
-      organizationId: string;
       membershipId: string;
       userId: string;
       actor: Actor;
