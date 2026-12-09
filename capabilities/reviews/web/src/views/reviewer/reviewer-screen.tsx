@@ -42,7 +42,7 @@ import { useReviewer, type ReviewerSession } from "../../controllers/reviewer/us
 import { ReviewerAssessment } from "./reviewer-assessment";
 import { useRetainedDraftFocus } from "./reviewer-draft-form";
 import { type ReviewerWork } from "./reviewer-feedback";
-import { ReviewerParticipation } from "./reviewer-participation";
+import { ReviewerParticipation, useAcceptedReviewFocus } from "./reviewer-participation";
 import styles from "./reviewer.module.css";
 
 type ReviewerReferenceKey = "material" | "criteria";
@@ -71,6 +71,7 @@ export const ReviewerScreen = ({
   const expired = isInvitationExpired(assignment);
   // Reviews returns material only to a reviewer who may read it, including after withdrawal.
   const material = work.error === "accessLost" ? null : page.material;
+  const onAccepted = useAcceptedReviewFocus(Boolean(material), heading);
   const errorKey = work.error;
   const writing =
     work.canWrite && Boolean(material && work.draft) && (!page.assessment || work.amending);
@@ -114,6 +115,7 @@ export const ReviewerScreen = ({
             retainedReport={retainedReport}
             retainedDraftRef={retainedDraftRef}
             expired={expired}
+            onAccepted={onAccepted}
             onDecline={() => setWithdrawOpen(true)}
             onConflict={() => report.setOpen(true)}
           />
