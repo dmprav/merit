@@ -8,8 +8,3 @@
   align-items: center;
   gap: var(--space-3);
 }
-
-.evidenceSection {
-  scroll-margin-block: var(--space-6);
-  padding-bottom: var(--space-4);
-}

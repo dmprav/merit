@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useFormat } from "@merit/i18n/format";
 import { Badge } from "@merit/ui/badge";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
-import { Reading, Stack } from "@merit/ui/layout";
+import { Reading } from "@merit/ui/layout";
 import { PersonIdentity } from "@merit/ui/person-identity";
 import { Sections, Section } from "@merit/ui/sections";
 import { StatusIndicator } from "@merit/ui/status-indicator";
@@ -18,6 +18,7 @@ import {
   hasPreparationDraft,
   type PreparationSection,
 } from "../../controllers/preparation/preparation-state";
+import { CriteriaEntries } from "./criteria-entries";
 import styles from "./preparation-content.module.css";
 import { RetainedPreparationDraft } from "./retained-preparation-draft";
 import {
@@ -216,22 +217,7 @@ const RoundOverview = ({
           {preparation?.editing === "criteria" ? (
             <RoundEditor preparation={preparation} section="criteria" />
           ) : round.criteria.length ? (
-            <Stack as="dl" gap={3}>
-              {round.criteria.map((criterion, index) => (
-                <Stack key={index} gap={1}>
-                  <dt>
-                    <Reading>
-                      <Text variant="emphasis">{criterion.title}</Text>
-                    </Reading>
-                  </dt>
-                  {criterion.description && (
-                    <dd>
-                      <Reading as="p">{criterion.description}</Reading>
-                    </dd>
-                  )}
-                </Stack>
-              ))}
-            </Stack>
+            <CriteriaEntries criteria={round.criteria} />
           ) : (
             <Text as="p" variant="missing">
               {t("round.noCriteria")}

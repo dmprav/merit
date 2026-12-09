@@ -158,13 +158,17 @@ export const headerActions = (page: Page) =>
   });
 
 /**
- * Where a ruled boundary must be clearly larger than the space inside the section before it: at
- * least this many times the largest gap between consecutive stacked boxes in that section.
+ * Where a boundary, ruled or spaced, must be clearly larger than the space inside the section
+ * before it: at least this many times the largest gap between consecutive stacked boxes in that
+ * section.
  */
 const WEAK_BOUNDARY_RATIO = 2;
 
 export type SectionFinding =
-  /** Two sibling sections that each start with a heading, separated outside `Sections`. */
+  /**
+   * Two sibling sections that each start with a heading, separated outside `Sections`: stacked,
+   * overlapping, or side by side anywhere but in a columns set.
+   */
   | { kind: "unmanaged"; heading: string; gap: number; rule: boolean }
   /** A section whose first visible child is a rule. */
   | { kind: "leading-divider"; heading: string }
@@ -172,10 +176,12 @@ export type SectionFinding =
   | { kind: "stray-child"; element: string }
   /** Separations within one `Sections` that differ by more than 1px. */
   | { kind: "uneven"; heading: string; separations: number[] }
-  /** A ruled separation smaller than the ratio times the largest gap inside the earlier section. */
-  | { kind: "weak"; heading: string; separation: number; largestGap: number }
+  /** A separation smaller than the ratio times the largest gap inside the earlier section. */
+  | { kind: "weak"; heading: string; boundary: string; separation: number; largestGap: number }
   /** A painted border that disagrees with the container's `data-boundary`. */
-  | { kind: "treatment-mismatch"; heading: string; boundary: string; painted: boolean };
+  | { kind: "treatment-mismatch"; heading: string; boundary: string; painted: boolean }
+  /** Sibling sections side by side in a set that stacks them: only a columns set may. */
+  | { kind: "layout-mismatch"; heading: string; layout: string };
 
 /**
  * How sibling sections are separated on the current story: the boundaries `Sections` owns, and
@@ -225,20 +231,36 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
       );
     };
 
+    // The boxes share no horizontal extent, as sections set in columns do.
+    const sideBySide = (first: Element, second: Element) => {
+      const a = first.getBoundingClientRect();
+      const b = second.getBoundingClientRect();
+      return a.right <= b.left || b.right <= a.left;
+    };
+
+    // The second box starts below the first and overlaps it horizontally.
+    const stacked = (above: Element, below: Element) =>
+      !sideBySide(above, below) &&
+      below.getBoundingClientRect().top >= above.getBoundingClientRect().bottom - 0.5;
+
+    // Only sections in a columns set may sit side by side without forming a vertical run.
+    const inColumns = (node: Element) =>
+      node.closest('[data-sections][data-layout="columns"]') !== null;
+
     // The largest gap between consecutive, horizontally overlapping boxes stacked inside the
-    // section's content, not counting its header or sections nested in their own container.
+    // section's content, not counting its header, the row of a form's own actions, or sections
+    // nested in their own container.
     const largestInnerGap = (section: Element) => {
       let largest = 0;
 
       const measure = (boxes: Element[]) => {
         boxes.forEach((box, index) => {
           const next = boxes[index + 1];
-          if (next) {
-            const a = box.getBoundingClientRect();
-            const b = next.getBoundingClientRect();
-            if (a.left < b.right && b.left < a.right && b.top >= a.bottom) {
-              largest = Math.max(largest, b.top - a.bottom);
-            }
+          if (next && !next.matches("[data-form-actions]") && stacked(box, next)) {
+            largest = Math.max(
+              largest,
+              next.getBoundingClientRect().top - box.getBoundingClientRect().bottom,
+            );
           }
 
           if (!box.matches("[data-sections]")) {
@@ -257,12 +279,15 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
         findings.push({ kind: "leading-divider", heading: name(section) });
       }
 
+      // Hand-built siblings: overlapping or side-by-side boxes count too, unless a columns set
+      // holds both side by side.
       const next = section.nextElementSibling;
       if (
         next?.tagName === "SECTION" &&
         !section.parentElement?.matches("[data-sections]") &&
         visible(section) &&
         visible(next) &&
+        !(sideBySide(section, next) && inColumns(section) && inColumns(next)) &&
         startsWithHeading(section) &&
         startsWithHeading(next)
       ) {
@@ -284,6 +309,7 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
       }
 
       const boundary = container.getAttribute("data-boundary") ?? "";
+      const layout = container.getAttribute("data-layout") ?? "stack";
       const children = visibleChildren(container);
       for (const child of children) {
         if (!child.matches("[data-section], [data-sections-footer]")) {
@@ -295,6 +321,15 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
       const separations: number[] = [];
       sections.slice(1).forEach((section, index) => {
         const before = sections[index]!;
+        // Columns set parallel sections side by side; a stacked set never should. Any other pair,
+        // even one that overlaps, is measured: a negative separation is weak and uneven.
+        if (sideBySide(before, section)) {
+          if (layout !== "columns") {
+            findings.push({ kind: "layout-mismatch", heading: name(section), layout });
+          }
+          return;
+        }
+
         const space = separation(before, section);
         separations.push(Math.round(space * 10) / 10);
         const ruled = painted(getComputedStyle(section), "Top");
@@ -308,17 +343,18 @@ export const sectionFindings = (page: Page): Promise<SectionFinding[]> =>
         }
 
         const largestGap = largestInnerGap(before);
-        if (boundary === "rule" && space < ratio * largestGap) {
+        if (space < ratio * largestGap) {
           findings.push({
             kind: "weak",
             heading: name(section),
+            boundary,
             separation: Math.round(space),
             largestGap: Math.round(largestGap),
           });
         }
       });
 
-      if (Math.max(...separations) - Math.min(...separations) > 1) {
+      if (separations.length > 0 && Math.max(...separations) - Math.min(...separations) > 1) {
         findings.push({ kind: "uneven", heading: name(sections[0]!), separations });
       }
     }

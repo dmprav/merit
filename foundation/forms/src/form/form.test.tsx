@@ -257,6 +257,14 @@ it("keeps a person's new focus when a save fails", async () => {
   expect(other).toHaveFocus();
 });
 
+it("marks the row of form actions apart from the fields", () => {
+  render(<Example onSubmit={() => null} />);
+
+  const actions = screen.getByRole("button", { name: "Save" }).closest("[data-form-actions]");
+  expect(actions).toContainElement(screen.getByRole("button", { name: "Cancel" }));
+  expect(actions).not.toContainElement(screen.getByLabelText("Title"));
+});
+
 it("announces draft status in the footer beside Discard, not in the fields", async () => {
   const StatusExample = () => {
     const { form, submission } = useForm({

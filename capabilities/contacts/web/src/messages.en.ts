@@ -4,6 +4,7 @@ export const en = {
   validation: { nameOrEmailRequired: "Enter a name or email." },
   draftRecoveryUnavailable:
     "Draft recovery is unavailable in this browser. Keep this tab open until you save your work.",
+  details: "Details",
   applications: "Applications",
   applicationsLoading: "Loading applications…",
   applicationsFailed: "Applications could not be loaded.",

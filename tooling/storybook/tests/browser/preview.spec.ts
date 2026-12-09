@@ -41,15 +41,16 @@ test("Storybook removes stale live announcements before checking accessibility",
   ).toHaveCount(0);
 });
 
-for (const { story, shared } of [
-  { story: "patterns-sections--page", shared: true },
-  { story: "features-applications-application-detail--evidence", shared: false },
+// Shared and feature stories alike give Sections only sections and its footer.
+for (const story of [
+  "patterns-sections--page",
+  "features-applications-application-detail--evidence",
 ]) {
-  test(`Storybook checks of a stray Sections child ${shared ? "fail" : "leave"} ${story}`, async ({
+  test(`Storybook checks of a stray Sections child fail ${story}`, async ({
     page,
     browserErrors,
   }) => {
-    // A feature that renders something other than a section beside its sections.
+    // A story that renders something other than a section beside its sections.
     await page.addInitScript(() => {
       const observer = new MutationObserver(() => {
         const sections = document.querySelector("#storybook-root [data-sections]");
@@ -64,11 +65,11 @@ for (const { story, shared } of [
     await page.goto(`/iframe.html?id=${story}&viewMode=story`);
     const root = page.locator("#storybook-root");
     await expect(root.getByText("Stray")).toBeAttached();
-    await expect(root).toHaveAttribute("data-story-ready", shared ? "error" : "true");
+    await expect(root).toHaveAttribute("data-story-ready", "error");
     const reported = browserErrors.filter((error) =>
       error.message.includes("Give Sections only Section children"),
     );
-    expect(reported.length > 0).toBe(shared);
+    expect(reported.length).toBeGreaterThan(0);
 
     // The story check's own report, and Storybook's note that the story failed, are the expected
     // outcome rather than unexpected errors.

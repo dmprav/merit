@@ -6,7 +6,6 @@ import { parseMoney } from "@merit/money";
 import { Attribution } from "@merit/ui/attribution";
 import { Disclosure } from "@merit/ui/disclosure";
 import { Reading, Stack } from "@merit/ui/layout";
-import { SectionHeader } from "@merit/ui/section-header";
 import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
@@ -66,24 +65,17 @@ export const ApplicationIntake = (props: Props) =>
       }}
     >
       {props.readOnly ? (
-        <IntakePresentation {...props}>
-          {(content) =>
-            props.children({
-              ...content,
-              evidence: (
-                <>
-                  {content.evidence}
-                  {props.session?.data.state.workingRevision && (
-                    <SavedWorkingRevision
-                      application={props.application}
-                      revision={props.session.data.state.workingRevision}
-                    />
-                  )}
-                </>
-              ),
-            })
+        <IntakePresentation
+          {...props}
+          savedRevision={
+            props.session.data.state.workingRevision && (
+              <SavedWorkingRevision
+                application={props.application}
+                revision={props.session.data.state.workingRevision}
+              />
+            )
           }
-        </IntakePresentation>
+        />
       ) : (
         <EditableIntake {...props} session={props.session} />
       )}
@@ -103,7 +95,8 @@ const IntakePresentation = ({
   onReveal: revealIntake,
   children,
   intakeEditing,
-}: Props & { intakeEditing?: ApplicationIntakeController }) => {
+  savedRevision,
+}: Props & { intakeEditing?: ApplicationIntakeController; savedRevision?: ReactNode }) => {
   const { t } = useTranslation("applicationIntake");
   const editingSection = intakeEditing?.section;
   const { intakeTitle, submissionHeading, setTrigger, requestFocusRestore } =
@@ -138,6 +131,7 @@ const IntakePresentation = ({
       onReveal={revealIntake}
       headingRef={submissionHeading}
       triggerRef={(element) => setTrigger("content", element)}
+      savedRevision={savedRevision}
     />
   );
 
@@ -279,11 +273,17 @@ const StaffSummary = ({ application, intakeEditing, onClose, triggerRef }: Secti
     </Section>
   ) : (
     intakeEditing && (
-      <IntakeSectionEditButton
-        intake={intakeEditing}
-        hasSummary={false}
-        section="details"
-        triggerRef={triggerRef}
+      // An empty summary keeps its place in the overview, so adding one reads like editing one.
+      <Section
+        title={t("intake.staffSummary")}
+        actions={
+          <IntakeSectionEditButton
+            intake={intakeEditing}
+            hasSummary={false}
+            section="details"
+            triggerRef={triggerRef}
+          />
+        }
       />
     )
   );
@@ -296,7 +296,13 @@ const ApplicantSubmission = ({
   onReveal,
   triggerRef,
   headingRef,
-}: SectionProps & { onReveal: () => void; headingRef: Ref<HTMLHeadingElement> }) => {
+  savedRevision,
+}: SectionProps & {
+  onReveal: () => void;
+  headingRef: Ref<HTMLHeadingElement>;
+  /** A saved working revision shown with the submission while it is read only. */
+  savedRevision?: ReactNode;
+}) => {
   const { t } = useTranslation("applicationIntake");
   const submission = application.submission;
 
@@ -315,16 +321,8 @@ const ApplicantSubmission = ({
     </div>
   );
 
-  return (
-    <div className={styles.document}>
-      {intakeEditing ? (
-        <IntakeControls intake={intakeEditing} headingActions={actions} headingRef={headingRef} />
-      ) : (
-        <>
-          <SectionHeader title={t("workspace.submission")} aside={actions} />
-          {application.withdrawal && <WithdrawalStatus application={application} />}
-        </>
-      )}
+  const body = (
+    <>
       {intakeEditing?.section === "title" && (
         <IntakeForm editor={intakeEditing.editor} onClose={onClose} />
       )}
@@ -335,7 +333,21 @@ const ApplicantSubmission = ({
       ) : (
         <p>{t("evidence.unavailable")}</p>
       )}
-    </div>
+      {savedRevision}
+    </>
+  );
+
+  return intakeEditing ? (
+    <IntakeControls intake={intakeEditing} headingActions={actions} headingRef={headingRef}>
+      {body}
+    </IntakeControls>
+  ) : (
+    <Section title={t("workspace.submission")} actions={actions}>
+      <Stack gap={6}>
+        {application.withdrawal && <WithdrawalStatus application={application} />}
+        {body}
+      </Stack>
+    </Section>
   );
 };
 

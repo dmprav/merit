@@ -141,7 +141,7 @@ const ClosureSummary = ({
   const { money } = useFormat();
   const committed = money(decodeMoney(summary.committed));
   return (
-    <Stack gap={4}>
+    <Stack gap={3}>
       <DescriptionList layout="figures">
         <DescriptionListItem label={t("closure.funded")}>{summary.funded}</DescriptionListItem>
         <DescriptionListItem label={t("budget.committed")}>
@@ -152,10 +152,7 @@ const ClosureSummary = ({
         <DescriptionListItem label={t("closure.declined")}>{summary.declined}</DescriptionListItem>
       </DescriptionList>
       {summary.unresolved.length > 0 && (
-        <Stack as="section" gap={2}>
-          <h3>
-            <Text variant="emphasis">{t("closure.unresolved")}</Text>
-          </h3>
+        <Section title={t("closure.unresolved")}>
           <ul>
             {summary.unresolved.map((item) => (
               <li key={item.publicId}>
@@ -180,7 +177,7 @@ const ClosureSummary = ({
               </li>
             ))}
           </ul>
-        </Stack>
+        </Section>
       )}
       {summary.outstandingReviews > 0 && (
         <Notice tone="warning">
@@ -188,10 +185,7 @@ const ClosureSummary = ({
         </Notice>
       )}
       {summary.endedAt && summary.conditionsConfirmed.length > 0 && (
-        <Stack as="section" gap={2}>
-          <h3>
-            <Text variant="emphasis">{t("closure.fundedWithConditions")}</Text>
-          </h3>
+        <Section title={t("closure.fundedWithConditions")}>
           <ul>
             {summary.conditionsConfirmed.map((item) => (
               <li key={item.publicId}>
@@ -202,7 +196,7 @@ const ClosureSummary = ({
               </li>
             ))}
           </ul>
-        </Stack>
+        </Section>
       )}
       {summary.endedAt ? (
         <Stack gap={1}>

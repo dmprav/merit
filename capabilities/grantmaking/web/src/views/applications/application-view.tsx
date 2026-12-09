@@ -1,4 +1,3 @@
-import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
@@ -18,18 +17,15 @@ import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
 import { Icon } from "@merit/ui/icon";
 import { PageHeader } from "@merit/ui/page-header";
-import { PagedContent } from "@merit/ui/paged-content";
 import {
   ReferencePane,
   ReferenceSwitcher,
   ReferenceWorkspace,
 } from "@merit/ui/reference-workspace";
-import { SectionHeader } from "@merit/ui/section-header";
 
 import type { ApplicationViewProps, ApplicationLayoutProps } from "./application-view-props";
 import { ApplicationWorkPane } from "./application-work-pane";
-import { ApplicationAuditHistory } from "./history/application-audit-history";
-import { ApplicationHistory } from "./history/application-history";
+import { ApplicationHistoryContent } from "./history/application-history-content";
 import { useApplicationNavigation, type ApplicationReference } from "./use-application-navigation";
 
 export const ApplicationView = (props: ApplicationViewProps) => {
@@ -242,13 +238,11 @@ const ApplicationReferencePane = ({
       {Object.entries(labels).map(([key, label]) => (
         <div
           key={key}
-          role={key === "reviews" || key === "history" ? undefined : "region"}
-          aria-label={key === "reviews" || key === "history" ? undefined : label}
+          // These references name their own regions through their sections.
+          role={namedByContent.has(key) ? undefined : "region"}
+          aria-label={namedByContent.has(key) ? undefined : label}
           hidden={reference !== key}
         >
-          {key === "history" && (
-            <SectionHeader title={labels.history} headingRef={historyHeading} />
-          )}
           {key === "evidence" ? (
             content.evidence
           ) : key === "reviews" ? (
@@ -269,17 +263,14 @@ const ApplicationReferencePane = ({
               active={reference === "history"}
             >
               {(page) => (
-                <PagedContent {...page}>
-                  {(entries, hasMore) => (
-                    <ApplicationHistoryContent
-                      key={`${application.id}:${historyVisit}`}
-                      application={application}
-                      history={entries}
-                      hasMore={hasMore}
-                      initialFromVersion={historyFrom}
-                    />
-                  )}
-                </PagedContent>
+                // The version history keeps its title in every page state, so it can take focus.
+                <ApplicationHistoryContent
+                  key={`${application.id}:${historyVisit}`}
+                  page={page}
+                  application={application}
+                  initialFromVersion={historyFrom}
+                  headingRef={historyHeading}
+                />
               )}
             </RemotePagedContent>
           )}
@@ -297,16 +288,8 @@ const ApplicationReferencePane = ({
   );
 };
 
-const ApplicationHistoryContent = (props: ComponentProps<typeof ApplicationHistory>) => {
-  const [inspectingAudit, setInspectingAudit] = useState(false);
-  return (
-    <>
-      <div hidden={inspectingAudit}>
-        <ApplicationHistory {...props} />
-      </div>
-      {Boolean(props.history.length) && (
-        <ApplicationAuditHistory history={props.history} onInspect={setInspectingAudit} />
-      )}
-    </>
-  );
-};
+const namedByContent: ReadonlySet<string> = new Set<ApplicationReference>([
+  "evidence",
+  "reviews",
+  "history",
+]);

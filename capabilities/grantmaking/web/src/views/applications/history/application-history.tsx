@@ -5,6 +5,7 @@ import { materialVersionSchema } from "@merit/applications/domain";
 import { Attribution } from "@merit/ui/attribution";
 import { Stack, Reading } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
+import { Sections } from "@merit/ui/sections";
 import { Select } from "@merit/ui/select";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 
@@ -24,10 +25,11 @@ type ApplicationHistoryProps = {
   initialFromVersion?: number;
 };
 
-const HistoryFrame = ({ label, children }: { label: string; children: ReactNode }) => (
-  <section className={styles.history} aria-label={label}>
+/** The version history's body; the reference pane's section owns its title. */
+const HistoryFrame = ({ children }: { children: ReactNode }) => (
+  <div className={styles.history}>
     <Stack gap={6}>{children}</Stack>
-  </section>
+  </div>
 );
 
 type VersionPair = { from: number; to: number };
@@ -76,7 +78,7 @@ export const ApplicationHistory = ({
     (initialFromVersion === undefined || initialFromVersion === application.version)
   ) {
     return (
-      <HistoryFrame label={t("history.title")}>
+      <HistoryFrame>
         <Notice tone="neutral">{t(missing.empty)}</Notice>
         <HistoricalApplication value={application} label={versionLabel(application.version)} />
       </HistoryFrame>
@@ -99,7 +101,7 @@ export const ApplicationHistory = ({
   const labels = { fromLabel: versionLabel(selection.from), toLabel: versionLabel(selection.to) };
 
   return (
-    <HistoryFrame label={t("history.title")}>
+    <HistoryFrame>
       <div className={styles.controls}>
         <Select
           label={t("history.from")}
@@ -139,8 +141,10 @@ export const ApplicationHistory = ({
               version: !after ? selection.to : selection.from,
             })}
           </Notice>
-          {before && <HistoricalApplication value={before} label={labels.fromLabel} />}
-          {after && <HistoricalApplication value={after} label={labels.toLabel} />}
+          <Sections layout="columns">
+            {before && <HistoricalApplication value={before} label={labels.fromLabel} />}
+            {after && <HistoricalApplication value={after} label={labels.toLabel} />}
+          </Sections>
         </>
       ) : (
         <>

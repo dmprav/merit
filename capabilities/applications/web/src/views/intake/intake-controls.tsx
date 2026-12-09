@@ -40,97 +40,137 @@ type IntakeControlsProps = {
   >;
   headingActions?: ReactNode;
   headingRef?: Ref<HTMLHeadingElement>;
+  /** The submission the controls prepare, such as its answers or the open editor. */
+  children?: ReactNode;
 };
 
-export const IntakeControls = ({ intake, headingActions, headingRef }: IntakeControlsProps) => {
+/**
+ * The applicant submission while it is prepared: its section header carries the preparation
+ * status and actions, then the task's feedback, then `children`.
+ */
+export const IntakeControls = ({
+  intake,
+  headingActions,
+  headingRef,
+  children,
+}: IntakeControlsProps) => {
   const { t } = useTranslation("applicationIntake");
-  const { application, preparing, section, unsavedContent } = intake;
+  const { preparing, section, unsavedContent } = intake;
   if (intake.withdrawn) {
     return (
-      <div>
-        <SectionHeader
-          title={t("workspace.submission")}
-          aside={headingActions}
-          headingRef={headingRef}
-        />
-        <Stack gap={3}>
-          <ReinstateStatus intake={intake} />
-          <IntakeTaskFeedback intake={intake} />
+      <Section title={t("workspace.submission")} actions={headingActions} headingRef={headingRef}>
+        <Stack gap={6}>
+          <Stack gap={3}>
+            <ReinstateStatus intake={intake} />
+            <IntakeTaskFeedback intake={intake} />
+          </Stack>
+          {children}
         </Stack>
-      </div>
+      </Section>
     );
   }
   const working = intake.workingRevision;
   const editingContent = section !== null && section !== "details";
   const missing = intake.missingFields;
-  const fields = {
-    title: "intake.projectTitle",
-    applicant: "intake.applicant",
-    requested: "intake.requested",
-    answers: "intake.material",
-  } as const;
 
   return (
-    <section aria-label={t("intake.preparation")}>
-      <SectionHeader
-        title={t("workspace.submission")}
-        headingRef={headingRef}
-        aside={
-          <div className={styles.heading}>
-            <IntakeStatus
-              preparing={preparing}
-              workingRevision={working}
-              unsavedContent={unsavedContent}
-            />
-            <div className={styles.actions}>
-              {headingActions}
-              {!editingContent &&
-                (preparing ? (
+    <Section
+      title={t("workspace.submission")}
+      headingRef={headingRef}
+      actions={
+        <div className={styles.heading}>
+          <IntakeStatus
+            preparing={preparing}
+            workingRevision={working}
+            unsavedContent={unsavedContent}
+          />
+          <div className={styles.actions}>
+            {headingActions}
+            {!editingContent &&
+              (preparing ? (
+                <Button
+                  variant="secondary"
+                  isDisabled={
+                    !intake.ready || intake.pending || missing.length > 0 || unsavedContent
+                  }
+                  onPress={() => void intake.markReady()}
+                >
+                  {t("intake.markReady")}
+                </Button>
+              ) : (
+                working && (
                   <Button
                     variant="secondary"
-                    isDisabled={
-                      !intake.ready || intake.pending || missing.length > 0 || unsavedContent
-                    }
-                    onPress={() => void intake.markReady()}
+                    isDisabled={!intake.ready || intake.pending || unsavedContent}
+                    onPress={() => void intake.publishRevision()}
                   >
-                    {t("intake.markReady")}
+                    {t("intake.recordRevision")}
                   </Button>
-                ) : (
-                  working && (
-                    <Button
-                      variant="secondary"
-                      isDisabled={!intake.ready || intake.pending || unsavedContent}
-                      onPress={() => void intake.publishRevision()}
-                    >
-                      {t("intake.recordRevision")}
-                    </Button>
-                  )
-                ))}
-            </div>
+                )
+              ))}
           </div>
-        }
-      />
-      <Stack gap={3}>
-        <IntakeTaskFeedback intake={intake} />
-        {preparing && !editingContent && missing.length > 0 && (
-          <Text as="p" variant="caption">
-            {t("intake.missing", { fields: missing.map((field) => t(fields[field])).join(", ") })}
-          </Text>
-        )}
-        {working && (
-          <RevisionPreview
-            application={application}
-            working={working}
-            editingContent={editingContent}
-          />
-        )}
-        {unsavedContent && !editingContent && (
-          <Text as="p" variant="caption">
-            {t("intake.unsavedContent")}
-          </Text>
-        )}
+        </div>
+      }
+    >
+      <Stack gap={6}>
+        <PreparationNotes intake={intake} editingContent={editingContent} />
+        {children}
       </Stack>
-    </section>
+    </Section>
+  );
+};
+
+const missingFieldLabels = {
+  title: "intake.projectTitle",
+  applicant: "intake.applicant",
+  requested: "intake.requested",
+  answers: "intake.material",
+} as const;
+
+/**
+ * What the person preparing the submission should know before its content: a failed task, the
+ * fields still missing, the working revision, and unsaved content. Renders nothing when there is
+ * none, so the content keeps its place under the header.
+ */
+const PreparationNotes = ({
+  intake,
+  editingContent,
+}: {
+  intake: IntakeControlsProps["intake"];
+  editingContent: boolean;
+}) => {
+  const { t } = useTranslation("applicationIntake");
+  const error = !intake.confirmation && intakeError(t, intake.error);
+  const missing = intake.preparing && !editingContent ? intake.missingFields : [];
+  const working = intake.workingRevision;
+  const unsaved = intake.unsavedContent && !editingContent;
+  if (!error && missing.length === 0 && !working && !unsaved) {
+    return null;
+  }
+
+  return (
+    <Stack gap={3}>
+      <IntakeTaskFeedback intake={intake} />
+      {missing.length > 0 && (
+        <Text as="p" variant="caption">
+          {t("intake.missing", {
+            fields: missing.map((field) => t(missingFieldLabels[field])).join(", "),
+          })}
+        </Text>
+      )}
+      {working && (
+        <RevisionPreview
+          application={intake.application}
+          working={working}
+          editingContent={editingContent}
+        />
+      )}
+      {unsaved && (
+        <Text as="p" variant="caption">
+          {t("intake.unsavedContent")}
+        </Text>
+      )}
+    </Stack>
   );
 };
 
@@ -173,9 +213,9 @@ export const WithdrawalStatus = ({
   }
 
   return (
-    <Stack as="section" gap={4} aria-label={t("intake.withdrawn")}>
+    <Stack gap={4}>
       <Divider spacing={4} />
-      <div>
+      <section aria-label={t("intake.withdrawn")}>
         <SectionHeader
           level={3}
           title={t("intake.withdrawnOn", { date: calendarDate(withdrawal.withdrawnOn) })}
@@ -185,7 +225,7 @@ export const WithdrawalStatus = ({
           <Attribution actor={withdrawal.recorder.name} />
           <Reading as="p">{withdrawal.reason}</Reading>
         </Stack>
-      </div>
+      </section>
       <Divider spacing={4} />
     </Stack>
   );

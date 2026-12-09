@@ -411,6 +411,34 @@ describe("nesting", () => {
     expect(boundary("First inner")).toHaveAttribute("data-boundary", "space");
   });
 
+  it("keeps the pane's wide boundary between parallel records nested in a reference section", () => {
+    render(
+      <ReferenceWorkspace>
+        <ReferencePane label="Submission">
+          <Sections>
+            <Section title="Version history">
+              <Sections layout="columns">
+                <Section title="Version 1">
+                  <p>Neighbour Table</p>
+                </Section>
+                <Section title="Version 2 (current)">
+                  <p>Neighbour Table</p>
+                </Section>
+              </Sections>
+            </Section>
+          </Sections>
+        </ReferencePane>
+        <WorkPane label="Application work">
+          <p>Notes</p>
+        </WorkPane>
+      </ReferenceWorkspace>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Version 1" }).closest("[data-sections]"),
+    ).toHaveAttribute("data-boundary", "wide");
+  });
+
   it("steps a nested section's heading down one level, to h5 at most, with the frame's rules", () => {
     render(
       <Section title="Assessment criteria">
@@ -520,6 +548,80 @@ describe("Sections", () => {
 
     expect(sections.children).toHaveLength(1);
     expect(sections.querySelector("[data-sections-footer]")).toBeNull();
+  });
+
+  it("sets parallel sections in columns within a container sized by the set, keeping the boundary", () => {
+    render(
+      workspace(
+        <Sections layout="columns">
+          <Section title="Version 1">
+            <p>Neighbour Table</p>
+          </Section>
+          <Section title="Version 2 (current)">
+            <p>Neighbour Table</p>
+          </Section>
+        </Sections>,
+      ),
+    );
+    const sections = sectionOf("Version 1").parentElement!;
+
+    expect(sections).toHaveAttribute("data-layout", "columns");
+    // Columns keep the frame's boundary for when they stack, and the naming of their sections.
+    expect(sections).toHaveAttribute("data-boundary", "rule");
+    expect(sections.parentElement).not.toHaveAttribute("data-sections");
+    expect(sections.parentElement?.children).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Version 2 (current)" })).toBeVisible();
+  });
+
+  it("keeps the sections repeated inside parallel sections from naming the same region twice", () => {
+    const record = (version: string) => (
+      <Section key={version} title={version}>
+        <Sections>
+          <Section title={`Community need in ${version}`}>
+            <p>Weekly shared meals.</p>
+          </Section>
+        </Sections>
+      </Section>
+    );
+
+    render(
+      workspace(
+        <>
+          <Sections layout="columns">{["Version 1", "Version 2"].map(record)}</Sections>
+          <Sections>{record("Version 3")}</Sections>
+        </>,
+      ),
+    );
+
+    expect(screen.getByRole("region", { name: "Version 1" })).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: /^Community need in Version [12]$/ }),
+    ).not.toBeInTheDocument();
+    // Still a section under its version, one heading level down.
+    const need = screen.getByRole("heading", { name: "Community need in Version 1" });
+    expect(need.closest("[data-section]")).not.toBeNull();
+    // The contrasting stacked record: its nested section stays a region. This fails if a section
+    // inside any Section loses its name, rather than only one inside a parallel column.
+    expect(screen.getByRole("region", { name: "Community need in Version 3" })).toBeVisible();
+  });
+
+  it("takes no footer in a columns set", () => {
+    const columns = (
+      // @ts-expect-error A columns set's footer would become a column of its own.
+      <Sections layout="columns" footer={<button type="button">Compare</button>}>
+        <Section title="Version 1">
+          <p>Neighbour Table</p>
+        </Section>
+      </Sections>
+    );
+
+    expect(columns.props).toHaveProperty("layout", "columns");
+  });
+
+  it("stacks sections by default", () => {
+    render(<Pair />);
+
+    expect(sectionOf("Application details").parentElement).toHaveAttribute("data-layout", "stack");
   });
 
   it("accepts a lone section outside Sections, with no boundary of its own", () => {

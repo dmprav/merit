@@ -7,6 +7,7 @@ import { noLiteralCheckList } from "./lint-check-lists.ts";
 import { maxContractMembers } from "./lint-contract-members.ts";
 import { noHardcodedMembershipRoleCheck } from "./lint-membership-roles.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
+import { noLeadingSectionDivider, noRawSectionHeading } from "./lint-sections.ts";
 import { noServerModuleLet } from "./lint-server-state.ts";
 import { preferSharedToolingClients } from "./lint-tooling-clients.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
@@ -100,8 +101,10 @@ export default definePlugin({
     "no-coverage-ignore": noCoverageIgnore,
     "no-fixture-test-modifiers": noFixtureTestModifiers,
     "no-hardcoded-membership-role-check": noHardcodedMembershipRoleCheck,
+    "no-leading-section-divider": noLeadingSectionDivider,
     "no-literal-check-list": noLiteralCheckList,
     "no-raw-app-route-literals": noRawAppRouteLiterals,
+    "no-raw-section-heading": noRawSectionHeading,
     "no-server-module-let": noServerModuleLet,
     "prefer-shared-fake-timer-wait": preferSharedFakeTimerWait,
     "prefer-shared-tooling-clients": preferSharedToolingClients,

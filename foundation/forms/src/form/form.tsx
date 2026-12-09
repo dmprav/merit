@@ -172,6 +172,7 @@ export const Form = ({
     <fieldset
       disabled={submission.isSubmitting}
       className={`${localStyles.footer} ${scrollFields || stickyActions ? "" : localStyles.inlineFooter}`}
+      data-form-actions
     >
       {actions}
     </fieldset>

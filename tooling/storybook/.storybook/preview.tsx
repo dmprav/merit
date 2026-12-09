@@ -184,10 +184,9 @@ const preview: Preview = {
       }
     }
 
-    // Sections owns the boundary between sections, so shared stories give it only sections and its
-    // footer. Feature screens still moving to Sections are reported by the story sweep instead.
+    // Sections owns the boundary between sections, so stories give it only sections and its footer.
     if (
-      /^(Patterns|Components)\//.test(title) &&
+      /^(Features|Patterns|Components)\//.test(title) &&
       doc.querySelector("[data-sections] > :not([data-section], [data-sections-footer])")
     ) {
       throw new Error("Give Sections only Section children; put trailing actions in its footer.");

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { IntakeData } from "@merit/applications-web/contracts";
 import type { WorkingRevision } from "@merit/applications/domain";
 import { ContactDrafts } from "@merit/contacts-web/drafts";
 import { ContactsProvider } from "@merit/contacts-web/provider";
@@ -99,7 +100,14 @@ const workspace = () =>
 const reference = () => within(screen.getByRole("group", { name: "Reference" }));
 
 describe("application workspace", () => {
-  const renderPdfIntake = (workingRevision: WorkingRevision | null = null, ended = false) => {
+  const renderPdfIntake = (
+    workingRevision: WorkingRevision | null = null,
+    ended = false,
+    {
+      historySource,
+      recordedVersion = 2,
+    }: Partial<Pick<IntakeData, "historySource"> & { recordedVersion: number }> = {},
+  ) => {
     const pdf = {
       id: "71000000-0000-4000-8000-000000000002",
       filename: "Kitchen budget.pdf",
@@ -109,12 +117,17 @@ describe("application workspace", () => {
       ...application,
       intakeStatus: workingRevision ? ("ready" as const) : ("in_preparation" as const),
       submission: { ...application.submission!, pdfs: [pdf] },
+      managerRecommendation: {
+        ...application.managerRecommendation!,
+        recorded: { date: "2027-01-18", applicationVersion: recordedVersion },
+      },
     };
     const data = {
       workspaceSlug: "alder",
       draftKey: "intake-with-pdfs",
       publicId: application.id,
       state: { revision: 1, workingRevision, history: [] },
+      historySource,
       save: vi.fn(),
       refresh: vi.fn(),
       refreshCurrent: vi.fn(),
@@ -156,6 +169,24 @@ describe("application workspace", () => {
     const history = within(screen.getByRole("region", { name: "Version history" }));
     expect(history.getByRole("heading", { name: "Submitted PDFs", level: 4 })).toBeVisible();
     expect(history.getByRole("heading", { name: pdf.filename, level: 5 })).toBeVisible();
+  });
+
+  it("titles version history and focuses its title while the history is still loading", async () => {
+    const user = userEvent.setup();
+    renderPdfIntake(null, false, {
+      recordedVersion: 1,
+      historySource: { queryKey: ["pending-history"], read: () => new Promise(() => {}) },
+    });
+    const recommendation = within(
+      workspace().getByRole("region", { name: "Manager recommendation" }),
+    );
+    await user.click(recommendation.getByRole("button", { name: "Compare changes" }));
+
+    // The section and its title stand while the entries load, so the title can take focus.
+    const history = within(screen.getByRole("region", { name: "Version history" }));
+    expect(history.getByRole("status")).toHaveTextContent("Loading history…");
+    const title = history.getByRole("heading", { level: 2, name: "Version history" });
+    await waitFor(() => expect(title).toHaveFocus());
   });
 
   it("reads a saved working revision and its PDF after the round ends", async () => {

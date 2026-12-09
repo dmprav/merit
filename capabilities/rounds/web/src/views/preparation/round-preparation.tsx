@@ -20,6 +20,7 @@ import { Notice } from "@merit/ui/notice";
 import { PagedContent } from "@merit/ui/paged-content";
 import { PersonIdentity } from "@merit/ui/person-identity";
 import { PropertyButton } from "@merit/ui/property-button";
+import { Section } from "@merit/ui/sections";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 import { Tooltip } from "@merit/ui/tooltip";
 
@@ -362,8 +363,9 @@ const QuickEditor = ({
     >
       {!preparation.ready ? (
         <DialogContent label={t(`preparation.edit.${section}`)}>
-          <h3>{t(`preparation.edit.${section}`)}</h3>
-          <EditorLoading />
+          <Section title={t(`preparation.edit.${section}`)}>
+            <EditorLoading />
+          </Section>
         </DialogContent>
       ) : (
         children

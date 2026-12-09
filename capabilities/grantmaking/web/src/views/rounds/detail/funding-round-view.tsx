@@ -150,9 +150,9 @@ const RoundBudget = ({ round }: { round: RoundPage }) => {
 
   return (
     <div className={localStyles.budget}>
-      <Stack as="section" gap={4} aria-label={t("round.summary")}>
+      <Stack gap={4}>
         <Divider spacing={4} />
-        <Stack gap={2}>
+        <Stack as="section" gap={2} aria-label={t("round.summary")}>
           <div className={localStyles.budgetScope}>
             <Text variant="caption">{t("applications.wholeRound")}</Text>
             <StatusIndicator

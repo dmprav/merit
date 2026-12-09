@@ -1,6 +1,5 @@
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { z } from "zod";
 
 import {
   SubmissionAnswers,
@@ -8,18 +7,11 @@ import {
   SubmittedPdfReferences,
   type PdfReference,
 } from "@merit/applications-web/intake";
-import {
-  Form,
-  FormActions,
-  FormDialog,
-  FormTextField,
-  RetainedDraftNotice,
-  useForm,
-} from "@merit/forms";
 import { useFormat } from "@merit/i18n/format";
 import { decodeMoney } from "@merit/money";
 import type { ReviewerPage } from "@merit/reviews/api";
 import { isInvitationExpired } from "@merit/reviews/domain";
+import { CriteriaEntries } from "@merit/rounds-web/preparation";
 import { ActionMenu } from "@merit/ui/action-menu";
 import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
@@ -35,6 +27,7 @@ import {
   useReferenceViewport,
 } from "@merit/ui/reference-workspace";
 import { SectionHeader } from "@merit/ui/section-header";
+import { Section } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
 import type { ReviewerData } from "../../contracts/reviewer";
@@ -42,7 +35,12 @@ import { useReviewer, type ReviewerSession } from "../../controllers/reviewer/us
 import { ReviewerAssessment } from "./reviewer-assessment";
 import { useRetainedDraftFocus } from "./reviewer-draft-form";
 import { type ReviewerWork } from "./reviewer-feedback";
-import { ReviewerParticipation, useAcceptedReviewFocus } from "./reviewer-participation";
+import {
+  ConflictDialog,
+  ReviewerParticipation,
+  useAcceptedReviewFocus,
+  useConflictReport,
+} from "./reviewer-participation";
 import styles from "./reviewer.module.css";
 
 type ReviewerReferenceKey = "material" | "criteria";
@@ -175,34 +173,39 @@ const ReviewerReference = ({
         />
       }
     >
-      <Stack as="section" gap={4} aria-label={labels.material} hidden={reference !== "material"}>
-        <ReferenceHeading
+      {/* The material's answers are its sections, so its heading continues the outline above them. */}
+      <div hidden={reference !== "material"}>
+        <Section
           title={labels.material}
-          version={t("applicationVersion", { version: assignment.applicationVersion })}
-        />
-        {assignment.materialChanged && <Notice tone="warning">{t("changed")}</Notice>}
-        {material.submission && <SubmissionAnswers answers={material.submission.answers} />}
-        {material.evidence.map((evidence, index) => (
-          <blockquote key={index}>
-            <Reading>{evidence.passage}</Reading>
-          </blockquote>
-        ))}
-      </Stack>
-      <Stack as="section" gap={4} aria-label={labels.criteria} hidden={reference !== "criteria"}>
-        <ReferenceHeading
-          title={labels.criteria}
-          version={t("criteriaVersion", { version: assignment.criteriaVersion })}
-        />
-        {assignment.criteriaChanged && <Notice tone="warning">{t("changed")}</Notice>}
-        {page.criteria?.map((criterion, index) => (
-          <Stack as="section" gap={1} key={index}>
-            <h3>
-              <Text variant="emphasis">{criterion.title}</Text>
-            </h3>
-            <p>{criterion.description}</p>
+          meta={t("applicationVersion", { version: assignment.applicationVersion })}
+        >
+          {/* Spaced like the applicant submission, so the passages stay apart from the last answer. */}
+          <Stack gap={6}>
+            {assignment.materialChanged && <Notice tone="warning">{t("changed")}</Notice>}
+            {material.submission && <SubmissionAnswers answers={material.submission.answers} />}
+            {material.evidence.length > 0 && (
+              <Stack gap={4}>
+                {material.evidence.map((evidence, index) => (
+                  <blockquote key={index}>
+                    <Reading>{evidence.passage}</Reading>
+                  </blockquote>
+                ))}
+              </Stack>
+            )}
           </Stack>
-        ))}
-      </Stack>
+        </Section>
+      </div>
+      <div hidden={reference !== "criteria"}>
+        <Section
+          title={labels.criteria}
+          meta={t("criteriaVersion", { version: assignment.criteriaVersion })}
+        >
+          <Stack gap={4}>
+            {assignment.criteriaChanged && <Notice tone="warning">{t("changed")}</Notice>}
+            {page.criteria?.length ? <CriteriaEntries criteria={page.criteria} /> : null}
+          </Stack>
+        </Section>
+      </div>
       <SubmittedPdfReferences
         pdfs={pdfs}
         workspaceSlug={assignment.workspaceSlug}
@@ -210,9 +213,9 @@ const ReviewerReference = ({
         selected={reference}
         heading={(filename) => (
           <>
-            <ReferenceHeading
+            <SectionHeader
               title={filename}
-              version={t("applicationVersion", { version: assignment.applicationVersion })}
+              meta={t("applicationVersion", { version: assignment.applicationVersion })}
             />
             {assignment.materialChanged && <Notice tone="warning">{t("changed")}</Notice>}
           </>
@@ -221,10 +224,6 @@ const ReviewerReference = ({
     </ReferencePane>
   );
 };
-
-const ReferenceHeading = ({ title, version }: { title: string; version: string }) => (
-  <SectionHeader title={title} aside={<Text variant="supporting">{version}</Text>} />
-);
 
 const ReviewerHeader = ({
   work,
@@ -289,104 +288,5 @@ const ReviewerHeader = ({
         </>
       }
     />
-  );
-};
-
-const useConflictReport = (work: ReviewerWork, heading: RefObject<HTMLHeadingElement | null>) => {
-  const { t } = useTranslation("reviewer");
-  const [open, setOpen] = useState(false);
-  const { form, submission } = useForm({
-    defaultValues: { note: "" },
-    schema: z.object({ note: z.string().trim().min(1, t("conflictRequired")).max(2000) }),
-    onSubmit: async ({ note }) => {
-      if (await work.respond("report_conflict", note)) {
-        form.reset();
-        setOpen(false);
-      }
-      return null;
-    },
-    submitErrorMessage: t("unavailable"),
-  });
-  const retained = !work.canRespond("report_conflict") && (
-    <form.Subscribe selector={(state) => state.values.note}>
-      {(note) =>
-        note.trim() && (
-          <RetainedDraftNotice
-            autoFocus
-            title={t("unsavedConflictReport")}
-            message={t("reportUnavailable")}
-            textToCopy={note}
-            onDiscard={() => {
-              form.reset();
-              if (open) {
-                setOpen(false);
-              } else {
-                heading.current?.focus();
-              }
-            }}
-          >
-            {note}
-          </RetainedDraftNotice>
-        )
-      }
-    </form.Subscribe>
-  );
-  return { form, submission, retained, open, setOpen };
-};
-
-const ConflictDialog = ({
-  work,
-  report,
-}: {
-  work: ReviewerWork;
-  report: ReturnType<typeof useConflictReport>;
-}) => {
-  const { t } = useTranslation("reviewer");
-  const { form, submission, retained, open: isOpen, setOpen: onOpenChange } = report;
-  const errorKey = work.error;
-  const status = {
-    ...submission,
-    isSubmitting: submission.isSubmitting || work.busy,
-    error: errorKey ? t(errorKey) : submission.error,
-  };
-  return (
-    <FormDialog
-      title={t("conflict")}
-      context={work.page.assignment.applicationTitle}
-      trigger={null}
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      isDismissDisabled={status.isSubmitting}
-    >
-      {retained || (
-        <Form
-          label={t("conflict")}
-          submission={status}
-          actions={
-            <FormActions
-              submission={status}
-              onCancel={() => onOpenChange(false)}
-              cancelLabel={t("close")}
-              submitLabel={t("report")}
-              submittingLabel={t("working")}
-            />
-          }
-        >
-          <p>{t("conflictEffect")}</p>
-          <form.Field name="note">
-            {(field) => (
-              <FormTextField
-                field={field}
-                label={t("conflictNote")}
-                isRequired
-                multiline
-                rows={3}
-                maxLength={2000}
-              />
-            )}
-          </form.Field>
-        </Form>
-      )}
-    </FormDialog>
   );
 };

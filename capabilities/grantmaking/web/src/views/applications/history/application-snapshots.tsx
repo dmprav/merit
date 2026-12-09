@@ -7,7 +7,7 @@ import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list
 import { Divider } from "@merit/ui/divider";
 import { Stack, Reading } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
-import { SectionHeader } from "@merit/ui/section-header";
+import { Section, Sections } from "@merit/ui/sections";
 import { Tabs } from "@merit/ui/tabs";
 import { Text } from "@merit/ui/text";
 import { CalendarDate } from "@merit/ui/timestamp";
@@ -45,10 +45,10 @@ export const SnapshotComparison = (props: SnapshotComparisonProps) => {
           id: "full",
           label: t("history.fullRecord"),
           content: (
-            <div className={styles.snapshots}>
+            <Sections layout="columns">
               <HistoricalApplication value={props.before} label={props.labels.fromLabel} />
               <HistoricalApplication value={props.after} label={props.labels.toLabel} />
-            </div>
+            </Sections>
           ),
         },
       ]}
@@ -185,67 +185,65 @@ export const HistoricalApplication = ({
   const { money } = useFormat();
 
   return (
-    <section aria-label={label} className={styles.snapshot}>
-      <SectionHeader level={3} title={label} />
-      <Text as="p" variant="emphasis">
-        {value.title}
-      </Text>
-      <DescriptionList layout="rows">
-        <DescriptionListItem label={t("history.intakeStatus")}>
-          {value.intakeStatus
-            ? t(value.intakeStatus === "ready" ? "intake.ready" : "intake.preparing")
-            : t("history.unknown")}
-        </DescriptionListItem>
-        <DescriptionListItem label={t("intake.applicant")}>
-          {value.submission?.organization ?? t("intake.notKnown")}
-        </DescriptionListItem>
-        <DescriptionListItem label={t("intake.requested")}>
-          {value.requested ? money(value.requested) : t("intake.notKnown")}
-        </DescriptionListItem>
-        {value.submission?.submittedOn && (
-          <DescriptionListItem label={t("history.submittedOn")}>
-            <CalendarDate value={value.submission.submittedOn} />
+    <Section title={label}>
+      <div className={styles.snapshot}>
+        <Text as="p" variant="emphasis">
+          {value.title}
+        </Text>
+        <DescriptionList layout="rows">
+          <DescriptionListItem label={t("history.intakeStatus")}>
+            {value.intakeStatus
+              ? t(value.intakeStatus === "ready" ? "intake.ready" : "intake.preparing")
+              : t("history.unknown")}
           </DescriptionListItem>
-        )}
-        {value.submission?.projectPeriod && (
-          <DescriptionListItem label={t("evidence.projectPeriod")}>
-            {value.submission.projectPeriod}
+          <DescriptionListItem label={t("intake.applicant")}>
+            {value.submission?.organization ?? t("intake.notKnown")}
           </DescriptionListItem>
-        )}
-        {value.submission?.contact && (
-          <DescriptionListItem label={t("intake.contact")}>
-            {value.submission.contact}
+          <DescriptionListItem label={t("intake.requested")}>
+            {value.requested ? money(value.requested) : t("intake.notKnown")}
           </DescriptionListItem>
+          {value.submission?.submittedOn && (
+            <DescriptionListItem label={t("history.submittedOn")}>
+              <CalendarDate value={value.submission.submittedOn} />
+            </DescriptionListItem>
+          )}
+          {value.submission?.projectPeriod && (
+            <DescriptionListItem label={t("evidence.projectPeriod")}>
+              {value.submission.projectPeriod}
+            </DescriptionListItem>
+          )}
+          {value.submission?.contact && (
+            <DescriptionListItem label={t("intake.contact")}>
+              {value.submission.contact}
+            </DescriptionListItem>
+          )}
+          {value.submission?.contactEmail && (
+            <DescriptionListItem label={t("history.contactEmail")}>
+              {value.submission.contactEmail}
+            </DescriptionListItem>
+          )}
+        </DescriptionList>
+        {Boolean(value.submission?.pdfs?.length) && (
+          <Section title={t("workspace.submittedPdfs")}>
+            <SnapshotPdfList pdfs={value.submission?.pdfs ?? []} headingLevel={5} />
+          </Section>
         )}
-        {value.submission?.contactEmail && (
-          <DescriptionListItem label={t("history.contactEmail")}>
-            {value.submission.contactEmail}
-          </DescriptionListItem>
-        )}
-      </DescriptionList>
-      {Boolean(value.submission?.pdfs?.length) && (
-        <section aria-label={t("workspace.submittedPdfs")}>
-          <SectionHeader level={4} title={t("workspace.submittedPdfs")} />
-          <SnapshotPdfList pdfs={value.submission?.pdfs ?? []} headingLevel={5} />
-        </section>
-      )}
-      <HistoricalSummary value={value} />
-      <div className={styles.answers}>
+        <HistoricalSummary value={value} />
         {value.submission ? (
-          <SubmissionAnswers answers={value.submission.answers} headingLevel={4} />
+          <SubmissionAnswers answers={value.submission.answers} />
         ) : (
           <p>{t("history.noSubmission")}</p>
         )}
       </div>
-    </section>
+    </Section>
   );
 };
 
 const HistoricalSummary = ({ value }: { value: HistorySnapshot }) => {
   const { t } = useTranslation("fundingRounds");
   return value.summaryAuthor || value.summary ? (
-    <Stack as="section" gap={4}>
-      <Divider spacing={4} />
+    <Stack gap={3}>
+      <Divider spacing={3} />
       <DescriptionList>
         <DescriptionListItem label={t("history.summary")}>
           <Stack gap={2}>

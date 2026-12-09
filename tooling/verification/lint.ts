@@ -170,6 +170,33 @@ export const lint = defineConfig({
         rules: { "merit/no-literal-check-list": "error" },
       },
       {
+        // Sections owns the boundary between sections, so none opens with its own rule.
+        files: [
+          "capabilities/*/web/**/*.tsx",
+          "interfaces/{product,admin}/**/*.tsx",
+          "app/src/**/*.tsx",
+          "foundation/ui/**/*.tsx",
+        ],
+        excludeFiles: ["**/*.{test,stories}.tsx"],
+        rules: { "merit/no-leading-section-divider": "error" },
+      },
+      {
+        // Product and admin headings come from the shared components, which follow the frame.
+        files: [
+          "capabilities/*/web/**/*.tsx",
+          "interfaces/{product,admin}/**/*.tsx",
+          "app/src/**/*.tsx",
+        ],
+        // Development-only tools sit outside the product, as they do for the style rules.
+        excludeFiles: [
+          "**/*.{test,stories,story-fixtures}.tsx",
+          "**/{testing,tests,stories}/**",
+          "**/testing.tsx",
+          "app/src/development/**",
+        ],
+        rules: { "merit/no-raw-section-heading": "error" },
+      },
+      {
         files: ["**/*.spec.ts"],
         rules: {
           "merit/no-always-skipped-test": "error",

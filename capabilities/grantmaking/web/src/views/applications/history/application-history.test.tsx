@@ -1,16 +1,27 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { encodeApplicationDetail, applicationView, roundView } from "@merit/grantmaking/api";
 import { makeApplication, makeRound } from "@merit/grantmaking/testing/fixtures";
 import { fromMinorUnits } from "@merit/money";
+import { Section } from "@merit/ui/sections";
 
 import { GrantmakingMessagesProvider } from "../../../messages";
 import { ApplicationHistory } from "./application-history";
+import { ApplicationHistoryContent } from "./application-history-content";
 import type { ApplicationHistoryEntry } from "./application-history-model";
 import { SnapshotComparison } from "./application-snapshots";
+import { entryOf, expectEntries } from "./comparison-entries.fixtures";
+
+/** The reference pane's Version history section, which owns the title above the comparison. */
+const VersionHistorySection = ({ children }: { children: ReactNode }) => (
+  <GrantmakingMessagesProvider>
+    <Section title="Version history">{children}</Section>
+  </GrantmakingMessagesProvider>
+);
 
 const round = roundView(makeRound());
 const original = applicationView(makeApplication());
@@ -61,28 +72,8 @@ const renderComparison = (before: typeof original, after: typeof original) =>
         },
       ]}
     />,
-    { wrapper: GrantmakingMessagesProvider },
+    { wrapper: VersionHistorySection },
   );
-
-const entryOf = (heading: HTMLElement) => {
-  const item = heading.closest("li");
-  expect(item, `${heading.textContent} is inside a list entry`).not.toBeNull();
-  return item!;
-};
-
-const section = (heading: string) =>
-  within(entryOf(screen.getByRole("heading", { name: heading })));
-
-const expectEntries = (headings: string[]) =>
-  expect(
-    within(screen.getByRole("tabpanel", { name: "Changes" }))
-      .getAllByRole("listitem")
-      .map((item) =>
-        within(item)
-          .getAllByRole("heading", { level: 3 })
-          .map((heading) => heading.textContent),
-      ),
-  ).toEqual(headings.map((heading) => [heading]));
 
 describe("application history comparison", () => {
   it("identifies a PDF replacement even when filename, file size and entered answers match", async () => {
@@ -102,11 +93,11 @@ describe("application history comparison", () => {
         after={after}
         labels={{ fromLabel: "Version 1", toLabel: "Version 2" }}
       />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    expect(section("Submitted PDFs").getByText("Changed")).toBeVisible();
-    expect(section("Submitted PDFs").getAllByText(pdf.filename)).toHaveLength(2);
+    expect(entryOf("Submitted PDFs").getByText("Changed")).toBeVisible();
+    expect(entryOf("Submitted PDFs").getAllByText(pdf.filename)).toHaveLength(2);
     expect(
       screen.queryByText("No changes to these recorded fields or submitted sections."),
     ).not.toBeInTheDocument();
@@ -181,16 +172,16 @@ describe("application history comparison", () => {
       ["Contact email", "sam@example.test", "Not recorded"],
       ["Submitted", "19 January 2027", "20 January 2027"],
     ] as const) {
-      expect(section(heading).getByText("Version 1").parentElement).toHaveTextContent(previous);
-      expect(section(heading).getByText("Version 2 (current)").parentElement).toHaveTextContent(
+      expect(entryOf(heading).getByText("Version 1").parentElement).toHaveTextContent(previous);
+      expect(entryOf(heading).getByText("Version 2 (current)").parentElement).toHaveTextContent(
         current,
       );
     }
-    expect(section("Project period").getByText("Version 1").parentElement).toHaveTextContent(
+    expect(entryOf("Project period").getByText("Version 1").parentElement).toHaveTextContent(
       "Spring 2027",
     );
     expect(
-      section("Project period").getByText("Version 2 (current)").parentElement?.querySelector("p"),
+      entryOf("Project period").getByText("Version 2 (current)").parentElement?.querySelector("p"),
     ).toBeEmptyDOMElement();
   });
 
@@ -284,26 +275,26 @@ describe("application history comparison", () => {
       screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent),
     ).toEqual(["Version 1 → Version 2", "Budget", "Access", "Old venue"]);
     expectEntries(["Budget", "Access", "Old venue"]);
-    expect(section("Budget").getByText("Version 1").parentElement).toHaveTextContent(
+    expect(entryOf("Budget").getByText("Version 1").parentElement).toHaveTextContent(
       "Original costs.",
     );
-    expect(section("Budget").getByText("Version 2 (current)").parentElement).toHaveTextContent(
+    expect(entryOf("Budget").getByText("Version 2 (current)").parentElement).toHaveTextContent(
       "Updated costs.",
     );
-    expect(section("Budget").getByText("Changed")).toBeVisible();
+    expect(entryOf("Budget").getByText("Changed")).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Purpose" })).not.toBeInTheDocument();
-    expect(section("Access").getByText("Added")).toBeVisible();
-    expect(section("Access").getByText("Version 1").parentElement).toHaveTextContent(
+    expect(entryOf("Access").getByText("Added")).toBeVisible();
+    expect(entryOf("Access").getByText("Version 1").parentElement).toHaveTextContent(
       "Not present in this version",
     );
-    expect(section("Access").getByText("Version 2 (current)").parentElement).toHaveTextContent(
+    expect(entryOf("Access").getByText("Version 2 (current)").parentElement).toHaveTextContent(
       "Step-free entrance.",
     );
-    expect(section("Old venue").getByText("Removed")).toBeVisible();
-    expect(section("Old venue").getByText("Version 1").parentElement).toHaveTextContent(
+    expect(entryOf("Old venue").getByText("Removed")).toBeVisible();
+    expect(entryOf("Old venue").getByText("Version 1").parentElement).toHaveTextContent(
       "The former venue.",
     );
-    expect(section("Old venue").getByText("Version 2 (current)").parentElement).toHaveTextContent(
+    expect(entryOf("Old venue").getByText("Version 2 (current)").parentElement).toHaveTextContent(
       "Not present in this version",
     );
     expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
@@ -322,7 +313,7 @@ describe("application history comparison", () => {
     expect(screen.getAllByText("Original costs.")).toHaveLength(1);
     expect(screen.queryByRole("tabpanel", { name: "Changes" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Changes" }));
-    expect(section("Budget").getByText("Changed")).toBeVisible();
+    expect(entryOf("Budget").getByText("Changed")).toBeVisible();
     expect(screen.queryByRole("region", { name: "Version 1" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Purpose" })).not.toBeInTheDocument();
   });
@@ -352,11 +343,11 @@ describe("application history comparison", () => {
       expect(screen.queryByRole("heading", { name: "Delivery plan" })).not.toBeInTheDocument();
       expect(screen.queryByText("Added")).not.toBeInTheDocument();
       expect(screen.queryByText("Removed")).not.toBeInTheDocument();
-      expect(section("Requested funding").getByText("Version 1").parentElement).toHaveTextContent(
+      expect(entryOf("Requested funding").getByText("Version 1").parentElement).toHaveTextContent(
         "Not recorded",
       );
       expect(
-        section("Requested funding").getByText("Version 2 (current)").parentElement,
+        entryOf("Requested funding").getByText("Version 2 (current)").parentElement,
       ).toHaveTextContent("€0");
     },
   );
@@ -385,7 +376,7 @@ describe("application history comparison", () => {
     const user = userEvent.setup();
     render(
       <ApplicationHistory application={application(3)} history={[entry(1, 2), entry(2, 3)]} />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 2");
@@ -424,7 +415,7 @@ describe("application history comparison", () => {
         history={[entry(2, 3)]}
         initialFromVersion={1}
       />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     expect(
@@ -451,7 +442,7 @@ describe("application history comparison", () => {
     const revision = { ...entry(2, 3), revision: 4 };
     const { rerender } = render(
       <ApplicationHistory application={application(3)} history={[correction]} hasMore />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     rerender(<ApplicationHistory application={application(3)} history={[correction, revision]} />);
@@ -473,7 +464,7 @@ describe("application history comparison", () => {
         initialFromVersion={1}
         hasMore
       />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
     expect(screen.queryByRole("tab", { name: "Changes" })).not.toBeInTheDocument();
 
@@ -499,7 +490,7 @@ describe("application history comparison", () => {
         history={[entry(2, 3), entry(3, 4)]}
         hasMore
       />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     await user.click(screen.getByRole("button", { name: /Compare from/ }));
@@ -518,7 +509,7 @@ describe("application history comparison", () => {
     const user = userEvent.setup();
     const { rerender } = render(
       <ApplicationHistory application={application(3)} history={[entry(1, 2), entry(2, 3)]} />,
-      { wrapper: GrantmakingMessagesProvider },
+      { wrapper: VersionHistorySection },
     );
 
     await user.click(screen.getByRole("button", { name: /Compare from/ }));
@@ -538,7 +529,7 @@ describe("application history comparison", () => {
 
   it("does not offer a fabricated earlier version for records without history", () => {
     render(<ApplicationHistory application={application(3)} history={[]} />, {
-      wrapper: GrantmakingMessagesProvider,
+      wrapper: VersionHistorySection,
     });
 
     expect(
@@ -558,10 +549,32 @@ it("shows both headings when an identified question is renamed without changing 
   before.submission!.answers = [{ questionId, question: "Old heading", response: "Same response" }];
   after.submission!.answers = [{ questionId, question: "New heading", response: "Same response" }];
   renderComparison(before, after);
-  const changed = section("New heading");
+  const changed = entryOf("New heading");
   expect(changed.getByText("Old heading")).toBeVisible();
   expect(changed.getByText("Old heading").tagName).toBe("P");
   expect(changed.getAllByText("Same response")).toHaveLength(2);
   expect(changed.queryByText("Unchanged")).not.toBeInTheDocument();
   expect(changed.queryByText("Added")).not.toBeInTheDocument();
+});
+
+it("opens a recorded change in place of the version history and returns to it as it was", async () => {
+  const user = userEvent.setup();
+  render(
+    <ApplicationHistoryContent
+      application={application(3)}
+      page={{ entries: [entry(1, 2), entry(2, 3)] }}
+    />,
+    { wrapper: GrantmakingMessagesProvider },
+  );
+  await user.click(screen.getByRole("button", { name: /Compare from/ }));
+  await user.click(screen.getByRole("option", { name: "Version 1" }));
+
+  const activity = within(screen.getByRole("region", { name: "Application history" }));
+  await user.click(activity.getAllByRole("button", { name: "View recorded change" })[0]!);
+  expect(screen.queryByRole("region", { name: "Version history" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Back to application history" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Back to application history" }));
+  expect(screen.getByRole("region", { name: "Version history" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 1");
 });

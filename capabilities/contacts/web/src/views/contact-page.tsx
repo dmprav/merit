@@ -64,19 +64,21 @@ export const ContactPage = ({
       />
       <ContactWorkFeedback outcomes={work.outcomes} renderApplicationLink={renderApplicationLink} />
       <Sections>
-        <DescriptionList layout="rows">
-          <DescriptionListItem label={t("email")}>
-            <Provided>{contact.email}</Provided>
-          </DescriptionListItem>
-          <DescriptionListItem label={t("affiliation")}>
-            <Provided>{contact.affiliation}</Provided>
-          </DescriptionListItem>
-          {contact.archived && (
-            <DescriptionListItem label={t("status")}>
-              <Badge>{t("archived")}</Badge>
+        <Section title={t("details")}>
+          <DescriptionList layout="rows">
+            <DescriptionListItem label={t("email")}>
+              <Provided>{contact.email}</Provided>
             </DescriptionListItem>
-          )}
-        </DescriptionList>
+            <DescriptionListItem label={t("affiliation")}>
+              <Provided>{contact.affiliation}</Provided>
+            </DescriptionListItem>
+            {contact.archived && (
+              <DescriptionListItem label={t("status")}>
+                <Badge>{t("archived")}</Badge>
+              </DescriptionListItem>
+            )}
+          </DescriptionList>
+        </Section>
         {applicationsSource && (
           <Section title={t("applications")}>
             <ContactApplications

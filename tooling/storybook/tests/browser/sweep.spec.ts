@@ -9,9 +9,10 @@ import {
 } from "./story-sweep";
 
 /**
- * One visit to every feature and pattern story checks that no header action wraps and reports
- * how sibling sections are separated. Section findings fail pattern stories, which show the shared
- * conventions; feature stories are reported while their screens move to `Sections`.
+ * One visit to every feature and pattern story checks that no header action wraps and that sibling
+ * sections are separated by `Sections`: evenly, clearly more than the space inside them, and
+ * without a leading divider. Any section finding fails the story, and the attachment and
+ * annotations list every finding.
  */
 test.describe("sweep every feature and pattern story", () => {
   test.describe.configure({ mode: "parallel" });
@@ -51,7 +52,7 @@ test.describe("sweep every feature and pattern story", () => {
         }
 
         expect(wrapped).toEqual([]);
-        expect(sections.filter(({ story }) => story.startsWith("patterns-"))).toEqual([]);
+        expect(sections).toEqual([]);
       },
     );
   }

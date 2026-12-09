@@ -162,7 +162,7 @@ const Answers = () => (
       </p>
     </Section>
     <Section title="Who will benefit, and how will you reach people who have not taken part in community activities before?">
-      <Stack>
+      <Stack gap={3}>
         <p>
           Households on low incomes in the estate around the centre. We will leaflet every door and
           partner with the food bank, which already sees many of the families we want to reach.
@@ -255,7 +255,7 @@ export const Nesting: Story = {
         <Section title="Eligibility">
           <Sections>
             <Section title="Applicant organisations">
-              <Stack>
+              <Stack gap={3}>
                 <Reading as="p">Who may apply for funding in this round.</Reading>
                 <Sections>
                   <Section title="Registered charities">
@@ -350,6 +350,63 @@ export const ReferencePane: Story = {
     await expect(
       within(reference).getByRole("heading", { level: 3, name: "Sam Morgan" }),
     ).toBeVisible();
+  },
+};
+
+/**
+ * Parallel sections read against each other, such as two versions of a record, sit side by side
+ * where the set has room. In a narrow pane they stack, set apart by the frame's boundary.
+ */
+export const Columns: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <Workspace
+      reference={
+        <Sections layout="columns">
+          {[
+            ["Version 1", "€24,000", "Weekly shared meals for 60 residents."],
+            ["Version 2 (current)", "€28,000", "Weekly shared meals, with accessible transport."],
+          ].map(([version, requested, summary]) => (
+            <Section key={version} title={version}>
+              <Stack gap={3}>
+                <DescriptionList layout="rows">
+                  <DescriptionListItem label="Requested amount">{requested}</DescriptionListItem>
+                </DescriptionList>
+                <Section title="Community need">
+                  <Reading as="p">{summary}</Reading>
+                </Section>
+              </Stack>
+            </Section>
+          ))}
+        </Sections>
+      }
+      work={<ApplicationSummaries />}
+    />
+  ),
+  play: async ({ canvas }) => {
+    const reference = canvas.getByRole("group", { name: "Submission" });
+    const before = within(reference).getByRole("region", { name: "Version 1" });
+    const after = within(reference).getByRole("region", { name: "Version 2 (current)" });
+    await expect(before).toBeVisible();
+    await expect(after).toBeVisible();
+    // Each version repeats its sections, which stay unnamed groups so no landmark is listed twice.
+    await expect(
+      within(reference).queryByRole("region", { name: "Community need" }),
+    ).not.toBeInTheDocument();
+    await expect(within(before).getByRole("heading", { name: "Community need" })).toBeVisible();
+    // Side by side where the set is at least 36rem wide; stacked below the first otherwise.
+    const set = before.closest("[data-sections]")!;
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const wide = set.getBoundingClientRect().width >= 36 * rem;
+    const [first, second] = [before.getBoundingClientRect(), after.getBoundingClientRect()];
+    if (wide) {
+      await expect(second.left, "the versions sit side by side").toBeGreaterThanOrEqual(
+        first.right,
+      );
+      await expect(second.top, "side-by-side versions share a top edge").toBe(first.top);
+    } else {
+      await expect(second.top, "the versions stack").toBeGreaterThanOrEqual(first.bottom);
+    }
   },
 };
 

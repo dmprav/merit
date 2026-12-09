@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
 import { materialVersionSchema } from "@merit/applications/domain";
@@ -10,6 +10,18 @@ import { formatTimestamp } from "@merit/i18n/format";
 
 import { GrantmakingMessagesProvider } from "../../../messages";
 import { ApplicationAuditHistory } from "./application-audit-history";
+import { ApplicationHistoryContent } from "./application-history-content";
+import { entryOf, expectEntries } from "./comparison-entries.fixtures";
+
+/** The history reference as the application shows it: version history, then the recorded activity. */
+const renderHistory = (history: IntakeState["history"]) =>
+  render(
+    <ApplicationHistoryContent
+      application={applicationView(makeApplication())}
+      page={{ entries: history }}
+    />,
+    { wrapper: GrantmakingMessagesProvider },
+  );
 
 it("keeps same-version contact and staff-summary changes inspectable with their recording provenance", async () => {
   const user = userEvent.setup();
@@ -41,7 +53,7 @@ it("keeps same-version contact and staff-summary changes inspectable with their 
       after: snapshot("Maya Thompson", "maya@example.org", "Updated staff interpretation."),
     },
   ];
-  render(<ApplicationAuditHistory history={history} />, { wrapper: GrantmakingMessagesProvider });
+  renderHistory(history);
 
   expect(screen.getByText("Recorded by Dana Reed", { exact: true })).toBeVisible();
   expect(screen.getByText("via MCP client grant-assistant")).toBeVisible();
@@ -58,22 +70,8 @@ it("keeps same-version contact and staff-summary changes inspectable with their 
   await user.click(screen.getByRole("button", { name: "View recorded change" }));
   expect(screen.queryByRole("region", { name: /^Previous material/ })).not.toBeInTheDocument();
 
-  const entryOf = (name: string) => {
-    const heading = screen.getByRole("heading", { name });
-    const item = heading.closest("li");
-    expect(item, `${name} is inside a list entry`).not.toBeNull();
-    return within(item!);
-  };
+  expectEntries(["Contact", "Contact email", "Staff summary"]);
 
-  expect(
-    within(screen.getByRole("tabpanel", { name: "Changes" }))
-      .getAllByRole("listitem")
-      .map((item) =>
-        within(item)
-          .getAllByRole("heading", { level: 3 })
-          .map((h) => h.textContent),
-      ),
-  ).toEqual([["Contact"], ["Contact email"], ["Staff summary"]]);
   const contact = entryOf("Contact");
   expect(contact.getByText("Previous material (Version 2)").parentElement).toHaveTextContent(
     "Alex Lee",
@@ -93,7 +91,9 @@ it("keeps same-version contact and staff-summary changes inspectable with their 
   expect(screen.queryByRole("tabpanel", { name: "Changes" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Contact" })).not.toBeInTheDocument();
   expect(screen.getAllByText(/Previous staff interpretation\./)).toHaveLength(1);
-  expect(screen.getByText("via MCP client grant-assistant")).toBeVisible();
+  // The activity stays mounted but hidden while the change is open in its place.
+  const change = within(screen.getByRole("region", { name: "Application history" }));
+  expect(change.getByText("via MCP client grant-assistant")).toBeVisible();
   const before = within(screen.getByRole("region", { name: /^Previous material/ }));
   const after = within(screen.getByRole("region", { name: /^Recorded material/ }));
   expect(before.getByText("Alex Lee", { exact: true })).toBeVisible();
@@ -147,7 +147,9 @@ it("labels a withdrawal with its date and reason and a reinstatement with its re
       after: withdrawn,
     },
   ];
-  render(<ApplicationAuditHistory history={history} />, { wrapper: GrantmakingMessagesProvider });
+  render(<ApplicationAuditHistory history={history} onInspect={vi.fn()} />, {
+    wrapper: GrantmakingMessagesProvider,
+  });
 
   const [reinstated, withdrew] = screen.getAllByRole("listitem");
   expect(within(reinstated!).getByText("Application reinstated")).toBeVisible();
@@ -177,6 +179,7 @@ it("keeps working-revision events in the timeline without offering a published-m
           after: snapshot,
         },
       ]}
+      onInspect={vi.fn()}
     />,
     { wrapper: GrantmakingMessagesProvider },
   );
@@ -195,23 +198,18 @@ it.each([
       round,
       application: applicationView(makeApplication()),
     }).application;
-    render(
-      <ApplicationAuditHistory
-        history={[
-          {
-            revision: 1,
-            action: "application.created",
-            actor: "Dana Reed",
-            recordedAt: "2027-01-20T12:00:00Z",
-            provenance: { interface: "web" },
-            reason: null,
-            before: beforePresent ? snapshot : null,
-            after: afterPresent ? snapshot : null,
-          },
-        ]}
-      />,
-      { wrapper: GrantmakingMessagesProvider },
-    );
+    renderHistory([
+      {
+        revision: 1,
+        action: "application.created",
+        actor: "Dana Reed",
+        recordedAt: "2027-01-20T12:00:00Z",
+        provenance: { interface: "web" },
+        reason: null,
+        before: beforePresent ? snapshot : null,
+        after: afterPresent ? snapshot : null,
+      },
+    ]);
     await userEvent.setup().click(screen.getByRole("button", { name: "View recorded change" }));
     expect(
       screen.getByText(

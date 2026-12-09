@@ -13,9 +13,23 @@ import styles from "./sections.module.css";
 export type SectionsProps = {
   /** Section elements; conditional children are fine. */
   children: ReactNode;
-  /** Trailing actions or a disclosure for the whole set: spaced after the last section, never ruled. */
-  footer?: ReactNode;
-};
+} & (
+  | {
+      /** Sections stacked one after another; the default. */
+      layout?: "stack";
+      /** Trailing actions or a disclosure for the whole set: spaced after the last section, never ruled. */
+      footer?: ReactNode;
+    }
+  | {
+      /**
+       * Parallel sections side by side in equal columns where the set is at least 36rem wide;
+       * narrower, they stack with the frame's boundary. Columns take no footer: it would become a
+       * column of its own.
+       */
+      layout: "columns";
+      footer?: never;
+    }
+);
 
 /** What a feature decides about a section; its frame decides the rest. */
 export type SectionProps = {
@@ -37,18 +51,28 @@ export type SectionProps = {
  * the size of the text under them. Supply `Section` children; anything else gets no boundary.
  * `footer` holds trailing actions or a trailing disclosure for the whole set, such as starting a
  * recommendation or earlier runs: it follows the last section with the frame's spacing and is never ruled or a section.
+ * `layout="columns"` suits two or three sections read against each other, such as two versions of
+ * a record: side by side where the set is at least 36rem wide, stacked with the frame's boundary
+ * when not, and without a footer. The columns follow the width of the set's own container, which
+ * is an inline-size container: give it a definite width, since in a content-sized flex or grid item
+ * it collapses. The sections inside each column repeat across columns, so they render unnamed
+ * `section` elements rather than regions.
  */
-export const Sections = ({ children, footer }: SectionsProps) => {
-  const { kind, insideSection } = useFrameOutline();
+export const Sections = ({ children, footer, layout = "stack" }: SectionsProps) => {
+  const outline = useFrameOutline();
+  const { kind, insideSection } = outline;
+  const parallel = layout === "columns";
   // Only a reference pane's own sections are set wide apart; sections nested in one keep the
-  // section spacing, like the entries and subsections inside it.
+  // section spacing, like the entries and subsections inside it. Parallel records are read apart
+  // as whole records, so when they stack they keep the pane's wide boundary wherever they sit.
   const { boundary } = frameTreatment(kind);
 
-  return (
+  const sections = (
     <div
       className={styles.sections}
       data-sections
-      data-boundary={boundary === "wide" && insideSection ? "space" : boundary}
+      data-boundary={boundary === "wide" && insideSection && !parallel ? "space" : boundary}
+      data-layout={layout}
     >
       {children}
       {footer != null && typeof footer !== "boolean" && (
@@ -58,13 +82,20 @@ export const Sections = ({ children, footer }: SectionsProps) => {
       )}
     </div>
   );
+
+  const content = (
+    <FrameOutlineContext value={{ ...outline, parallel }}>{sections}</FrameOutlineContext>
+  );
+
+  // Columns follow the width of the set's own container, not the viewport.
+  return parallel ? <div className={styles.columns}>{content}</div> : content;
 };
 
 /**
  * One titled section. The frame decides its heading level (h2 on a page and in a reference pane whose bar
  * holds a toolbar, h3 in other panes, dialogs and popovers, one lower inside another Section, h5 at most), its emphasis (quiet in compact frames),
- * and its naming: a region named by its heading on a page and in panes, an unnamed group in a
- * dialog or popover. Supply `title`, optional `count`, one supporting `meta` line, and quiet or
+ * and its naming: a region named by its heading on a page and in panes, an unnamed `section`
+ * element, which is not a landmark, in a dialog or popover and inside a column of a columns set. Supply `title`, optional `count`, one supporting `meta` line, and quiet or
  * secondary `actions` at the end of the header row; keep content flush with the heading.
  * `headingRef` lets a feature return focus to the heading. Group siblings in Sections; a lone
  * Section has no boundary of its own.
@@ -72,7 +103,7 @@ export const Sections = ({ children, footer }: SectionsProps) => {
 export const Section = ({ title, count, meta, actions, headingRef, children }: SectionProps) => {
   const outline = useFrameOutline();
   const id = useId();
-  const { level, kind, regions } = outline;
+  const { level, kind, regions, parallel } = outline;
 
   return (
     <section className={styles.section} aria-labelledby={regions ? id : undefined} data-section>
@@ -87,7 +118,13 @@ export const Section = ({ title, count, meta, actions, headingRef, children }: S
         aside={actions == null ? undefined : <div className={styles.actions}>{actions}</div>}
       />
       <FrameOutlineContext
-        value={{ ...outline, level: nextHeadingLevel[level], insideSection: true }}
+        value={{
+          ...outline,
+          level: nextHeadingLevel[level],
+          insideSection: true,
+          regions: regions && !parallel,
+          parallel: false,
+        }}
       >
         {children}
       </FrameOutlineContext>

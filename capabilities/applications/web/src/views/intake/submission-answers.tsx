@@ -1,25 +1,28 @@
+import { useTranslation } from "react-i18next";
+
 import type { IntakeApplication } from "@merit/applications/domain";
 import { Reading } from "@merit/ui/layout";
-import { SectionHeader } from "@merit/ui/section-header";
+import { Section, Sections } from "@merit/ui/sections";
 
-import styles from "./intake-content.module.css";
-
-/** Shared reading of authorized applicant material; callers own the source and heading. */
+/**
+ * Shared reading of authorized applicant material, one section per answer; callers own the source
+ * and the heading above it, and the frame sets the answers' level and boundary.
+ */
 export const SubmissionAnswers = ({
   answers,
-  headingLevel = 3,
 }: {
   answers: NonNullable<IntakeApplication["submission"]>["answers"];
-  headingLevel?: 3 | 4 | 5;
 }) => {
-  return (
-    <>
+  const { t } = useTranslation("applicationIntake");
+
+  // Material not yet entered leaves no empty set behind to space the submission apart.
+  return answers.length === 0 ? null : (
+    <Sections>
       {answers.map((answer) => (
-        <section key={answer.questionId} className={styles.evidenceSection}>
-          {answer.question && <SectionHeader level={headingLevel} title={answer.question} />}
+        <Section key={answer.questionId} title={answer.question || t("intake.untitledQuestion")}>
           <Reading as="p">{answer.response}</Reading>
-        </section>
+        </Section>
       ))}
-    </>
+    </Sections>
   );
 };

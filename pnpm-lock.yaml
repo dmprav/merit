@@ -2155,6 +2155,9 @@ importers:
       '@merit/rounds':
         specifier: workspace:*
         version: link:../../rounds/business
+      '@merit/rounds-web':
+        specifier: workspace:*
+        version: link:../../rounds/web
       '@merit/ui':
         specifier: workspace:*
         version: link:../../../foundation/ui
