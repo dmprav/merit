@@ -783,6 +783,9 @@ it("enforces bounds on integer version/revision/position columns", async ({ data
   });
 
   expect(counterColumns.rows.length).toBeGreaterThan(0);
+  expect(counterColumns.rows).toContainEqual(
+    expect.objectContaining({ table_name: "review_states", column_name: "revision" }),
+  );
   expect(uncheckedCounterColumns).toEqual([]);
 });
 
