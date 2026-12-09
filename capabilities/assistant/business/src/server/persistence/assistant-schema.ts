@@ -98,7 +98,7 @@ export const assistantConversations = pgTable(
       .on(table.userId)
       .where(sql`${table.status} = 'running'`),
   ],
-);
+).enableRLS();
 
 const conversationId = () =>
   text("conversation_id")
@@ -125,7 +125,7 @@ export const assistantMessages = pgTable(
         sql`${table.message}->'result'->>'phase' = 'execution' OR ${table.message}->'result' ? 'delivery'`,
       ),
   ],
-);
+).enableRLS();
 
 /** Inverted index of tool receipts that cite each saved source. */
 export const assistantMessageCitations = pgTable(
@@ -149,7 +149,7 @@ export const assistantMessageCitations = pgTable(
     }).onDelete("cascade"),
     index("assistant_message_citations_message_idx").on(table.conversationId, table.position),
   ],
-);
+).enableRLS();
 
 export const assistantSources = pgTable(
   "assistant_sources",
@@ -167,7 +167,7 @@ export const assistantSources = pgTable(
     nonBlankCheck("assistant_sources_citation_key_check", table.key),
     nonNegativeCheck("assistant_sources_position_check", table.position),
   ],
-);
+).enableRLS();
 
 const dependencyKinds = [...workspaceDependencyKinds, "assignment"] as const;
 
@@ -194,7 +194,7 @@ export const assistantDependencies = pgTable(
       .on(table.assignmentId, table.conversationId)
       .where(sql`${table.assignmentId} IS NOT NULL`),
   ],
-);
+).enableRLS();
 
 export const assistantActions = pgTable(
   "assistant_actions",
@@ -221,4 +221,4 @@ export const assistantActions = pgTable(
       .where(sql`${table.status} = 'reviewing' OR (${table.delivery} IS NOT NULL AND
         (${table.status} = 'delivering' OR (${table.status} = 'stopped' AND ${table.deliveryAttempt} IS NOT NULL)))`),
   ],
-);
+).enableRLS();

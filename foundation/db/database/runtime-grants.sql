@@ -49,7 +49,7 @@ GRANT UPDATE (material_version, search_title, search_applicant, intake_status, w
   withdrawal_reason, withdrawal_recorder_user_id, withdrawal_recorder_name, withdrawal_recorded_at,
   summary, summary_author_user_id, summary_author_name, summary_recorded_at, attention, contact_id, revision)
   ON application_cases TO :"runtime_role";
-GRANT UPDATE (base_material_version, kind, title, applicant, project_period, pdfs, requested, reason, revision)
+GRANT UPDATE (base_material_version, kind, title, applicant, project_period, pdfs, requested, reason, revision, updated_at)
   ON material_drafts TO :"runtime_role";
 GRANT UPDATE (status, revision, reviewer_user_id, membership_id, assessment_id, conflict,
   accepted_at, expires_at, access_revoked_at) ON review_assignments TO :"runtime_role";

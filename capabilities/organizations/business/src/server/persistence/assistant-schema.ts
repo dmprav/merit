@@ -24,4 +24,4 @@ export const assistantConsents = pgTable(
     enumCheck("assistant_consents_scope_check", table.scope, ["merit_ai"]),
     index("assistant_consents_granted_by_idx").on(table.grantedBy),
   ],
-);
+).enableRLS();

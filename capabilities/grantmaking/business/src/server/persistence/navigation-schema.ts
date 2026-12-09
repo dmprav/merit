@@ -43,4 +43,4 @@ export const navigationPins = pgTable(
     ),
     nonNegativeCheck("grant_navigation_pins_position", t.position),
   ],
-);
+).enableRLS();

@@ -20,6 +20,7 @@ import {
   nonNegativeCheck,
   normalizedEmailCheck,
   optimisticRevision,
+  recordedAt,
   sqlStringList,
 } from "@merit/db/schema";
 
@@ -90,7 +91,7 @@ export const reviewAssignments = pgTable(
     index("review_assignments_reviewer").on(t.reviewerUserId),
     index("review_assignments_email").on(t.email),
   ],
-);
+).enableRLS();
 
 export const reviewerDrafts = pgTable(
   "reviewer_drafts",
@@ -116,7 +117,7 @@ export const reviewerDrafts = pgTable(
     check("reviewer_draft_reasoning_check", sql`length(${t.reasoning}) <= 20000`),
     check("reviewer_draft_note_check", sql`length(${t.note}) <= 2000`),
   ],
-);
+).enableRLS();
 
 export const reviewerDraftObservations = pgTable(
   "reviewer_draft_observations",
@@ -135,7 +136,7 @@ export const reviewerDraftObservations = pgTable(
     check("reviewer_draft_observations_criterion_check", sql`length(${t.criterion}) <= 200`),
     check("reviewer_draft_observations_text_check", sql`length(${t.text}) <= 5000`),
   ],
-);
+).enableRLS();
 
 const reviewerReceiptActions = [
   "invite",
@@ -153,13 +154,14 @@ export const reviewerCommandReceipts = pgTable(
     commandId: uuid("command_id").notNull(),
     action: text({ enum: reviewerReceiptActions }).notNull(),
     resultRevision: integer("result_revision").notNull(),
+    recordedAt: recordedAt(),
   },
   (t) => [
     primaryKey({ columns: [t.assignmentId, t.commandId] }),
     enumCheck("reviewer_command_receipts_action_check", t.action, reviewerReceiptActions),
     nonNegativeCheck("reviewer_command_receipts_revision_check", t.resultRevision),
   ],
-);
+).enableRLS();
 
 export const reviewerMessages = pgTable(
   "reviewer_messages",
@@ -187,4 +189,4 @@ export const reviewerMessages = pgTable(
     enumCheck("reviewer_messages_kind_check", t.kind, ["invitation", "submission"]),
     enumCheck("reviewer_messages_status_check", t.status, ["pending", "sent", "failed"]),
   ],
-);
+).enableRLS();

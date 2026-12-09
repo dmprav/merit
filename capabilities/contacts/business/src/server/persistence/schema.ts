@@ -35,4 +35,4 @@ export const contacts = pgTable(
     normalizedEmailCheck("contacts_email_check", table.email),
     nonNegativeCheck("contacts_revision_check", table.revision),
   ],
-);
+).enableRLS();

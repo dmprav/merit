@@ -776,12 +776,13 @@ it("lets only the transaction that inserted a run write its children", async ({
     });
     await other.query("ROLLBACK");
 
-    // So does a writer whose snapshot predates the commit.
+    // The older snapshot cannot see the parent, so its FK rejects the insert first.
     await other.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
     await other.query("SELECT 1");
     const later = await database.client.query<{ id: string }>(copyRun);
     await expect(other.query(lateQuestion(later.rows[0]?.id ?? ""))).rejects.toMatchObject({
-      code: "23514",
+      code: "23503",
+      constraint: "ai_review_questions_review_fk",
     });
     await other.query("ROLLBACK");
 
