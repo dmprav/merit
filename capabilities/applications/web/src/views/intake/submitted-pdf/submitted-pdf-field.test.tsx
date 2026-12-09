@@ -128,21 +128,25 @@ it("keeps one row when a demo sample stages the same file again", async () => {
   expect(screen.getAllByRole("button", { name: "Remove proposal.pdf" })).toHaveLength(1);
 });
 
-it("drops the other copy when a replacement returns a file already in the list", async () => {
-  const user = userEvent.setup();
-  const proposal = document("proposal.pdf");
-  const budget = document("budget.pdf");
-  const stage = vi.fn<PdfUpload["stage"]>().mockResolvedValue({ status: "ok", pdf: budget });
-  render(<Editor upload={{ mode: "samples", stage }} initial={[budget, proposal]} />);
+it.each(["before", "after"] as const)(
+  "drops the other copy when the file returned by a replacement was %s the original",
+  async (duplicatePosition) => {
+    const user = userEvent.setup();
+    const proposal = document("proposal.pdf");
+    const budget = document("budget.pdf");
+    const stage = vi.fn<PdfUpload["stage"]>().mockResolvedValue({ status: "ok", pdf: budget });
+    const initial = duplicatePosition === "before" ? [budget, proposal] : [proposal, budget];
+    render(<Editor upload={{ mode: "samples", stage }} initial={initial} />);
 
-  await user.click(screen.getByRole("button", { name: "Replace proposal.pdf" }));
-  await user.click(screen.getByRole("menuitem", { name: "Sample budget" }));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Replace budget.pdf" })).toHaveFocus(),
-  );
-  expect(screen.queryByRole("button", { name: "Remove proposal.pdf" })).not.toBeInTheDocument();
-  expect(screen.getAllByRole("button", { name: /^Remove /u })).toHaveLength(1);
-});
+    await user.click(screen.getByRole("button", { name: "Replace proposal.pdf" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sample budget" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Replace budget.pdf" })).toHaveFocus(),
+    );
+    expect(screen.queryByRole("button", { name: "Remove proposal.pdf" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Remove /u })).toHaveLength(1);
+  },
+);
 
 it("returns focus to the staged replacement unless the user moves it during the upload", async () => {
   const user = userEvent.setup();
