@@ -340,6 +340,40 @@ it("keeps Undo and refresh recovery after closing the section and returns focus 
   expect(data.selectContact).toHaveBeenLastCalledWith(null, 4);
 });
 
+it.each([
+  {
+    result: { status: "conflict" },
+    closeEditor: false,
+    focusTarget: "Change contact",
+  },
+  {
+    result: { status: "invalid", error: "round_ended" },
+    closeEditor: true,
+    focusTarget: "Edit application details",
+  },
+] as const)(
+  "returns focus to $focusTarget when a failed contact Undo disappears",
+  async ({ result, closeEditor, focusTarget }) => {
+    const { data, user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit application details" }));
+    await user.click(screen.getByRole("button", { name: "Change contact" }));
+    await user.click(await screen.findByRole("option", { name: /Sam Morgan/ }));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    await waitFor(() => expect(undo).toBeEnabled());
+    if (closeEditor) {
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: focusTarget })).toHaveFocus());
+    }
+
+    data.selectContact.mockResolvedValueOnce(result);
+    undo.focus();
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(undo).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: focusTarget })).toHaveFocus());
+  },
+);
+
 it("keeps a nested contact draft and prevents the section from closing underneath it", async () => {
   const { user } = setup();
   await user.click(screen.getByRole("button", { name: "Edit application details" }));

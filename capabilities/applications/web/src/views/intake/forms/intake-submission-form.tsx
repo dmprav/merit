@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { intakeContentSchema, intakeLimits } from "@merit/applications/domain";
@@ -21,6 +21,8 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
   }));
   const [uploading, setUploading] = useState(false);
   const upload = props.editor.pdfUpload;
+  const sectionActions = useRef<(HTMLButtonElement | null)[]>([]);
+  const addSection = useRef<HTMLButtonElement>(null);
 
   return (
     <EditorFrame {...props} submission={submission} disabled={uploading}>
@@ -32,30 +34,24 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
                 key={answer.questionId}
                 legend={t("intake.section", { number: index + 1 })}
                 actions={
-                  <ActionMenu
-                    label={t("intake.sectionActions", { number: index + 1 })}
-                    trigger={
-                      <Button
-                        variant="quiet"
-                        iconOnly
-                        aria-label={t("intake.sectionActions", { number: index + 1 })}
-                      >
-                        <Icon name="more" />
-                      </Button>
-                    }
-                    items={[
-                      ...(index > 0 ? [{ id: "up", label: t("intake.moveUp") }] : []),
-                      ...(index < field.state.value.length - 1
-                        ? [{ id: "down", label: t("intake.moveDown") }]
-                        : []),
-                      { id: "remove", label: t("intake.remove") },
-                    ]}
-                    onAction={(action) => {
-                      if (action === "remove") {
-                        field.removeValue(index);
-                      } else {
-                        field.swapValues(index, action === "up" ? index - 1 : index + 1);
-                      }
+                  <SubmissionSectionMenu
+                    index={index}
+                    count={field.state.value.length}
+                    triggerRef={(button) => {
+                      sectionActions.current[index] = button;
+                    }}
+                    onMove={(destination) => field.swapValues(index, destination)}
+                    onRemove={() => {
+                      const adjacent =
+                        sectionActions.current[index + 1] ??
+                        sectionActions.current[index - 1] ??
+                        addSection.current;
+                      field.removeValue(index);
+                      requestAnimationFrame(() => {
+                        if (document.activeElement === document.body) {
+                          adjacent?.focus();
+                        }
+                      });
                     }}
                   />
                 }
@@ -84,6 +80,7 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
               </FieldGroup>
             ))}
             <Button
+              ref={addSection}
               variant="quiet"
               alignment="start"
               isDisabled={field.state.value.length >= intakeLimits.answersCount}
@@ -110,5 +107,44 @@ export const SubmissionForm = (props: SectionProps<"content">) => {
         </form.Field>
       )}
     </EditorFrame>
+  );
+};
+
+const SubmissionSectionMenu = ({
+  index,
+  count,
+  triggerRef,
+  onMove,
+  onRemove,
+}: {
+  index: number;
+  count: number;
+  triggerRef: Ref<HTMLButtonElement>;
+  onMove: (destination: number) => void;
+  onRemove: () => void;
+}) => {
+  const { t } = useTranslation("applicationIntake");
+  const label = t("intake.sectionActions", { number: index + 1 });
+  return (
+    <ActionMenu
+      label={label}
+      trigger={
+        <Button ref={triggerRef} variant="quiet" iconOnly aria-label={label}>
+          <Icon name="more" />
+        </Button>
+      }
+      items={[
+        ...(index > 0 ? [{ id: "up", label: t("intake.moveUp") }] : []),
+        ...(index < count - 1 ? [{ id: "down", label: t("intake.moveDown") }] : []),
+        { id: "remove", label: t("intake.remove") },
+      ]}
+      onAction={(action) => {
+        if (action === "remove") {
+          onRemove();
+        } else {
+          onMove(action === "up" ? index - 1 : index + 1);
+        }
+      }}
+    />
   );
 };

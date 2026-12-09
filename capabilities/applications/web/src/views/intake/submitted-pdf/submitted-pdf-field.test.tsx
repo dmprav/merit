@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -72,9 +72,17 @@ it("keeps valid PDFs when a selection includes a non-PDF, oversized file and six
 
 it("retains the old document on a failed replacement and can replace or remove it on retry", async () => {
   const user = userEvent.setup();
+
+  let rejectUpload = () => {};
+
   const stage = vi
     .fn<PdfUpload["stage"]>()
-    .mockResolvedValueOnce({ status: "invalid" })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          rejectUpload = () => resolve({ status: "invalid" });
+        }),
+    )
     .mockResolvedValueOnce({ status: "ok", pdf: document("revised.pdf") });
   render(<Editor upload={{ mode: "files", stage }} initial={[document("original.pdf")]} />);
 
@@ -86,9 +94,18 @@ it("retains the old document on a failed replacement and can replace or remove i
   };
 
   await replace("invalid.pdf");
+  const original = screen.getByRole("button", { name: "Replace original.pdf" });
+  expect(original).toBeDisabled();
+  // Chromium blurs the focused trigger when it becomes disabled. JSDOM keeps it focused.
+  original.blur();
+  await act(async () => rejectUpload());
   expect(await screen.findByRole("alert")).toHaveTextContent("invalid.pdf");
+  expect(original).toHaveFocus();
   await replace("revised.pdf");
-  const remove = await screen.findByRole("button", { name: "Remove revised.pdf" });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Replace revised.pdf" })).toHaveFocus(),
+  );
+  const remove = screen.getByRole("button", { name: "Remove revised.pdf" });
   expect(screen.queryByText("original.pdf")).not.toBeInTheDocument();
   await user.click(remove);
   expect(screen.queryByText("revised.pdf")).not.toBeInTheDocument();
@@ -111,18 +128,64 @@ it("keeps one row when a demo sample stages the same file again", async () => {
   expect(screen.getAllByRole("button", { name: "Remove proposal.pdf" })).toHaveLength(1);
 });
 
-it("drops the other copy when a replacement returns a file already in the list", async () => {
+it.each(["before", "after"] as const)(
+  "drops the other copy when the file returned by a replacement was %s the original",
+  async (duplicatePosition) => {
+    const user = userEvent.setup();
+    const proposal = document("proposal.pdf");
+    const budget = document("budget.pdf");
+    const stage = vi.fn<PdfUpload["stage"]>().mockResolvedValue({ status: "ok", pdf: budget });
+    const initial = duplicatePosition === "before" ? [budget, proposal] : [proposal, budget];
+    render(<Editor upload={{ mode: "samples", stage }} initial={initial} />);
+
+    await user.click(screen.getByRole("button", { name: "Replace proposal.pdf" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sample budget" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Replace budget.pdf" })).toHaveFocus(),
+    );
+    expect(screen.queryByRole("button", { name: "Remove proposal.pdf" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Remove /u })).toHaveLength(1);
+  },
+);
+
+it("returns focus to the staged replacement unless the user moves it during the upload", async () => {
   const user = userEvent.setup();
   const proposal = document("proposal.pdf");
+  const original = document("other.pdf");
   const budget = document("budget.pdf");
-  const stage = vi.fn<PdfUpload["stage"]>().mockResolvedValue({ status: "ok", pdf: budget });
-  render(<Editor upload={{ mode: "samples", stage }} initial={[proposal, budget]} />);
+
+  let finishUpload = () => {};
+
+  const stage = vi
+    .fn<PdfUpload["stage"]>()
+    .mockResolvedValueOnce({ status: "ok", pdf: budget })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = () => resolve({ status: "ok", pdf: proposal });
+        }),
+    );
+  render(
+    <>
+      <button>Continue editing</button>
+      <Editor upload={{ mode: "samples", stage }} initial={[original, proposal]} />
+    </>,
+  );
 
   await user.click(screen.getByRole("button", { name: "Replace proposal.pdf" }));
   await user.click(screen.getByRole("menuitem", { name: "Sample budget" }));
-  expect(await screen.findByRole("button", { name: "Remove budget.pdf" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Remove proposal.pdf" })).not.toBeInTheDocument();
-  expect(screen.getAllByRole("button", { name: /^Remove /u })).toHaveLength(1);
+  const replacement = await screen.findByRole("button", { name: "Replace budget.pdf" });
+  await waitFor(() => expect(replacement).toHaveFocus());
+
+  await user.keyboard("{Enter}");
+  await user.click(screen.getByRole("menuitem", { name: "Sample proposal" }));
+  expect(await screen.findByRole("status")).toBeVisible();
+  const elsewhere = screen.getByRole("button", { name: "Continue editing" });
+  await user.click(elsewhere);
+  await act(async () => finishUpload());
+
+  expect(await screen.findByRole("button", { name: "Replace proposal.pdf" })).toBeEnabled();
+  expect(elsewhere).toHaveFocus();
 });
 
 it("offers only Merit sample choices in a demo", async () => {

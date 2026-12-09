@@ -20,8 +20,22 @@ type PdfFieldProps = {
 export const SubmittedPdfField = (props: PdfFieldProps) => {
   const { t } = useTranslation("applicationIntake");
   const { upload, value = [], onChange } = props;
-  const { select, pending, errors } = usePdfSelection(props);
+  const replacementIndex = useRef<number | null>(null);
   const pickerRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const { select, pending, errors } = usePdfSelection(props, (index) => {
+    replacementIndex.current = index;
+  });
+
+  useEffect(() => {
+    const index = replacementIndex.current;
+    if (pending || index === null) {
+      return;
+    }
+    replacementIndex.current = null;
+    if (document.activeElement === document.body) {
+      pickerRefs.current[index]?.focus();
+    }
+  }, [pending, value]);
 
   const pickerRef = (index: number) => (button: HTMLButtonElement | null) => {
     pickerRefs.current[index] = button;
@@ -131,7 +145,10 @@ const PdfPicker = ({
   );
 };
 
-const usePdfSelection = ({ upload, value = [], onChange, onPendingChange }: PdfFieldProps) => {
+const usePdfSelection = (
+  { upload, value = [], onChange, onPendingChange }: PdfFieldProps,
+  onReplace: (index: number) => void,
+) => {
   const { t } = useTranslation("applicationIntake");
   const active = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
@@ -141,6 +158,10 @@ const usePdfSelection = ({ upload, value = [], onChange, onPendingChange }: PdfF
   const select = async (sources: (File | SamplePdf)[], replaceId?: string) => {
     if (active.current || !sources.length) {
       return;
+    }
+    const replaceIndex = value.findIndex((pdf) => pdf.id === replaceId);
+    if (replaceIndex !== -1) {
+      onReplace(replaceIndex);
     }
     const controller = new AbortController();
     active.current = controller;
@@ -164,6 +185,10 @@ const usePdfSelection = ({ upload, value = [], onChange, onPendingChange }: PdfF
         continue;
       }
       next = placeStagedPdf(next, result.pdf, replaceId);
+      if (replaceIndex !== -1) {
+        // Deduplication can shift the replacement when the existing copy was before it.
+        onReplace(next.findIndex((pdf) => pdf.id === result.pdf.id));
+      }
       onChange(next);
     }
     active.current = null;
