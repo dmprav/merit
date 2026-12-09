@@ -768,8 +768,13 @@ it("disables all review actions during a request cancellation and restores them 
 
   expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
   expect(trigger).toBeDisabled();
-  // Chromium blurs the trigger when it becomes disabled.
+  // Let React Aria finish closing the menu before reproducing Chromium's disabled-trigger blur.
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
   trigger.blur();
+  expect(document.body).toHaveFocus();
   expect(
     screen.getByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
   ).toBeDisabled();
