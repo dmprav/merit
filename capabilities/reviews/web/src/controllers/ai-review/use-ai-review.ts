@@ -88,7 +88,6 @@ const observation = (
 
 const useRunOutcome = (data: AiReviewData | null | undefined) => {
   const [failure, setFailure] = useState<AiReviewFailure | null>(null);
-  const [awaitingCurrent, setAwaitingCurrent] = useState(false);
   const [saved, setSaved] = useState(0);
   const [cancelled, setCancelled] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -100,7 +99,6 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
     if (read !== latestRead.current) {
       return;
     }
-    setAwaitingCurrent(false);
     setFailure((current) => (current?.kind === "not_available" ? null : current));
   });
 
@@ -125,8 +123,6 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
         await noteRefusal(refusalOf(response), setFailure, refresh);
       } else if (response.status === "conflict") {
         setFailure({ kind: "failed" });
-        setAwaitingCurrent(true);
-        await refresh("read");
       } else {
         setFailure({ kind: "accessLost" });
       }
@@ -150,7 +146,6 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
   return {
     ...observed,
     receive,
-    awaitingCurrent,
     failure: failure ?? (previous && settledFailure(previous.state, previous.retryAt)),
     saved,
     cancelled: cancelled || previous?.state === "cancelled",
@@ -266,7 +261,6 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     canEnable: availability === "consent_required" && !!data.requestConsent,
     provider: data.provider,
     pending: busy || refreshing,
-    awaitingCurrent: outcome.awaitingCurrent,
     running: busy || confirmed,
     activeState: outcome.activeState,
     otherRuns: outcome.otherRuns,
@@ -275,7 +269,7 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     saved: outcome.saved,
     refreshError,
     run: async () => {
-      if (confirmed || outcome.awaitingCurrent) {
+      if (confirmed) {
         return;
       }
 
@@ -291,8 +285,6 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
       uncertainId && availability === "available" ? () => perform(data.run, uncertainId) : null,
     cancel: confirmed && observedId ? () => perform(data.cancel, observedId) : null,
     refresh: () =>
-      observedId && !outcome.awaitingCurrent
-        ? perform(data.read, observedId, true)
-        : refresh(refreshError ?? "read"),
+      observedId ? perform(data.read, observedId, true) : refresh(refreshError ?? "read"),
   };
 };

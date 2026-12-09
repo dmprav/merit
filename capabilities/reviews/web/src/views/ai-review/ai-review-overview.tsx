@@ -139,7 +139,7 @@ const RunFailure = ({ work }: { work: AiReviewWork }) => {
       tone="danger"
       role="alert"
       actions={
-        failure.kind === "unconfirmed" || (work.awaitingCurrent && work.refreshError) ? (
+        failure.kind === "unconfirmed" ? (
           <>
             <Button variant="quiet" isDisabled={work.pending} onPress={() => void work.refresh()}>
               {t("refresh")}
@@ -214,7 +214,7 @@ const RunControl = ({
   const { failure, pending, provider, reviews } = work;
   const { registerRun, registerCancel } = useRunControlFocus(onLeave);
   const latest = reviews[0];
-  const runDisabled = pending || work.running || work.awaitingCurrent;
+  const runDisabled = pending || work.running;
   // One button keeps its place, and focus, through a run and a retry.
   const label = work.running
     ? t("running")
