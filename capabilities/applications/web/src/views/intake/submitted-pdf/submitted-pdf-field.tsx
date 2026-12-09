@@ -159,13 +159,16 @@ const usePdfSelection = (
     if (active.current || !sources.length) {
       return;
     }
+    const replaceIndex = value.findIndex((pdf) => pdf.id === replaceId);
+    if (replaceIndex !== -1) {
+      onReplace(replaceIndex);
+    }
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
     onPendingChange(true);
     setErrors([]);
     const problems = new Set<string>();
-    const replaceIndex = value.findIndex((pdf) => pdf.id === replaceId);
     let next = value;
     for (const source of sources) {
       if (!replaceId && next.length >= intakeLimits.pdfsCount) {

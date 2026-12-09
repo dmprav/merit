@@ -72,9 +72,17 @@ it("keeps valid PDFs when a selection includes a non-PDF, oversized file and six
 
 it("retains the old document on a failed replacement and can replace or remove it on retry", async () => {
   const user = userEvent.setup();
+
+  let rejectUpload = () => {};
+
   const stage = vi
     .fn<PdfUpload["stage"]>()
-    .mockResolvedValueOnce({ status: "invalid" })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          rejectUpload = () => resolve({ status: "invalid" });
+        }),
+    )
     .mockResolvedValueOnce({ status: "ok", pdf: document("revised.pdf") });
   render(<Editor upload={{ mode: "files", stage }} initial={[document("original.pdf")]} />);
 
@@ -86,7 +94,13 @@ it("retains the old document on a failed replacement and can replace or remove i
   };
 
   await replace("invalid.pdf");
+  const original = screen.getByRole("button", { name: "Replace original.pdf" });
+  expect(original).toBeDisabled();
+  // Chromium blurs the focused trigger when it becomes disabled. JSDOM keeps it focused.
+  original.blur();
+  await act(async () => rejectUpload());
   expect(await screen.findByRole("alert")).toHaveTextContent("invalid.pdf");
+  expect(original).toHaveFocus();
   await replace("revised.pdf");
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Replace revised.pdf" })).toHaveFocus(),
