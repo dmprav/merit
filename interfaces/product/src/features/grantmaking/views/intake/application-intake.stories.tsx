@@ -283,7 +283,13 @@ export const EditRecordedContact: Story = {
       expect(canvas.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument(),
     );
     await expect(mocked(selectContact)).toHaveBeenLastCalledWith({
-      data: { workspaceSlug: "alder", publicId, contactId: contacts[0]!.id, expectedRevision: 3 },
+      data: {
+        workspaceSlug: "alder",
+        publicId,
+        contactId: contacts[0]!.id,
+        expectedRevision: 3,
+        requireCurrentRevision: true,
+      },
     });
     await userEvent.click(canvas.getByRole("button", { name: "Edit application details" }));
   },
