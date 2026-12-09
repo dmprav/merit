@@ -2,10 +2,12 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 
 import { isHooksPathKey, writesHooksPath } from "./git-hooks-config.mjs";
-import { isOption, parseGitInvocation } from "./git-invocation.mjs";
+import { isOption, parseGitInvocations } from "./git-invocation.mjs";
 import { readHookInput } from "./hook-input.mjs";
-import { tokenizeSegments } from "./shell-command.mjs";
 
+/** @typedef {import("./git-invocation.mjs").GitInvocation} GitInvocation */
+
+const HOOK_DISABLE_VARIABLES = ["HUSKY", "VP_GIT_HOOKS", "VITE_GIT_HOOKS"];
 const PUSH_VALUE_FLAGS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
 const COMMIT_VALUE_FLAGS = [
   "--author",
@@ -89,18 +91,27 @@ const bypassesHooks = (subcommand, args) => {
   return false;
 };
 
-/** @param {string} subcommand @param {string[]} args @param {string[]} configKeys */
-const checkHookOptions = (subcommand, args, configKeys) => {
-  if (subcommand === "config" && writesHooksPath(args)) {
+/** @param {GitInvocation} invocation */
+const checkHookOptions = ({ subcommand, subArgs, configKeys, environment }) => {
+  if (subcommand === "config" && writesHooksPath(subArgs)) {
     return "git config core.hooksPath";
   }
   if (subcommand !== "commit" && subcommand !== "push") {
     return null;
   }
-  if (configKeys.some(isHooksPathKey)) {
+  const disabledBy = HOOK_DISABLE_VARIABLES.find((flag) => environment.get(flag) === "0");
+  if (disabledBy) {
+    return `git ${subcommand} with ${disabledBy}=0`;
+  }
+  if (
+    configKeys.some(isHooksPathKey) ||
+    [...environment].some(
+      ([name, key]) => /^GIT_CONFIG_KEY_[0-9]+$/.test(name) && isHooksPathKey(key),
+    )
+  ) {
     return `git ${subcommand} with core.hooksPath override`;
   }
-  return bypassesHooks(subcommand, args) ? `git ${subcommand} --no-verify` : null;
+  return bypassesHooks(subcommand, subArgs) ? `git ${subcommand} --no-verify` : null;
 };
 
 /** @param {string[]} tokens */
@@ -271,18 +282,13 @@ const isForcedPushToMain = (args, cwd, mayBeOnMain) => {
 };
 
 /**
- * @param {string[]} tokens
- * @param {string} cwd
+ * @param {GitInvocation} invocation
  * @param {Set<string>} mayBeOnMain
  * @returns {string | null}
  */
-const checkSegment = (tokens, cwd, mayBeOnMain) => {
-  const parsed = parseGitInvocation(tokens, cwd);
-  if (!parsed) {
-    return null;
-  }
-  const { subcommand, subArgs, configKeys, targetCwd } = parsed;
-  const blockedHookOption = checkHookOptions(subcommand, subArgs, configKeys);
+const checkInvocation = (invocation, mayBeOnMain) => {
+  const { subcommand, subArgs, targetCwd } = invocation;
+  const blockedHookOption = checkHookOptions(invocation);
   if (blockedHookOption) {
     return blockedHookOption;
   }
@@ -319,11 +325,10 @@ const main = () => {
   }
 
   const cwd = eventCwd || process.cwd();
-  const segments = tokenizeSegments(command);
   /** @type {Set<string>} */
   const mayBeOnMain = new Set();
-  for (const tokens of segments) {
-    const blocked = checkSegment(tokens, cwd, mayBeOnMain);
+  for (const invocation of parseGitInvocations(command, cwd)) {
+    const blocked = checkInvocation(invocation, mayBeOnMain);
     if (blocked) {
       process.stderr.write(
         `Blocked destructive git command (${blocked}). Set MERIT_ALLOW_DESTRUCTIVE_GIT=1 to override intentionally.\n`,
