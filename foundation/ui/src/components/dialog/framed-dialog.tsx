@@ -37,7 +37,6 @@ export const FramedDialog = ({
     {...props}
     isDismissDisabled={isDismissDisabled}
     frame="center"
-    scrollsWhole
     classNames={{
       overlay: styles.centeredOverlay,
       modal: `${styles.centered} ${width === "narrow" ? (styles.narrow ?? "") : ""}`,

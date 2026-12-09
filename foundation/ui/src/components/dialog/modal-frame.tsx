@@ -6,7 +6,10 @@ import motion from "../../foundations/motion.module.css";
 import { FrameRoot, type FramePlacement } from "./frame";
 import styles from "./modal-frame.module.css";
 
-export type ModalFrameProps = Omit<ModalOverlayProps, "children" | "className" | "style"> & {
+export type ModalFrameProps = Omit<
+  ModalOverlayProps,
+  "children" | "className" | "style" | "isKeyboardDismissDisabled"
+> & {
   /** Omit for a controlled dialog opened by the feature; focus returns to where it was. */
   trigger?: ReactNode;
   /** Guards the close control, Escape, and outside dismissal together. */
@@ -40,11 +43,9 @@ export const ModalFrame = ({
   onOpenChange,
   isDismissDisabled = false,
   isDismissable = false,
-  isKeyboardDismissDisabled,
   classNames,
   frame,
   outlinePlacement,
-  scrollsWhole = false,
   "aria-label": ariaLabel,
   "aria-describedby": descriptionId,
   children,
@@ -55,8 +56,6 @@ export const ModalFrame = ({
   frame?: Extract<FramePlacement, "center" | "end">;
   /** Keeps the companion's named regions when its layout becomes a sheet. */
   outlinePlacement?: FramePlacement;
-  /** The whole frame scrolls below 30rem of viewport height; leave off where the footer must stay in view. */
-  scrollsWhole?: boolean;
   /** Names a frame without a visible heading. */
   "aria-label"?: string;
   children: (close: () => void) => ReactNode;
@@ -74,7 +73,7 @@ export const ModalFrame = ({
       {...props}
       {...overlayState}
       isDismissable={!isDismissDisabled && isDismissable}
-      isKeyboardDismissDisabled={isDismissDisabled || isKeyboardDismissDisabled}
+      isKeyboardDismissDisabled={isDismissDisabled}
       className={`${styles.overlay} ${motion.fadeIn} ${motion.fadeOut} ${classNames.overlay ?? ""}`}
     >
       {({ state }) => (
@@ -85,8 +84,6 @@ export const ModalFrame = ({
               placement={frame}
               outlinePlacement={outlinePlacement}
               className={`${styles.dialog} ${classNames.dialog ?? ""}`}
-              data-frame-scrolls={scrollsWhole || undefined}
-              data-modal-dialog={frame}
               aria-label={ariaLabel}
               aria-describedby={descriptionId}
             >
