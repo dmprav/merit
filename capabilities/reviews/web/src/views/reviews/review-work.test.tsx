@@ -645,6 +645,109 @@ it("focuses the reading heading after discarding a draft in an ended round", asy
   );
 });
 
+it.each([
+  { status: "ok", moved: false },
+  { status: "ok", moved: true },
+  { status: "conflict", moved: false },
+  { status: "conflict", moved: true },
+] as const)(
+  "restores reviews focus when cancellation returns $status and its row disappears (moved: $moved)",
+  async ({ status, moved }) => {
+    const { user, data, props, rerender } = renderReview({
+      application: { ...application, reviews: { ...application.reviews, requests: [request] } },
+    });
+    let finish!: (result: Awaited<ReturnType<ReviewData["save"]>>) => void;
+    vi.mocked(data.save).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const refreshed = new Promise<void>((resolve) => {
+      vi.mocked(data.refresh).mockImplementation(async () => {
+        rerender(<ReviewWork {...props} application={application} />);
+        resolve();
+      });
+    });
+    const trigger = await screen.findByRole("button", { name: "Request actions for Pat Reviewer" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("menuitem", { name: "Cancel request" }));
+
+    const details = screen.getByRole("button", { name: "Review details" });
+    if (moved) {
+      details.focus();
+    }
+    await act(async () => {
+      finish(status === "ok" ? { status, revision: reviewRevisionSchema.parse(4) } : { status });
+      await refreshed;
+    });
+
+    await waitFor(() => expect(trigger).not.toBeInTheDocument());
+    if (status === "conflict") {
+      expect(await screen.findByRole("alert")).toHaveTextContent("The review changed.");
+    }
+    if (moved) {
+      await waitFor(() => expect(screen.getByRole("button", { name: "Add" })).toBeEnabled());
+      await act(() => new Promise(requestAnimationFrame));
+      expect(details).toHaveFocus();
+    } else {
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: /^Reviewer assessments/ })).toHaveFocus(),
+      );
+    }
+  },
+);
+
+it("returns to the reviews heading after replacing an outstanding reviewer", async () => {
+  const source: ContactsSource = {
+    scope: (workspace) => [workspace],
+    readContact: vi.fn(),
+    read: vi.fn<ContactsSource["read"]>().mockResolvedValue({
+      status: "ok",
+      workspaceName: "Alder",
+      contacts: [
+        {
+          id: "sam",
+          publicId: "d5p8r3x6y2ce",
+          name: "Sam Morgan",
+          email: "sam@example.test",
+          affiliation: "",
+          archived: false,
+          revision: 0,
+          applicationTitles: [],
+        },
+      ],
+    }),
+    save: vi.fn(),
+  };
+  const { user, data, props, rerender } = renderReview(
+    {
+      application: { ...application, reviews: { ...application.reviews, requests: [request] } },
+    },
+    "dana",
+    source,
+  );
+  vi.mocked(data.refresh).mockImplementation(async () => {
+    const next = { ...request, id: "new-request", contactId: "sam", reviewer: "Sam Morgan" };
+    rerender(
+      <ReviewWork
+        {...props}
+        application={{ ...application, reviews: { ...application.reviews, requests: [next] } }}
+      />,
+    );
+  });
+  const trigger = await screen.findByRole("button", { name: "Request actions for Pat Reviewer" });
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitem", { name: "Replace reviewer" }));
+  const picker = within(await screen.findByRole("dialog", { name: "Replace reviewer" }));
+  await user.click(await picker.findByRole("option", { name: /Sam Morgan/ }));
+
+  await waitFor(() => expect(trigger).not.toBeInTheDocument());
+  expect(
+    await screen.findByRole("button", { name: "Request actions for Sam Morgan" }),
+  ).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: /^Reviewer assessments/ })).toHaveFocus(),
+  );
+});
+
 it("disables all review actions during a request cancellation and restores them after failure", async () => {
   const { user, data } = renderReview({
     application: { ...application, reviews: { ...application.reviews, requests: [request] } },
@@ -656,15 +759,22 @@ it("disables all review actions during a request cancellation and restores them 
         finishSave = resolve;
       }),
   );
-  await user.click(
-    await screen.findByRole("button", { name: `Request actions for ${request.reviewer}` }),
-  );
-  await user.click(screen.getByRole("menuitem", { name: "Cancel request" }));
+  const trigger = await screen.findByRole("button", {
+    name: `Request actions for ${request.reviewer}`,
+  });
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitem", { name: "Cancel request" }));
 
   expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
-  expect(
-    screen.getByRole("button", { name: `Request actions for ${request.reviewer}` }),
-  ).toBeDisabled();
+  expect(trigger).toBeDisabled();
+  // Let React Aria finish closing the menu before reproducing Chromium's disabled-trigger blur.
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  trigger.blur();
+  expect(document.body).toHaveFocus();
   expect(
     screen.getByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
   ).toBeDisabled();
@@ -673,9 +783,8 @@ it("disables all review actions during a request cancellation and restores them 
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
   expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
-  expect(
-    screen.getByRole("button", { name: `Request actions for ${request.reviewer}` }),
-  ).toBeEnabled();
+  expect(trigger).toBeEnabled();
+  await waitFor(() => expect(trigger).toHaveFocus());
   expect(
     screen.getByRole("button", { name: `Assessment actions for ${assessment.reviewer}` }),
   ).toBeEnabled();

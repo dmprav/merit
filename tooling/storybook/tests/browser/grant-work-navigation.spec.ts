@@ -261,6 +261,54 @@ test(
   },
 );
 
+for (const moved of [false, true]) {
+  test(
+    `a delayed cancellation conflict ${moved ? "preserves moved focus" : "restores the reviews heading"}`,
+    { tag: "@cross-browser" },
+    async ({ page }) => {
+      await page.goto(
+        "/iframe.html?id=features-applications-manage-reviews--cancellation-conflict&viewMode=story",
+      );
+      await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
+      const trigger = page.getByRole("button", { name: "Request actions for Jules Patel" });
+      await trigger.press("Enter");
+      const cancel = page.getByRole("menuitem", { name: "Cancel request", exact: true });
+      await expect(cancel).toBeVisible();
+      await page.keyboard.press("End");
+      await expect(cancel).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      await expect(trigger).toBeDisabled();
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      const history = page.getByRole("button", { name: /^Request history/ });
+      if (moved) {
+        for (let step = 0; step < 15; step++) {
+          if (await history.evaluate((control) => control === document.activeElement)) {
+            break;
+          }
+          await page.keyboard.press("Tab");
+        }
+        await expect(history).toBeFocused();
+      }
+
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event("story:resolve-cancellation-conflict")),
+      );
+      await expect(trigger).toHaveCount(0);
+      await expect(page.getByRole("alert")).toContainText("The review changed.");
+      await expect(page.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+      // Wait for the view's scheduled focus return before checking the untouched focus.
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      await expect(
+        moved ? history : page.getByRole("heading", { name: /^Reviewer assessments/ }),
+      ).toBeFocused();
+      await checkPage(page);
+    },
+  );
+}
+
 test(
   "compact review pickers keep search and actions reachable in a short viewport",
   { tag: "@cross-browser" },

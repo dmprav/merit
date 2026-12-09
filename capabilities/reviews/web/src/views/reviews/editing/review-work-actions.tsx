@@ -12,6 +12,7 @@ import { type useManagerReviewers } from "../../../controllers/reviewer/use-mana
 import { type useReview } from "../../../controllers/reviews/use-review";
 import styles from "../review-work.module.css";
 import { RequestPicker } from "./request-picker";
+import { useRequestActionFocus } from "./use-request-action-focus";
 
 export const recordingBlockedContactIds = (
   pending: ReviewState["requests"],
@@ -26,7 +27,7 @@ export const recordingBlockedContactIds = (
     )
     .map((request) => request.contactId);
 
-export const reviewItemActions = ({
+export const useReviewItemActions = ({
   work,
   participation,
   start,
@@ -43,6 +44,8 @@ export const reviewItemActions = ({
   readOnly: boolean;
   reviewHeading: RefObject<HTMLHeadingElement | null>;
 }) => {
+  const requestFocus = useRequestActionFocus(work, reviewHeading);
+
   if (readOnly) {
     return {};
   }
@@ -74,6 +77,8 @@ export const reviewItemActions = ({
       onStart={start}
       disabled={actionsDisabled || participationUnloaded}
       workspaceSlug={workspaceSlug}
+      onCancel={requestFocus.cancel}
+      onReplace={requestFocus.replaced}
     />
   );
 
@@ -265,6 +270,8 @@ const RequestActions = ({
   onStart,
   work,
   workspaceSlug,
+  onCancel,
+  onReplace,
 }: {
   request: ReviewState["requests"][number];
   canRecord: boolean;
@@ -272,10 +279,12 @@ const RequestActions = ({
   disabled: boolean;
   work: ReturnType<typeof useReview>;
   workspaceSlug: string;
+  onCancel: (requestId: string, trigger: HTMLButtonElement | null) => Promise<void>;
+  onReplace: (requestId: string) => void;
 }) => {
   const { t } = useTranslation("reviews");
-  const { replacementId, pending, closeReplacement, beginRequest, replaceRequest, cancelRequest } =
-    work;
+  const { replacementId, pending, closeReplacement, beginRequest, replaceRequest } = work;
+  const trigger = useRef<HTMLButtonElement>(null);
 
   return (
     <div className={styles.requestActions}>
@@ -293,13 +302,23 @@ const RequestActions = ({
               </Button>
             }
             awaitingCurrent={work.awaitingCurrent}
-            onBegin={() => beginRequest(request.id)}
+            onBegin={() => {
+              const replace = beginRequest(request.id);
+              return async (contactId, id) => {
+                const failure = await replace(contactId, id);
+                if (!failure) {
+                  onReplace(request.id);
+                }
+                return failure;
+              };
+            }}
           />
         ) : (
           <ActionMenu
             label={t("requestActions", { name: request.reviewer })}
             trigger={
               <Button
+                ref={trigger}
                 variant="quiet"
                 iconOnly
                 aria-label={t("requestActions", { name: request.reviewer })}
@@ -319,7 +338,7 @@ const RequestActions = ({
               } else if (action === "replace") {
                 replaceRequest(request.id);
               } else {
-                void cancelRequest(request.id);
+                void onCancel(request.id, trigger.current);
               }
             }}
           />

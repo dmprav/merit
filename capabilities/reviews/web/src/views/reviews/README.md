@@ -33,7 +33,10 @@ only recorded assessments and corrections have resumable drafts.
 
 The [review workflow](../../../../../../docs/workflows/review-applications.md#request-reviews)
 owns retry and changed-work recovery. Keep a failed save distinct from a saved
-request whose surrounding view could not refresh.
+request whose surrounding view could not refresh. When a successful cancellation or
+replacement removes the focused request, the reviews heading receives focus.
+Cancellation conflicts also return focus to the heading if the refreshed list removes
+the request. A manager who already moved to a surviving control keeps that focus.
 
 The [review controller](../../controllers/reviews/use-review.ts) starts a request
 session when the picker opens. The returned action retains that session's review,

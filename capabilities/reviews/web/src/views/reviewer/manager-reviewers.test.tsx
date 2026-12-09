@@ -47,6 +47,57 @@ it("sends an invitation without an optional response date or routine membership 
   );
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(await screen.findByText("Awaiting acceptance")).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "More actions for Sam Morgan" })).toHaveFocus(),
+  );
+});
+
+it("keeps focus in the reviewers after reinstating an assignment removes its button", async () => {
+  const assignment = { ...reviewerPage().assignment, status: "cancelled" as const };
+  const { user } = renderManager(managerTransport({ status: "ok", value: [assignment] }));
+  const reinstate = await screen.findByRole("button", { name: "Reinstate assignment" });
+  await user.click(reinstate);
+
+  await waitFor(() => expect(reinstate).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "More actions for Sam Morgan" })).toHaveFocus(),
+  );
+});
+
+it("focuses reviewer participation when the saved invitation is absent from the latest read", async () => {
+  const { data, user } = renderManager();
+  await user.click(await screen.findByRole("button", { name: "Invite reviewer" }));
+  vi.mocked(data.read).mockResolvedValue({ status: "ok", value: [] });
+  const invitation = within(screen.getByRole("dialog", { name: "Invite reviewer" }));
+  await user.click(invitation.getByRole("button", { name: "Invite reviewer" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.getByRole("region", { name: "Reviewer participation" })).toHaveFocus(),
+  );
+});
+
+it("keeps focus the manager moved during reinstatement", async () => {
+  const assignment = { ...reviewerPage().assignment, status: "cancelled" as const };
+  const data = managerTransport({ status: "ok", value: [assignment] });
+  const reinstate = vi.mocked(data.manage).getMockImplementation()!;
+  let complete!: () => void;
+  vi.mocked(data.manage).mockImplementationOnce(async (...args) => {
+    await new Promise<void>((resolve) => {
+      complete = resolve;
+    });
+    return reinstate(...args);
+  });
+  const { user } = renderManager(data);
+  const control = await screen.findByRole("button", { name: "Reinstate assignment" });
+  await user.click(control);
+  const section = screen.getByRole("region", { name: "Reviewer participation" });
+  section.focus();
+  await act(async () => complete());
+
+  await waitFor(() => expect(control).not.toBeInTheDocument());
+  await act(() => new Promise(requestAnimationFrame));
+  expect(section).toHaveFocus();
 });
 
 it("keeps an invitation failure open with the actual missing membership prerequisite", async () => {
@@ -137,6 +188,9 @@ it("requires and focuses a conflict resolution before restoring participation", 
   await user.click(resolutionDialog.getByRole("button", { name: "Clear conflict" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(await screen.findByText("Awaiting acceptance")).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "More actions for Sam Morgan" })).toHaveFocus(),
+  );
 });
 
 it("keeps a clearance explanation available when the round ends before confirmation", async () => {

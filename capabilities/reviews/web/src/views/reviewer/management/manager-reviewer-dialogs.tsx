@@ -55,30 +55,43 @@ type DialogProps<T> = {
   onClose: () => void;
 } & T;
 
+const useReviewerDialogForm = <Values,>(
+  pending: boolean,
+  errorKey: ManagerError,
+  options: Omit<Parameters<typeof useForm<Values>>[0], "submitErrorMessage">,
+) => {
+  const { t } = useTranslation("reviewer");
+  const { form, submission } = useForm({ ...options, submitErrorMessage: t("unavailable") });
+  return {
+    form,
+    submission: {
+      ...submission,
+      isSubmitting: submission.isSubmitting || pending,
+      error: errorKey ? t(errorKey) : submission.error,
+    },
+  };
+};
+
 export const InviteReviewerDialog = ({
   work,
   errorKey,
   request,
   isOpen,
   onClose,
-}: DialogProps<{ request: ReviewRequest | null }>) => {
+  onSuccess,
+}: DialogProps<{ request: ReviewRequest | null; onSuccess: (id: string) => void }>) => {
   const { t } = useTranslation("reviewer");
-  const { form, submission } = useForm({
+  const { form, submission: status } = useReviewerDialogForm(work.pending, errorKey, {
     defaultValues: { due: "" },
     schema: z.object({ due: z.union([z.literal(""), z.iso.date(t("dateInvalid"))]) }),
     onSubmit: async ({ due }) => {
       if (request && (await work.invite(request.id, due || null))) {
+        onSuccess(request.id);
         onClose();
       }
       return null;
     },
-    submitErrorMessage: t("unavailable"),
   });
-  const status = {
-    ...submission,
-    isSubmitting: submission.isSubmitting || work.pending,
-    error: errorKey ? t(errorKey) : submission.error,
-  };
   return (
     <FormDialog
       title={t("invite")}
@@ -121,24 +134,24 @@ export const ClearConflictDialog = ({
   assignment,
   isOpen,
   onClose,
-}: DialogProps<{ assignment: ReviewerSummary | null; canClear: boolean }>) => {
+  onSuccess,
+}: DialogProps<{
+  assignment: ReviewerSummary | null;
+  canClear: boolean;
+  onSuccess: (id: string) => void;
+}>) => {
   const { t } = useTranslation("reviewer");
-  const { form, submission } = useForm({
+  const { form, submission: status } = useReviewerDialogForm(work.pending, errorKey, {
     defaultValues: { resolution: "" },
     schema: z.object({ resolution: z.string().trim().min(1, t("resolutionRequired")).max(2000) }),
     onSubmit: async ({ resolution }) => {
       if (canClear && assignment && (await work.manage(assignment, "clear_conflict", resolution))) {
+        onSuccess(assignment.id);
         onClose();
       }
       return null;
     },
-    submitErrorMessage: t("unavailable"),
   });
-  const status = {
-    ...submission,
-    isSubmitting: submission.isSubmitting || work.pending,
-    error: errorKey ? t(errorKey) : submission.error,
-  };
   return (
     <FormDialog
       title={t("clearConflict")}
