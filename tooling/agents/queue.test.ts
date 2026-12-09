@@ -372,35 +372,23 @@ describe("runQueueCommand", () => {
       });
     });
 
-    test.each([
-      { state: "green", mainChecks: checks(["verify"]) },
-      {
-        state: "pending",
-        mainChecks: checks(["verify"]).map((run) => ({
-          ...run,
-          status: "in_progress",
-          conclusion: null,
-        })),
-      },
-    ])(
-      "with the label and the gate passed, merges eligible heads when main is $state",
-      ({ mainChecks }) => {
-        expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, mainChecks })).toEqual(
-          {
-            notes: [
-              "auto-merge merged #301 at sha301",
-              "auto-merge merged #302 at sha302",
-              "auto-merge off #303: Gitar did not pass on the head commit",
-            ],
-            writes: [
-              "auto-merge squash 301 sha301",
-              "auto-merge squash 302 sha302",
-              "auto-merge off 303",
-            ],
-          },
-        );
-      },
-    );
+    const dispatcherMergeOptions = { deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10 };
+    const dispatcherMergeResult = {
+      notes: [
+        "auto-merge merged #301 at sha301",
+        "auto-merge merged #302 at sha302",
+        "auto-merge off #303: Gitar did not pass on the head commit",
+      ],
+      writes: [
+        "auto-merge squash 301 sha301",
+        "auto-merge squash 302 sha302",
+        "auto-merge off 303",
+      ],
+    };
+
+    test("with the label and the gate passed, merges the evaluated heads and turns off ineligible native auto-merge", () => {
+      expect(check(dispatcherMergeOptions)).toEqual(dispatcherMergeResult);
+    });
 
     test("scopes the apply to the selected pull request and its evaluated head", () => {
       expect(
@@ -446,29 +434,34 @@ describe("runQueueCommand", () => {
       });
     });
 
-    test.each([
-      { action: "apply", apply: true, writes: ["auto-merge off 303"] },
-      { action: "preview", apply: false, writes: [] },
-    ])(
-      "the maintenance check holds eligible pull requests while main is red in $action",
-      ({ apply, writes }) => {
-        expect(
-          check({
-            deskLabels: [AGENT_LABELS.autoMerge],
-            mergedSkim: 10,
-            apply,
-            mainChecks: FAILED_MAIN_VERIFY,
-          }),
-        ).toEqual({
-          notes: [
-            "auto-merge held #301: verify failed on main",
-            "auto-merge held #302: verify failed on main",
-            "auto-merge off #303: Gitar did not pass on the head commit",
-          ],
-          writes,
-        });
-      },
-    );
+    const dispatcherHoldNotes = [
+      "auto-merge held #301: verify failed on main",
+      "auto-merge held #302: verify failed on main",
+      "auto-merge off #303: Gitar did not pass on the head commit",
+    ];
+
+    test("the maintenance check holds eligible merges on red main and allows them on pending main", () => {
+      expect(check({ ...dispatcherMergeOptions, mainChecks: FAILED_MAIN_VERIFY })).toEqual({
+        notes: dispatcherHoldNotes,
+        writes: ["auto-merge off 303"],
+      });
+
+      const pendingMainVerify = FAILED_MAIN_VERIFY.map((run) => ({
+        ...run,
+        status: "in_progress",
+        conclusion: null,
+        completedAt: null,
+      }));
+      expect(check({ ...dispatcherMergeOptions, mainChecks: pendingMainVerify })).toEqual(
+        dispatcherMergeResult,
+      );
+    });
+
+    test("the maintenance preview reports holds on red main without writing", () => {
+      expect(
+        check({ ...dispatcherMergeOptions, apply: false, mainChecks: FAILED_MAIN_VERIFY }),
+      ).toEqual({ notes: dispatcherHoldNotes, writes: [] });
+    });
 
     test("turns auto-merge off when it cannot read whether a pull request still qualifies", () => {
       expect(
