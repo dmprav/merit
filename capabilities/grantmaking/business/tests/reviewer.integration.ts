@@ -432,9 +432,9 @@ it("ends a review when a workspace administrator drops their own reviewer role",
   ).toEqual([{ status: "cancelled" }]);
 });
 
-const membershipTest = it.extend("teamAccess", async ({ db, database }) => {
+const membershipTest = it.extend("teamAccess", async ({ database, runtimeUrl }) => {
   const organizations = createInlineOrganizationService({
-    database: (operation) => operation(db),
+    database: (operation) => withDatabase(runtimeUrl, operation),
     revokeReviewAccess: revokeMembershipReviews,
     isOperator: async () => false,
     verifiedEmails: async () => [],
@@ -445,23 +445,87 @@ const membershipTest = it.extend("teamAccess", async ({ db, database }) => {
     "UPDATE memberships SET administration = 'owner' WHERE user_id = 'dana' AND organization_id = 'alder'",
   );
 
-  const changeRole = async (role: "member" | "reviewer" | "program_manager") => {
+  const reviewerMembership = async () => {
     const team = await organizations.team(actor, { workspaceSlug: "alder" });
     assert(team.status === "ok");
-    const member = team.value.members.find((person) => person.userId === "sam")!;
-    return organizations.changeMember(actor, {
+    const member = team.value.members.find((person) => person.userId === "sam");
+    assert(member);
+    return {
       workspaceSlug: "alder",
       userId: "sam",
       expectedMembershipId: member.membershipId,
       expectedMembershipVersion: member.version,
       expectedInvitationIds: [],
+    };
+  };
+
+  const changeRole = async (role: "member" | "reviewer" | "program_manager") =>
+    organizations.changeMember(actor, {
+      ...(await reviewerMembership()),
       administration: "none",
       role,
     });
-  };
 
-  return { organizations, changeRole };
+  const removeReviewer = async () => organizations.removeMember(actor, await reviewerMembership());
+
+  return { organizations, changeRole, removeReviewer };
 });
+
+membershipTest(
+  "keeps the submitted assessment and its received request when the owner demotes the reviewer",
+  async ({ db, reviewerScenario: s, teamAccess: { changeRole } }) => {
+    const reasoning = "Independent assessment";
+    expect(await s.respond("accept")).toMatchObject({ status: "ok" });
+    expect(await s.save(reasoning)).toMatchObject({ status: "ok" });
+    expect(await s.submit()).toMatchObject({ status: "ok" });
+
+    expect(await changeRole("member")).toMatchObject({ status: "ok" });
+
+    expect(await s.service.forApplication(actor, s.address)).toMatchObject({
+      status: "ok",
+      value: [{ id: s.assignmentId, status: "cancelled" }],
+    });
+    const page = await getFundingApplicationPage(db, actor, s.address);
+    assert(page);
+    expect(page.application.reviews).toMatchObject({
+      requests: [{ id: s.requestId, status: "received" }],
+      assessments: [
+        { id: s.assignmentId, authorUserId: "sam", versions: [{ content: { reasoning } }] },
+      ],
+    });
+  },
+);
+
+membershipTest(
+  "cancels the conflicted assignment and its request when the owner removes the reviewer",
+  async ({ db, reviewerScenario: s, teamAccess: { removeReviewer } }) => {
+    expect(await s.respond("report_conflict", "Applicant is a former colleague")).toMatchObject({
+      status: "ok",
+      value: { status: "conflict" },
+    });
+
+    expect(await removeReviewer()).toMatchObject({ status: "ok" });
+
+    expect(await s.service.forApplication(actor, s.address)).toMatchObject({
+      status: "ok",
+      value: [{ id: s.assignmentId, status: "cancelled" }],
+    });
+    const page = await getFundingApplicationPage(db, actor, s.address);
+    assert(page);
+    expect(page.application.reviews.requests).toMatchObject([
+      { id: s.requestId, status: "cancelled" },
+    ]);
+    const history = await s.service.history(actor, {
+      ...s.address,
+      assignmentId: s.assignmentId,
+      limit: 50,
+    });
+    assert(history.status === "ok");
+    expect(history.value.entries.map((event) => event.action)).toContain(
+      "review_assignment.access_ended",
+    );
+  },
+);
 
 membershipTest(
   "permanently ends assignments on role loss, preserves private work, and attributes manager revocation",
