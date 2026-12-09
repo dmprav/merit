@@ -30,16 +30,19 @@ import { ReviewerSubmitActions } from "./reviewer-submit-actions";
 export const ReviewerAssessment = ({
   work,
   heading,
+  writing,
+  retainedDraftRef,
   children,
 }: {
   work: ReviewerWork;
   heading: RefObject<HTMLHeadingElement | null>;
+  writing: boolean;
+  retainedDraftRef: RefObject<HTMLElement | null>;
   children?: ReactNode;
 }) => {
   const { t } = useTranslation("reviewer");
   const { page } = work;
   const writingHelp = page.assessment ? "amendmentHelp" : "privacy";
-  const writing = work.canWrite && Boolean(work.draft) && (!page.assessment || work.amending);
   const form = useRef<HTMLDivElement>(null);
   useEventToast(work.submittedVersion, {
     tone: "success",
@@ -81,7 +84,7 @@ export const ReviewerAssessment = ({
           {!writing && <ReviewerFeedback work={work} />}
           {writing ? <ReviewerDraftForm work={work} /> : <SubmittedAssessment work={work} />}
           <EarlierVersions page={page} />
-          <RetainedDraft work={work} heading={heading} />
+          <RetainedDraft work={work} heading={heading} noticeRef={retainedDraftRef} />
           {children}
         </Stack>
       </div>

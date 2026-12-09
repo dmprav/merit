@@ -271,6 +271,37 @@ it("keeps invalid recovered amounts exact in the mounted form when conflicted", 
   expect(data.save).not.toHaveBeenCalled();
 });
 
+it.each([{ section: "details", field: "Staff summary" }, ...sections] as const)(
+  "focuses the retained $section draft when withdrawal removes the editor",
+  async ({ section, field }) => {
+    const { user, data, rerender } = renderForm(section);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByRole("textbox", { name: field });
+    await user.type(editor, " Unsaved edit.");
+    expect(editor).toHaveFocus();
+
+    rerender(
+      <Session
+        section={section}
+        data={data}
+        current={{
+          ...application,
+          withdrawal: {
+            withdrawnOn: "2026-11-14",
+            reason: "Withdrawn",
+            recorder: { name: "Dana", userId: "d", recordedAt: "2026-11-14" },
+          },
+        }}
+      />,
+    );
+
+    const notice = await screen.findByRole("region", { name: "Unsaved application edits" });
+    expect(notice).toHaveFocus();
+    await user.tab();
+    expect(within(notice).getByRole("button", { name: "Copy draft" })).toHaveFocus();
+  },
+);
+
 it("keeps focus unchanged when a conflict arrives while reading reference or editing", async () => {
   await conflictedForm("metadata", true);
   expect(screen.getByRole("alertdialog", { name: /This application changed/ })).toBeVisible();

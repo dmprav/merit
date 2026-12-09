@@ -113,6 +113,7 @@ const RetainedIntakeNotice = ({
   }
   return (
     <RetainedDraftNotice
+      autoFocus
       title={t(
         isWithdrawn(editor.application) ? "intake.withdrawnDraftTitle" : "intake.retainedTitle",
       )}

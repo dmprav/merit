@@ -20,6 +20,7 @@ export const ReviewerParticipation = ({
   heading,
   expired,
   retainedReport,
+  retainedDraftRef,
   onDecline,
   onConflict,
 }: {
@@ -27,6 +28,7 @@ export const ReviewerParticipation = ({
   heading: RefObject<HTMLHeadingElement | null>;
   expired: boolean;
   retainedReport: ReactNode;
+  retainedDraftRef: RefObject<HTMLElement | null>;
   onDecline: () => void;
   onConflict: () => void;
 }) => {
@@ -34,6 +36,7 @@ export const ReviewerParticipation = ({
   const assignment = work.page.assignment;
   const format = useFormat();
   const invited = work.canRespond("accept");
+  const ended = ["cancelled", "declined"].includes(assignment.status);
   const statusTitleKey =
     assignment.status === "invited" ? "invitation" : (`status.${assignment.status}` as const);
   const title = t(expired ? "invitationState.expired" : statusTitleKey);
@@ -75,9 +78,7 @@ export const ReviewerParticipation = ({
             </>
           )}
           {expired && <p>{t("expired")}</p>}
-          {(assignment.status === "cancelled" || assignment.status === "declined") && (
-            <p>{t("ended")}</p>
-          )}
+          {ended && <p>{t("ended")}</p>}
           {assignment.status === "conflict" && (
             <>
               <p>{t("paused")}</p>
@@ -99,7 +100,7 @@ export const ReviewerParticipation = ({
           </div>
         )}
         <ReviewerFeedback work={work} />
-        <RetainedDraft work={work} heading={heading} />
+        <RetainedDraft work={work} heading={heading} noticeRef={retainedDraftRef} />
         {retainedReport}
         {invited && !work.needsAssignmentRead && (
           <ParticipationActions
