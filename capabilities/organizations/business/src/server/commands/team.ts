@@ -14,15 +14,17 @@ import {
 import type { Dependencies } from "../dependencies";
 import { recordOrganizationEvent } from "../persistence/commands/audit-events";
 import type { Invitation } from "../persistence/commands/invitations";
+import { lockTeamWorkspaceRow, type LockedWorkspace } from "../persistence/commands/locks";
 import * as persistence from "../persistence/commands/team";
 import { writeWorkspace } from "../persistence/tenant";
 import { fail } from "../result";
 import { issueInvitation } from "./issue-invitation";
 
 const workspace = async (tx: Transaction, slug: string, actor: string) => {
-  const organization = (await persistence.lockWorkspace(tx, slug)) ?? fail("not_found");
-  const member = (await persistence.readSubject(tx, organization.id, actor)) ?? fail("forbidden");
-  return { organization, member };
+  const locked = (await lockTeamWorkspaceRow(tx, slug)) ?? fail("not_found");
+  const member =
+    (await persistence.readSubject(tx, locked.organizationId, actor)) ?? fail("forbidden");
+  return { locked, member };
 };
 
 export const checkTeamIssuer = async (tx: Transaction, invitation: Invitation) => {
@@ -41,7 +43,8 @@ export const inviteMember = (
   invitationKey: Dependencies["invitationKey"],
 ) =>
   writeWorkspace(db, actor.userId, input.workspaceSlug, async (tx) => {
-    const { organization, member } = await workspace(tx, input.workspaceSlug, actor.userId);
+    const { locked, member } = await workspace(tx, input.workspaceSlug, actor.userId);
+    const { organization } = locked;
     if (
       !permits(member, "manage_invitation", {
         organizationId: organization.id,
@@ -108,7 +111,8 @@ const lockPendingInvitation = async (
   actor: Actor,
   invitationId: string,
 ) => {
-  const { organization, member } = await workspace(tx, slug, actor.userId);
+  const { locked, member } = await workspace(tx, slug, actor.userId);
+  const { organization } = locked;
   if (!permits(member, "manage_members", member)) {
     fail("forbidden");
   }
@@ -197,13 +201,13 @@ export const changeMember = (
   revokeReviewAccess: Dependencies["revokeReviewAccess"],
 ) =>
   writeWorkspace(db, actor.userId, input.workspaceSlug, async (tx) => {
-    const { organization, member } = await workspace(tx, input.workspaceSlug, actor.userId);
+    const { locked, member } = await workspace(tx, input.workspaceSlug, actor.userId);
     if (!permits(member, "manage_members", member)) {
       fail("forbidden");
     }
 
     const target =
-      (await persistence.readMember(tx, organization.id, input.userId)) ?? fail("not_found");
+      (await persistence.readMember(tx, locked.organizationId, input.userId)) ?? fail("not_found");
     const decision = evaluateMemberChange(member, target, "role" in input ? input : null);
     if (decision.status !== "ok") {
       return fail(decision.status);
@@ -233,7 +237,7 @@ export const changeMember = (
     if (grantsCommitteeReadership(target.role, access?.role ?? null)) {
       fail("invalid_input");
     }
-    return applyMemberAccess(tx, actor, organization.id, target, {
+    return applyMemberAccess(locked, actor, target, {
       access,
       revokeIssuedInvitations,
       expectedInvitationIds: input.expectedInvitationIds,
@@ -245,9 +249,8 @@ type MemberTarget = NonNullable<Awaited<ReturnType<typeof persistence.readMember
 
 /** Writes an already-authorized access change and its audit event. */
 const applyMemberAccess = async (
-  tx: Transaction,
+  locked: LockedWorkspace<"update">,
   actor: Actor,
-  organizationId: string,
   target: MemberTarget,
   change: {
     access: Parameters<typeof persistence.writeMemberAccess>[3];
@@ -256,12 +259,13 @@ const applyMemberAccess = async (
     revokeReviewAccess: Dependencies["revokeReviewAccess"];
   },
 ) => {
+  const { tx, organizationId } = locked;
   const { access } = change;
   const revokedInvitationIds = change.revokeIssuedInvitations
     ? await revokeMemberInvitations(tx, target, change.expectedInvitationIds)
     : [];
   if (revokesReviewAccess(target.role, access?.role ?? null)) {
-    await revokeMemberReviews(tx, actor, target, change.revokeReviewAccess);
+    await revokeMemberReviews(locked, actor, target, change.revokeReviewAccess);
   }
   await persistence.writeMemberAccess(tx, organizationId, target.userId, access);
   const targetName = target.name ?? target.email;
@@ -290,14 +294,13 @@ const applyMemberAccess = async (
 };
 
 const revokeMemberReviews = async (
-  tx: Transaction,
+  locked: LockedWorkspace<"update">,
   actor: Actor,
-  member: { organizationId: string; membershipId: string; userId: string },
+  member: Pick<MemberTarget, "membershipId" | "userId">,
   revokeReviewAccess: Dependencies["revokeReviewAccess"],
 ) => {
-  const author = await persistence.readMember(tx, member.organizationId, actor.userId);
-  await revokeReviewAccess(tx, {
-    organizationId: member.organizationId,
+  const author = await persistence.readMember(locked.tx, locked.organizationId, actor.userId);
+  await revokeReviewAccess(locked, {
     membershipId: member.membershipId,
     userId: member.userId,
     actor,

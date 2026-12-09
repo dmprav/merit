@@ -249,6 +249,16 @@ export const policies = [
     },
     "Business support cannot depend on this source role.",
   ),
+  {
+    from: { file: { path: "capabilities/organizations/business/src/server/dependencies.ts" } },
+    dependency: { kind: "type", source: "./persistence/commands/locks" },
+    allow: {
+      to: {
+        element: { path: "{{ from.element.path }}" },
+        ...category("business-command-persistence"),
+      },
+    },
+  },
   forbid(
     {
       file: { categories: { noneOf: ["test", "tooling"] } },

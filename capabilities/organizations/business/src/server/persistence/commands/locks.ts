@@ -8,6 +8,21 @@ import { authorizedWorkspaces, organizationScope } from "../scope";
 
 const workspaceLock = Symbol("locked workspace");
 
+type WorkspaceLockMode = "share" | "update";
+
+const lockedWorkspace = <Mode extends WorkspaceLockMode, Organization extends { id: string }>(
+  tx: Transaction,
+  organization: Organization,
+  workspaceMode: Mode,
+) =>
+  ({
+    [workspaceLock]: true,
+    tx,
+    organizationId: organization.id,
+    organization,
+    workspaceMode,
+  }) as const;
+
 type WorkspaceAddress = { slug: string; userId: string } | { id: string };
 
 const targetWorkspace = (tx: Transaction, address: WorkspaceAddress) => {
@@ -19,7 +34,7 @@ const targetWorkspace = (tx: Transaction, address: WorkspaceAddress) => {
 };
 
 /** Grant commands lock workspace, round, case, assignment, then current authority, omitting unused rows. */
-export const lockWorkspaceRow = async <Mode extends "share" | "update">(
+export const lockWorkspaceRow = async <Mode extends WorkspaceLockMode>(
   tx: Transaction,
   address: WorkspaceAddress,
   mode: Mode,
@@ -29,18 +44,21 @@ export const lockWorkspaceRow = async <Mode extends "share" | "update">(
     .from(organizations)
     .where(targetWorkspace(tx, address))
     .for(mode, { of: organizations });
-  return organization
-    ? ({
-        [workspaceLock]: true,
-        tx,
-        organizationId: organization.id,
-        organization,
-        workspaceMode: mode,
-      } as const)
-    : null;
+  return organization ? lockedWorkspace(tx, organization, mode) : null;
 };
 
-export type LockedWorkspace = NonNullable<Awaited<ReturnType<typeof lockWorkspaceRow>>>;
+export type LockedWorkspace<Mode extends WorkspaceLockMode = WorkspaceLockMode> = NonNullable<
+  Awaited<ReturnType<typeof lockWorkspaceRow<Mode>>>
+>;
+
+export const lockTeamWorkspaceRow = async (tx: Transaction, slug: string) => {
+  const [organization] = await tx
+    .select()
+    .from(organizations)
+    .where(eq(organizations.slug, slug))
+    .for("update");
+  return organization ? lockedWorkspace(tx, organization, "update") : null;
+};
 
 export const lockGrantWorkspace = async (
   tx: Transaction,

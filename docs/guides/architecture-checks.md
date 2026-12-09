@@ -128,15 +128,17 @@ Contacts, Rounds, and Applications have server-only `grant-work.ts` contracts su
 by application assembly. Handlers and service assembly can use these contracts.
 Callbacks that run within the caller’s transaction take a typed `Locked*` handle.
 Contacts imports `LockedWorkspace` from Organizations. Rounds and Applications
-import their handle types from their own command persistence. These handles let
-collaborators check downstream usage or apply lifecycle effects under the caller’s
-held locks without introducing reverse package dependencies. The import rules for
-`capabilities/*/business/src/server/grant-work.ts` reject `Transaction` from `@merit/db`.
+import their handle types from their own command persistence. Organizations
+passes `LockedWorkspace<"update">` to the membership review revocation callback.
+These handles let collaborators check downstream usage or apply lifecycle effects
+under the caller’s held locks without introducing reverse package dependencies.
+The `capabilities/*/business/src/server/grant-work.ts` import rule rejects
+`Transaction` from `@merit/db`.
 
 Organizations has narrow server support modules for injected dependencies, operator
 authorization, result handling, and invitation token encryption. Commands, queries, and
-assembly may use them; support modules can use only domain, API definitions, and each other.
-They cannot introduce handler or persistence dependencies.
+assembly may use them. Support modules can use domain, API definitions, and each other.
+`dependencies.ts` can also import the workspace lock type for the review revocation callback.
 
 `server/integrations.ts`, `server/read.ts`, `server/demo.ts`, `server/ai-consent.ts`,
 and `server/delivery.ts` provide deliberate server-only integration entries.
