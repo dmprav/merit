@@ -45,7 +45,7 @@ export const ApplicationContact = (props: ContactSectionProps) => {
       action: { label: t("contactSelection.refresh"), onPress: () => void contact.retryRefresh() },
     },
   );
-  const { trigger, sectionTrigger } = useContactFocus(contact, editing);
+  const { trigger, sectionTrigger, rememberUndoFocus } = useContactFocus(contact, editing);
 
   const editingDisabled = pending || isDisabled;
   const closeDisabled = editingDisabled || open || editingContact;
@@ -103,7 +103,10 @@ export const ApplicationContact = (props: ContactSectionProps) => {
           editing={editing}
           editingDisabled={editingDisabled}
           closeDisabled={closeDisabled}
-          onUndo={() => void contact.undoSelection()}
+          onUndo={(target) => {
+            rememberUndoFocus(target);
+            void contact.undoSelection();
+          }}
           onClose={close}
         />
       </div>
@@ -128,7 +131,7 @@ const ContactActions = ({
   editing: boolean;
   editingDisabled: boolean;
   closeDisabled: boolean;
-  onUndo: () => void;
+  onUndo: (target: Element) => void;
   onClose: () => void;
 }) => {
   const { t } = useTranslation("applicationIntake");
@@ -139,7 +142,11 @@ const ContactActions = ({
     <div className={styles.actions}>
       <Inline justify={canUndo ? "between" : "end"}>
         {canUndo && (
-          <Button variant="quiet" isDisabled={editingDisabled} onPress={onUndo}>
+          <Button
+            variant="quiet"
+            isDisabled={editingDisabled}
+            onPress={({ target }) => onUndo(target)}
+          >
             {t("preparation.undo")}
           </Button>
         )}
@@ -158,24 +165,33 @@ const useContactFocus = (
     open,
     pending,
     saved,
-  }: Pick<ReturnType<typeof useApplicationContact>, "open" | "pending" | "saved">,
+    canUndo,
+  }: Pick<ReturnType<typeof useApplicationContact>, "open" | "pending" | "saved" | "canUndo">,
   editing: boolean,
 ) => {
   const trigger = useRef<HTMLButtonElement>(null);
   const sectionTrigger = useRef<HTMLButtonElement>(null);
   const focusedSave = useRef(0);
+  const undoHadFocus = useRef(false);
 
   useEffect(() => {
-    if (!open && !pending && saved !== focusedSave.current) {
-      focusedSave.current = saved;
-      // The popover may close while refresh still disables its return target.
-      if (document.activeElement === document.body) {
-        (editing ? trigger : sectionTrigger).current?.focus();
-      }
+    // The popover or Undo may disappear while refresh still disables the return target.
+    if (open || pending) {
+      return;
     }
-  }, [editing, open, pending, saved]);
+    const restore = saved !== focusedSave.current || (undoHadFocus.current && !canUndo);
+    focusedSave.current = saved;
+    undoHadFocus.current = false;
+    if (restore && document.activeElement === document.body) {
+      (editing ? trigger : sectionTrigger).current?.focus();
+    }
+  }, [canUndo, editing, open, pending, saved]);
 
-  return { trigger, sectionTrigger };
+  const rememberUndoFocus = (target: Element) => {
+    undoHadFocus.current = target === target.ownerDocument.activeElement;
+  };
+
+  return { trigger, sectionTrigger, rememberUndoFocus };
 };
 
 const ContactChoice = ({

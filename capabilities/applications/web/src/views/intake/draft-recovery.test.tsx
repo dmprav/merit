@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode, type SetStateAction } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -79,7 +79,7 @@ const show = (
   const setApplicationEdit = vi.fn();
   const client = createQueryClient();
 
-  const page = (ready: boolean) => (
+  const page = (ready: boolean, current = shown) => (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
         <RetainedDrafts
@@ -88,7 +88,7 @@ const show = (
           onSet={setApplicationEdit}
         >
           <ApplicationIntake
-            application={shown}
+            application={current}
             session={{
               activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
               data,
@@ -117,7 +117,22 @@ const show = (
   );
 
   const view = render(page(false));
-  return { data, setApplicationEdit, recover: () => view.rerender(page(true)) };
+  return {
+    data,
+    setApplicationEdit,
+    recover: () => view.rerender(page(true)),
+    withdraw: () =>
+      view.rerender(
+        page(true, {
+          ...shown,
+          withdrawal: {
+            withdrawnOn: "2026-11-14",
+            reason: "Applicant withdrew.",
+            recorder: { userId: "d", name: "Dana", recordedAt: "2026-11-14T10:00:00Z" },
+          },
+        }),
+      ),
+  };
 };
 
 const original = intakeSnapshot(application, null);
@@ -201,6 +216,28 @@ it("reaches the retained-draft notice from the pencil after the working revision
     ).toHaveFocus(),
   );
 });
+
+it.each([
+  { draft: recovered, editor: "Continue editing summary" },
+  { draft: recoveredContent, editor: "Continue editing application details" },
+])(
+  "focuses the withdrawn application title when discarding a retained $draft.section draft",
+  async ({ draft, editor }) => {
+    const user = userEvent.setup();
+    const { recover, withdraw } = show(1, draft);
+    recover();
+    await user.click(screen.getByRole("button", { name: editor }));
+
+    withdraw();
+    const notice = await screen.findByRole("region", { name: "Unsaved application edits" });
+    const discard = within(notice).getByRole("button", { name: "Discard draft" });
+    discard.focus();
+    await user.keyboard("{Enter}");
+
+    expect(notice).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Saved application")).toHaveFocus());
+  },
+);
 
 it("focuses the applicant submission heading when discarding its retained draft removes the pencil", async () => {
   const user = userEvent.setup();

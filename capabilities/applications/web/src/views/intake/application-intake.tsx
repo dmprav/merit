@@ -125,7 +125,11 @@ export const IntakeTitle = ({
   const { t } = useTranslation(["applicationIntake", "common"]);
   // A withdrawn application is read-only, so its title cannot be renamed or corrected.
   if (intake.withdrawn) {
-    return <span ref={titleRef}>{intake.application.title}</span>;
+    return (
+      <span ref={titleRef} tabIndex={-1}>
+        {intake.application.title}
+      </span>
+    );
   }
 
   return (

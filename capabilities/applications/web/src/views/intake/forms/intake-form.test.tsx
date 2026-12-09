@@ -486,4 +486,13 @@ it("adds, reorders, and removes applicant submission sections", async () => {
   await user.click(screen.getByRole("menuitem", { name: "Remove section" }));
 
   expect(screen.getByRole("textbox", { name: "Heading or question" })).toHaveValue("Project plan");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Section 1 actions" })).toHaveFocus(),
+  );
+
+  await user.keyboard("{Enter}");
+  await user.keyboard("{Enter}");
+
+  expect(screen.queryByRole("group", { name: "Section 1" })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add section" })).toHaveFocus());
 });
