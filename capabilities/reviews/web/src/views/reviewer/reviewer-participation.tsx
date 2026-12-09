@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFormat } from "@merit/i18n/format";
@@ -17,14 +17,18 @@ import styles from "./reviewer.module.css";
 
 export const ReviewerParticipation = ({
   work,
+  heading,
   expired,
   retainedReport,
+  retainedDraftRef,
   onDecline,
   onConflict,
 }: {
   work: ReviewerWork;
+  heading: RefObject<HTMLHeadingElement | null>;
   expired: boolean;
   retainedReport: ReactNode;
+  retainedDraftRef: RefObject<HTMLElement | null>;
   onDecline: () => void;
   onConflict: () => void;
 }) => {
@@ -32,14 +36,18 @@ export const ReviewerParticipation = ({
   const assignment = work.page.assignment;
   const format = useFormat();
   const invited = work.canRespond("accept");
-  const title = expired
-    ? t("invitationState.expired")
-    : assignment.status === "invited"
-      ? t("invitation")
-      : t(`status.${assignment.status}`);
+  const ended = ["cancelled", "declined"].includes(assignment.status);
+  const statusTitleKey =
+    assignment.status === "invited" ? "invitation" : (`status.${assignment.status}` as const);
+  const title = t(expired ? "invitationState.expired" : statusTitleKey);
   return (
     <Panel as="section" padding={6} aria-label={title}>
-      <PageHeader density="compact" kicker={assignment.organization} title={title} />
+      <PageHeader
+        density="compact"
+        kicker={assignment.organization}
+        title={title}
+        headingRef={heading}
+      />
       <Stack gap={5}>
         <Stack gap={3}>
           <div>
@@ -70,9 +78,7 @@ export const ReviewerParticipation = ({
             </>
           )}
           {expired && <p>{t("expired")}</p>}
-          {(assignment.status === "cancelled" || assignment.status === "declined") && (
-            <p>{t("ended")}</p>
-          )}
+          {ended && <p>{t("ended")}</p>}
           {assignment.status === "conflict" && (
             <>
               <p>{t("paused")}</p>
@@ -94,7 +100,7 @@ export const ReviewerParticipation = ({
           </div>
         )}
         <ReviewerFeedback work={work} />
-        <RetainedDraft work={work} />
+        <RetainedDraft work={work} heading={heading} noticeRef={retainedDraftRef} />
         {retainedReport}
         {invited && !work.needsAssignmentRead && (
           <ParticipationActions

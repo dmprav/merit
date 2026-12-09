@@ -39,7 +39,7 @@ catalog:
   "@opentelemetry/sdk-trace": 3.1.1
   checkly: 10.1.0
   dexie: 4.4.7
-  fake-indexeddb: 6.2.8
+  fake-indexeddb: 6.2.9
   "@temporalio/activity": 1.26.0
   "@temporalio/client": 1.26.0
   "@temporalio/common": 1.26.0
@@ -128,7 +128,7 @@ catalog:
   posthog-js: 1.444.2
   pixelmatch: 8.0.0
   pngjs: 7.0.0
-  postcss-selector-parser: 7.2.0
+  postcss-selector-parser: 7.2.1
   postcss-value-parser: 4.2.0
   "@types/pngjs": 6.0.5
 overrides:

@@ -18,15 +18,14 @@ type IntakeWrite = {
 const persistIntake = async (
   data: IntakeData,
   { change, revision, reconcile }: IntakeWrite,
-  rejected: (revision: number) => void,
+  refreshConflict: (revision: number) => Promise<CurrentIntake | void>,
 ) => {
   const first = await data.save(change, revision);
   if (first.status !== "conflict") {
     return first;
   }
   // A refresh failure cannot replace the known write outcome or authorize a retry.
-  rejected(revision);
-  const latest = await data.refreshCurrent().catch(() => undefined);
+  const latest = await refreshConflict(revision);
   if (!latest || !reconcile || latest.state.revision <= revision) {
     return first;
   }
@@ -36,8 +35,7 @@ const persistIntake = async (
   }
   const retried = await data.save(next.change, next.revision);
   if (retried.status === "conflict") {
-    rejected(next.revision);
-    await data.refreshCurrent().catch(() => undefined);
+    await refreshConflict(next.revision);
   }
   return retried;
 };
@@ -83,8 +81,18 @@ export const useIntakeSave = (
   const [saved, setSaved] = useState(0);
   const [rejectedRevision, setRejectedRevision] = useState<number>();
   const needsRefresh = rejectedRevision !== undefined && intake.revision <= rejectedRevision;
+
+  const refreshConflict = async (revision: number): Promise<CurrentIntake | void> => {
+    setRejectedRevision(revision);
+    let latest: CurrentIntake | void = undefined;
+    await refreshCurrent((current) => {
+      latest = current;
+    });
+    return latest;
+  };
+
   const mutation = useMutation({
-    mutationFn: (write: IntakeWrite) => persistIntake(data, write, setRejectedRevision),
+    mutationFn: (write: IntakeWrite) => persistIntake(data, write, refreshConflict),
   });
   const busy = useRef(false);
 

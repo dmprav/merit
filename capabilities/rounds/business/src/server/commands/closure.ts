@@ -46,8 +46,8 @@ export const endRound = async (
       return { status: "unresolved" } as const;
     }
 
-    for (const caseId of casesWithOutstandingReviews) {
-      await work.closeReviews(access, caseId, {
+    if (casesWithOutstandingReviews.length) {
+      await work.closeReviews(access, casesWithOutstandingReviews, {
         actor,
         name: access.actor.name ?? access.actor.email ?? "",
       });

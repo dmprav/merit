@@ -44,7 +44,7 @@ const createOtherRoundApplication = async (db: Database, title: string) => {
   return { ...application, roundId: round.publicId };
 };
 
-it("reads recommendations only for the page or the round's selected filter and sort", async ({
+it("reads reviews and recommendations only for the page unless a filter or sort needs them", async ({
   db,
   database,
   rounds,
@@ -56,11 +56,12 @@ it("reads recommendations only for the page or the round's selected filter and s
   const measured = drizzle(database.client, {
     logger: { logQuery: (text, values) => queries.push({ text, values }) },
   });
-  for (const [selection, expectedReads] of [
-    [{}, 1],
-    [{ roundId: rounds.pageInput.publicId }, 1],
-    [{ roundId: rounds.pageInput.publicId, filter: { recommendation: "missing" } }, 2],
-    [{ roundId: rounds.pageInput.publicId, sort: "proposed" }, 2],
+  for (const [selection, expectedRecommendationReads, expectedReviewReads] of [
+    [{}, 1, 1],
+    [{ roundId: rounds.pageInput.publicId }, 1, 1],
+    [{ roundId: rounds.pageInput.publicId, filter: { recommendation: "missing" } }, 2, 1],
+    [{ roundId: rounds.pageInput.publicId, sort: "proposed" }, 2, 1],
+    [{ roundId: rounds.pageInput.publicId, filter: { evidence: "unknown" } }, 0, 2],
   ] as const) {
     queries.length = 0;
     await readApplicationOverviews(
@@ -79,13 +80,15 @@ it("reads recommendations only for the page or the round's selected filter and s
       query.values,
     );
 
-    const recommendationReads = (node: Plan): number =>
-      (node["Relation Name"] === "recommendation_versions" ? node["Actual Loops"] : 0) +
-      (node.Plans ?? []).reduce((count, child) => count + recommendationReads(child), 0);
+    const reads = (node: Plan, relation: string): number =>
+      (node["Relation Name"] === relation ? node["Actual Loops"] : 0) +
+      (node.Plans ?? []).reduce((count, child) => count + reads(child, relation), 0);
 
     const result = plan.rows[0];
     assert.isDefined(result);
-    expect(recommendationReads(result["QUERY PLAN"][0].Plan)).toBe(expectedReads);
+    const root = result["QUERY PLAN"][0].Plan;
+    expect(reads(root, "recommendation_versions")).toBe(expectedRecommendationReads);
+    expect(reads(root, "review_requests")).toBe(expectedReviewReads);
   }
 });
 

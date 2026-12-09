@@ -90,7 +90,7 @@ export const view = ({ state, ...row }: Stored) => ({
 
 export const change = (state: ConversationState, status: Stored["status"]) => ({ state, status });
 
-/** Record each accepted review under its owner's permissions, including a save that won the stop race. */
+/** Preserve saved and failed review outcomes when settling accepted runs under the owner's permissions. */
 export const settleReviewActions = async (
   state: ConversationState,
   resolveOutcome: AssistantRuntimeCatalog["readReviewOutcome"],
@@ -103,12 +103,26 @@ export const settleReviewActions = async (
     if (!outcome || outcome.kind === "pending") {
       throw new Error("Could not settle the stopped review.");
     }
-    if (outcome.kind === "completed") {
-      recordReceipt(state, action.preview.name, action.preview.input, outcome, action.id);
-      action.result = outcome.result;
-      action.status = "succeeded";
-    } else {
+    if (outcome.kind === "stopped") {
       action.status = "stopped";
+      continue;
+    }
+
+    const { name, input } = action.preview;
+    action.result = outcome.result;
+    if (outcome.kind === "failed") {
+      recordReceipt(
+        state,
+        name,
+        input,
+        { ...outcome, result: { ...outcome.result, phase: "execution" } },
+        action.id,
+      );
+      action.status = "failed";
+      action.retry = outcome.retry;
+    } else {
+      recordReceipt(state, name, input, outcome, action.id);
+      action.status = "succeeded";
     }
   }
 };

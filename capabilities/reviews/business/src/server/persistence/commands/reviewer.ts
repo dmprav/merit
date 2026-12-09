@@ -1,14 +1,12 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { lockCaseRow, type LockedApplicationCase } from "@merit/applications/locks";
-import { encodeProvenanceColumns } from "@merit/auth/persistence";
 import { appUsers } from "@merit/auth/schema";
 import type { Transaction } from "@merit/db";
-import { actorProvenance, type Actor } from "@merit/identity";
+import type { Actor } from "@merit/identity";
 import { lockWorkspaceRow, lockGrantActor } from "@merit/organizations/locks";
 import { lockFundingRound } from "@merit/rounds/locks";
 
-import { reviewAuditActions } from "../../../domain/audit-actions";
 import type { ReviewerDraft } from "../../../domain/reviewer";
 import { readReviewerRecord } from "../reviewer-records";
 import {
@@ -17,8 +15,11 @@ import {
   reviewAssignments,
   reviewerCommandReceipts,
 } from "../reviewer-schema";
-import { reviewRequests, reviewStates } from "../schema";
-import { recordReviewAuditEvent } from "./audit-events";
+import { reviewRequests } from "../schema";
+import { cancelReviewerAssignments } from "./reviewer-events";
+
+export { updateParticipatingRequest } from "./participating-requests";
+export { recordReviewerEvent } from "./reviewer-events";
 
 export {
   queueReviewerInvitation,
@@ -157,66 +158,6 @@ export const reviewerAcceptanceWasCleared = async (tx: Transaction, assignmentId
   return last?.action === "clear_conflict";
 };
 
-const reviewerActions = {
-  invite: reviewAuditActions.reviewerInvited,
-  resend: reviewAuditActions.invitationRenewed,
-  accept: reviewAuditActions.reviewerAccepted,
-  decline: reviewAuditActions.reviewerDeclined,
-  report_conflict: reviewAuditActions.conflictReported,
-  clear_conflict: reviewAuditActions.conflictCleared,
-  cancel: reviewAuditActions.accessEnded,
-  reinstate: reviewAuditActions.reviewerReinstated,
-} as const;
-
-export const recordReviewerEvent = async (
-  tx: Transaction,
-  input: {
-    assignmentId: string;
-    actor: Actor;
-    name: string;
-    action: keyof typeof reviewerActions;
-    note?: string;
-    revision?: number;
-  },
-) => {
-  const record = await readReviewerRecord(tx, input.assignmentId);
-  if (!record) {
-    throw new Error("Reviewer assignment disappeared while recording its action");
-  }
-  await recordReviewAuditEvent(tx, {
-    organizationId: record.assignment.organizationId,
-    actor: {
-      userId: input.actor.userId,
-      name: input.name,
-      provenance: actorProvenance(input.actor),
-    },
-    action:
-      input.action === "decline" &&
-      record.assignment.status !== "invited" &&
-      record.assignment.acceptedAt
-        ? reviewAuditActions.reviewerWithdrawn
-        : reviewerActions[input.action],
-    target: {
-      type: "review_assignment",
-      id: input.assignmentId,
-      revision: input.revision ?? record.assignment.revision,
-      name: record.title,
-    },
-    context: {
-      roundId: record.criteriaRoundId,
-      applicationId: record.assignment.caseId,
-      assignmentId: input.assignmentId,
-    },
-    details: {
-      note: input.note ?? "",
-      requestId: record.assignment.requestId,
-      reviewer: record.reviewer,
-      applicationVersion: record.applicationVersion,
-      criteriaVersion: record.criteriaVersion,
-    },
-  });
-};
-
 export const recordReviewerReceipt = (
   tx: Transaction,
   input: Pick<
@@ -284,47 +225,6 @@ export const writeReviewerDraft = async (
   await writeDraftObservations(tx, id, changes.content.observations);
 };
 
-export const updateParticipatingRequest = async (
-  tx: Transaction,
-  {
-    caseId,
-    requestId,
-    status,
-    actor,
-    name,
-    cause,
-  }: {
-    caseId: string;
-    requestId: string;
-    status: "outstanding" | "cancelled";
-    actor: Actor;
-    name: string;
-    cause?: "application_withdrawn" | "round_ended";
-  },
-) => {
-  const closed = status !== "outstanding";
-  const provenance = closed ? encodeProvenanceColumns(actorProvenance(actor)) : null;
-  await tx
-    .update(reviewRequests)
-    .set({
-      status,
-      closedByUserId: closed ? actor.userId : null,
-      closedByName: closed ? name : null,
-      closedByRecordedAt: closed ? new Date() : null,
-      closedByProvenanceInterface: provenance?.interfaceValue ?? null,
-      closedByProvenanceClientId: provenance?.clientId ?? null,
-      closedCause: closed ? (cause ?? null) : null,
-    })
-    .where(and(eq(reviewRequests.caseId, caseId), eq(reviewRequests.id, requestId)));
-  await tx
-    .insert(reviewStates)
-    .values({ caseId, revision: 1 })
-    .onConflictDoUpdate({
-      target: reviewStates.caseId,
-      set: { revision: sql`${reviewStates.revision} + 1` },
-    });
-};
-
 export const createReviewerAssignment = async (
   tx: Transaction,
   values: typeof reviewAssignments.$inferInsert,
@@ -368,24 +268,6 @@ export const cancelParticipatingRequest = async (
 ) => {
   const assignment = await assignmentForRequest(tx, caseId, requestId);
   if (assignment && assignment.status !== "cancelled") {
-    await cancelReviewerAssignment(tx, assignment, actor, name);
+    await cancelReviewerAssignments(tx, [assignment.id], { actor, name });
   }
-};
-
-export const cancelReviewerAssignment = async (
-  tx: Transaction,
-  assignment: { id: string; revision: number },
-  actor: Actor,
-  name: string,
-) => {
-  await updateReviewerAssignment(tx, assignment.id, {
-    status: "cancelled",
-    revision: assignment.revision + 1,
-  });
-  await recordReviewerEvent(tx, {
-    assignmentId: assignment.id,
-    actor,
-    name,
-    action: "cancel",
-  });
 };

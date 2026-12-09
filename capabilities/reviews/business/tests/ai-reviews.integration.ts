@@ -1556,6 +1556,37 @@ it("cancels the run when consent withdrawal overlaps disabling the chat owner", 
   ]);
 });
 
+it("cancels the accepted run while another command holds its application lock", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup();
+
+  const bounded: DatabaseRunner = (use) =>
+    runtime((db) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '2s'`);
+        return use(tx);
+      }),
+    );
+
+  const { reviewer } = stub();
+  const service = createReviewService({ database: bounded, reviewer });
+  const request = { ...address, runId: randomUUID() };
+  expect(await service.startAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "queued" },
+  });
+  const holder = applicationHolder(database.client, address.publicId);
+  try {
+    await holder.hold();
+    expect(await service.cancelAiReviewRun(actor, request)).toMatchObject({
+      run: { state: "cancelled" },
+    });
+  } finally {
+    await holder.release();
+  }
+});
+
 it.for(["cancel", "withdraw consent", "remove manager role"] as const)(
   "discards a late answer when an administrator or manager chooses to %s",
   async (action, { aiReviewSetup, database }) => {

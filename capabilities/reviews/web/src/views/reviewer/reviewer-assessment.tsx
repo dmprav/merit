@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { decodeMoney } from "@merit/money";
@@ -29,17 +29,21 @@ import { ReviewerSubmitActions } from "./reviewer-submit-actions";
 /** The reviewer's own work: writing, amending, and reading what they submitted. */
 export const ReviewerAssessment = ({
   work,
+  heading,
+  writing,
+  retainedDraftRef,
   children,
 }: {
   work: ReviewerWork;
+  heading: RefObject<HTMLHeadingElement | null>;
+  writing: boolean;
+  retainedDraftRef: RefObject<HTMLElement | null>;
   children?: ReactNode;
 }) => {
   const { t } = useTranslation("reviewer");
   const { page } = work;
   const writingHelp = page.assessment ? "amendmentHelp" : "privacy";
-  const writing = work.canWrite && Boolean(work.draft) && (!page.assessment || work.amending);
   const form = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   useEventToast(work.submittedVersion, {
     tone: "success",
     message: t(work.submittedVersion > 1 ? "amended" : "submitted"),
@@ -80,7 +84,7 @@ export const ReviewerAssessment = ({
           {!writing && <ReviewerFeedback work={work} />}
           {writing ? <ReviewerDraftForm work={work} /> : <SubmittedAssessment work={work} />}
           <EarlierVersions page={page} />
-          <RetainedDraft work={work} heading={heading} />
+          <RetainedDraft work={work} heading={heading} noticeRef={retainedDraftRef} />
           {children}
         </Stack>
       </div>

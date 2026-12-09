@@ -17,7 +17,7 @@ import {
 import { auditEvents } from "@merit/audit/schema";
 import { sha256Hex } from "@merit/crypto";
 import type { Database } from "@merit/db";
-import { readDecisionChange, readDecisionStatesMap } from "@merit/decisions/scope";
+import { readDecisionChange, readDecisionHead } from "@merit/decisions/scope";
 import { authorizedWorkspaces } from "@merit/organizations/scope";
 import {
   readRecommendationChange,
@@ -327,7 +327,7 @@ const sectionReaders: Partial<Record<ApplicationContentInput["section"], Section
     optionalResult(await readRecommendationChange(db, caseRow.id, input.revision ?? -1)),
   decision: async (db, caseRow) => ({
     found: true,
-    value: (await readDecisionStatesMap(db, [caseRow.id])).get(caseRow.id)?.versions[0] ?? null,
+    value: (await readDecisionHead(db, caseRow.id)) ?? null,
   }),
   decision_change: async (db, caseRow, input) =>
     optionalResult(await readDecisionChange(db, caseRow.id, input.revision ?? -1)),

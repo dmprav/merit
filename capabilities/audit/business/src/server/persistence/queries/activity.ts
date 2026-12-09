@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import type { Database } from "@merit/db";
 
@@ -52,22 +52,25 @@ export const readActivityEvents = (
     .limit(filter.limit + 1);
 
 /** Latest recorded name per person, without accumulating every historical name. */
-export const readActivityPeople = (db: Database, organizationId: string, targetTypes: string[]) =>
-  db
-    .selectDistinctOn([auditEvents.actorUserId], {
-      userId: auditEvents.actorUserId,
-      name: auditEvents.actorName,
-    })
+export const readActivityPeople = (db: Database, organizationId: string, targetTypes: string[]) => {
+  const scope = and(
+    eq(auditEvents.organizationId, organizationId),
+    inArray(auditEvents.targetType, targetTypes),
+  );
+  const actors = db
+    .selectDistinct({ userId: auditEvents.actorUserId })
     .from(auditEvents)
-    .where(
-      and(
-        eq(auditEvents.organizationId, organizationId),
-        inArray(auditEvents.targetType, targetTypes),
-      ),
-    )
-    .orderBy(
-      auditEvents.actorUserId,
-      sql`${auditEvents.actorName} is null`,
-      desc(auditEvents.recordedAt),
-      desc(auditEvents.id),
-    );
+    .where(scope)
+    .as("activity_actors");
+  const latestName = db
+    .select({ name: auditEvents.actorName })
+    .from(auditEvents)
+    .where(and(scope, eq(auditEvents.actorUserId, actors.userId), isNotNull(auditEvents.actorName)))
+    .orderBy(desc(auditEvents.recordedAt), desc(auditEvents.id))
+    .limit(1)
+    .as("latest_activity_name");
+  return db
+    .select({ userId: actors.userId, name: latestName.name })
+    .from(actors)
+    .leftJoinLateral(latestName, sql`true`);
+};

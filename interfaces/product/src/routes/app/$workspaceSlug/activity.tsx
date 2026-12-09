@@ -64,9 +64,7 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/activity")({
         activityOptions(params.workspaceSlug, noActivityFilters),
       ),
     ),
-  staleTime: 0,
   gcTime: 0,
-  headers: () => ({ "Cache-Control": "private, no-store" }),
   head: ({ match: { context } }) =>
     grantWorkPageHead(context.locale, { navigation: "navigation.activity" }),
   component: WorkspaceActivityPage,

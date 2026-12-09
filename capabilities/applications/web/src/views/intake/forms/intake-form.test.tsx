@@ -1,11 +1,13 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { intakeContent } from "@merit/applications/domain";
 import { makeApplication } from "@merit/applications/testing/fixtures";
 import { createQueryClient } from "@merit/query";
+import { WorkflowRefreshRetryDelays } from "@merit/query/refresh";
 import { Toasts } from "@merit/ui/toast";
 
 import type { IntakeData } from "../../../contracts/intake";
@@ -13,6 +15,7 @@ import type { IntakeSection } from "../../../controllers/intake/intake-state";
 import { useApplicationIntake } from "../../../controllers/intake/use-application-intake";
 import { GrantmakingMessagesProvider } from "../../../testing/providers";
 import { GrantmakingDrafts } from "../../../testing/providers";
+import { ApplicationIntake } from "../intake-content";
 import { IntakeForm } from "./intake-form";
 
 vi.mock("@merit/contacts-web/contacts", () => ({
@@ -268,6 +271,37 @@ it("keeps invalid recovered amounts exact in the mounted form when conflicted", 
   expect(data.save).not.toHaveBeenCalled();
 });
 
+it.each([{ section: "details", field: "Staff summary" }, ...sections] as const)(
+  "focuses the retained $section draft when withdrawal removes the editor",
+  async ({ section, field }) => {
+    const { user, data, rerender } = renderForm(section);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByRole("textbox", { name: field });
+    await user.type(editor, " Unsaved edit.");
+    expect(editor).toHaveFocus();
+
+    rerender(
+      <Session
+        section={section}
+        data={data}
+        current={{
+          ...application,
+          withdrawal: {
+            withdrawnOn: "2026-11-14",
+            reason: "Withdrawn",
+            recorder: { name: "Dana", userId: "d", recordedAt: "2026-11-14" },
+          },
+        }}
+      />,
+    );
+
+    const notice = await screen.findByRole("region", { name: "Unsaved application edits" });
+    expect(notice).toHaveFocus();
+    await user.tab();
+    expect(within(notice).getByRole("button", { name: "Copy draft" })).toHaveFocus();
+  },
+);
+
 it("keeps focus unchanged when a conflict arrives while reading reference or editing", async () => {
   await conflictedForm("metadata", true);
   expect(screen.getByRole("alertdialog", { name: /This application changed/ })).toBeVisible();
@@ -309,6 +343,100 @@ it("keeps withdrawn application writing available to copy or discard", async () 
   expect(screen.getByRole("button", { name: "Copy draft" })).toBeEnabled();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(data.save).not.toHaveBeenCalled();
+});
+
+it("keeps the entered correction title editable through a failed refresh and retry", async () => {
+  const user = userEvent.setup();
+  const current = makeApplication({ title: "Lanterns", intakeStatus: "ready" });
+  let rejectRead!: (error: Error) => void;
+  const read = new Promise<void>((_, reject) => {
+    rejectRead = reject;
+  });
+  const refresh = vi
+    .fn<IntakeData["refresh"]>()
+    .mockReturnValueOnce(read)
+    .mockRejectedValue(new Error("Offline"));
+  const data: IntakeData = {
+    draftKey: "title-correction",
+    workspaceSlug: "alder",
+    publicId: current.id,
+    state: { revision: 1, history: [], workingRevision: null },
+    save: vi.fn<IntakeData["save"]>().mockResolvedValue({ status: "ok", revision: 2 }),
+    refresh,
+    refreshCurrent: vi.fn(),
+  };
+
+  const recordedTitle = (data: IntakeData) => (
+    <ApplicationIntake
+      application={current}
+      session={{
+        activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
+        data,
+        onDeleted: vi.fn(),
+      }}
+      onReveal={vi.fn()}
+    >
+      {(content) => (
+        <>
+          <h1>{content.title}</h1>
+          {content.evidence}
+        </>
+      )}
+    </ApplicationIntake>
+  );
+
+  const client = createQueryClient();
+  const { rerender } = render(recordedTitle(data), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <GrantmakingMessagesProvider>
+          <GrantmakingDrafts>
+            <WorkflowRefreshRetryDelays value={[0, 0]}>{children}</WorkflowRefreshRetryDelays>
+            <Toasts />
+          </GrantmakingDrafts>
+        </GrantmakingMessagesProvider>
+      </QueryClientProvider>
+    ),
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Lanterns" }));
+  const inline = screen.getByRole("textbox", { name: "Correct application title" });
+  await user.clear(inline);
+  await user.type(inline, "Harbor Lanterns{Enter}");
+
+  const title = await screen.findByRole("textbox", { name: "Project title" });
+  expect(title).toHaveValue("Harbor Lanterns");
+  expect(data.save).toHaveBeenCalledExactlyOnceWith(
+    { action: "start_revision", kind: "correction" },
+    1,
+  );
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+  await act(async () => rejectRead(new Error("Offline")));
+  const retry = await screen.findByRole("button", { name: "Refresh" });
+  expect(title).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  await user.type(title, " Festival");
+
+  refresh.mockImplementationOnce(async () => {
+    rerender(
+      recordedTitle({
+        ...data,
+        state: {
+          ...data.state,
+          revision: 2,
+          workingRevisionStart: 2,
+          workingRevision: { kind: "correction", reason: "", content: intakeContent(current) },
+        },
+      }),
+    );
+  });
+  await user.click(retry);
+
+  expect(screen.getByRole("textbox", { name: "Project title" })).toBe(title);
+  expect(title).toHaveValue("Harbor Lanterns Festival");
+  expect(screen.getByRole("button", { name: "Save working revision" })).toBeEnabled();
+  expect(data.save).toHaveBeenCalledOnce();
 });
 
 it("shows RetainedDraftNotice with copy/discard when the working revision disappears", async () => {

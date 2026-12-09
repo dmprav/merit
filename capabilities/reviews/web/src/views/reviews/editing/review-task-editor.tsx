@@ -121,7 +121,7 @@ const ReviewEditor = ({
   if (missingTarget) {
     return (
       <DialogContent label={t("retainedTitle")}>
-        <RetainedReview work={work} />
+        <RetainedReview work={work} autoFocus />
       </DialogContent>
     );
   }
@@ -153,10 +153,12 @@ const ReviewEditor = ({
 export const RetainedReview = ({
   work,
   ended = false,
+  autoFocus,
   onDiscard,
 }: {
   work: ReturnType<typeof useReview>;
   ended?: boolean;
+  autoFocus?: boolean;
   onDiscard?: () => void;
 }) => {
   const { t } = useTranslation("reviews");
@@ -168,6 +170,7 @@ export const RetainedReview = ({
   const text = retainedReviewText(draft.values, reviewer);
   return (
     <RetainedDraftNotice
+      autoFocus={autoFocus}
       title={t(ended ? "unsavedAssessment" : "retainedTitle")}
       message={t(ended ? "roundEndedDraft" : "assessmentUnavailable")}
       textToCopy={text}

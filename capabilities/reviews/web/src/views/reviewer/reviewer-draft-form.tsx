@@ -1,4 +1,4 @@
-import { type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { RetainedDraftNotice } from "@merit/forms";
@@ -203,13 +203,46 @@ const DraftFields = ({ fields }: { fields: ReturnType<typeof useDraftFields> }) 
   </DescriptionList>
 );
 
+/** The notice can already be visible when Refresh removes the focused feedback control. */
+export const useRetainedDraftFocus = (work: ReviewerWork, writing: boolean) => {
+  const notice = useRef<HTMLElement>(null);
+  const wasWriting = useRef(false);
+  const completedRefresh = useRef(0);
+  const [refreshAttempt, setRefreshAttempt] = useState(0);
+
+  useLayoutEffect(() => {
+    const closedEditor = wasWriting.current && !writing;
+    const refreshed = completedRefresh.current !== refreshAttempt;
+    wasWriting.current = writing;
+    completedRefresh.current = refreshAttempt;
+    if ((!closedEditor && !refreshed) || document.activeElement !== document.body) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body) {
+        notice.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [refreshAttempt, writing]);
+
+  const refresh = async () => {
+    await work.refresh();
+    setRefreshAttempt((attempt) => attempt + 1);
+  };
+
+  return { notice, refresh };
+};
+
 /** Retained after access ends so the reviewer can copy writing that never reached the server. */
 export const RetainedDraft = ({
   work,
   heading,
+  noticeRef,
 }: {
   work: ReviewerWork;
-  heading?: RefObject<HTMLHeadingElement | null>;
+  heading: RefObject<HTMLHeadingElement | null>;
+  noticeRef: RefObject<HTMLElement | null>;
 }) => {
   const { t } = useTranslation("reviewer");
   const fields = useDraftFields(work.draft);
@@ -219,6 +252,7 @@ export const RetainedDraft = ({
 
   return (
     <RetainedDraftNotice
+      ref={noticeRef}
       title={t("unsavedAssessment")}
       message={t("retainedDraft")}
       copyFailedLabel={t("copyFailed")}
@@ -229,7 +263,7 @@ export const RetainedDraft = ({
       isDisabled={work.busy}
       onDiscard={() => {
         work.discardRetainedDraft();
-        heading?.current?.focus();
+        heading.current?.focus();
       }}
     >
       <DraftFields fields={fields} />

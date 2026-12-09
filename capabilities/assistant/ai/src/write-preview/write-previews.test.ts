@@ -1,5 +1,7 @@
 import { assert, expect, it, vi } from "vite-plus/test";
 
+import type { ReviewerSummary } from "@merit/reviews/api";
+
 import { testAssistantOperations } from "../../tests/operations";
 import { createAssistantCatalog, type AssistantOperations } from "../catalog";
 
@@ -11,6 +13,9 @@ const commandId = "00000000-0000-4000-a000-000000000002";
 const contactId = "00000000-0000-4000-a000-000000000003";
 const assignmentId = "00000000-0000-4000-a000-000000000004";
 const assessmentId = "00000000-0000-4000-a000-000000000005";
+const otherAssignmentId = "00000000-0000-4000-a000-000000000006";
+const closureToken = "a".repeat(64);
+const endedAt = "2026-10-01T12:00:00.000Z";
 const fingerprint = "f".repeat(32);
 const title = "Community meals";
 const details = { name: "Jo", email: "jo@example.test", affiliation: "" };
@@ -23,9 +28,22 @@ const reasoning = {
 };
 const reviewerDraft = { ...reasoning, note: "" };
 const assessmentContent = { ...reasoning, applicationVersion: 8, criteriaVersion: 9, date: null };
-const amount = { currency: "EUR", minorUnits: "4000" };
+const amount = { currency: "EUR", minorUnits: "4000" } as const;
 
-const setup = (withoutDraft = false) => {
+type ClosureRead = Awaited<ReturnType<AssistantOperations["roundClosure"]["readRoundClosure"]>>;
+
+type PreviewFixtures = {
+  withoutDraft?: boolean;
+  application?: { withdrawn?: boolean; roundEndedAt?: string; decisionOutcome?: "Fund" };
+  roundClosure?: Partial<Extract<ClosureRead, { status: "ok" }>["summary"]>;
+  reviewRequest?: { status: "cancelled" };
+  contact?: { archived: boolean };
+  assignment?: Partial<
+    Pick<ReviewerSummary, "hasSubmitted" | "managerEmail" | "notification" | "status">
+  >;
+};
+
+const setup = (fixtures: PreviewFixtures = {}) => {
   const ops = testAssistantOperations();
   const readWorkspace = vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue({
     id: "alder-id",
@@ -47,17 +65,19 @@ const setup = (withoutDraft = false) => {
   vi.mocked(ops.roundClosure.readRoundClosure).mockResolvedValue({
     status: "ok",
     summary: {
-      token: "a".repeat(64),
+      token: closureToken,
       funded: 1,
       declined: 0,
-      committed: { currency: "EUR", minorUnits: "4000" },
+      committed: amount,
       outstandingReviews: 2,
       unresolved: [],
       endedAt: null,
       endedBy: null,
       conditionsConfirmed: [],
+      ...fixtures.roundClosure,
     },
   });
+  const outcome = fixtures.application?.decisionOutcome ?? "Fund with conditions";
   vi.mocked(ops.grantmaking.readApplication, partial).mockResolvedValue({
     status: "ok",
     application: {
@@ -67,12 +87,14 @@ const setup = (withoutDraft = false) => {
       reviewRevision: 3,
       recommendationRevision: 4,
       decisionRevision: 5,
+      withdrawn: fixtures.application?.withdrawn ?? false,
+      roundEndedAt: fixtures.application?.roundEndedAt ?? null,
       decision: {
         revision: 5,
         decision: {
-          outcome: "Fund with conditions",
-          conditions: "Signed venue agreement",
-          amount: { minorUnits: "4000", currency: "EUR" },
+          outcome,
+          conditions: outcome === "Fund with conditions" ? "Signed venue agreement" : "",
+          amount,
         },
       },
       applicationVersion: 8,
@@ -81,11 +103,18 @@ const setup = (withoutDraft = false) => {
   });
   vi.mocked(ops.applicationRecords.readWorkingRevision, partial).mockResolvedValue({
     status: "ok",
-    value: { draft: withoutDraft ? null : { ...draft, kind: "revision" }, fingerprint },
+    value: { draft: fixtures.withoutDraft ? null : { ...draft, kind: "revision" }, fingerprint },
   });
   vi.mocked(ops.applicationRecords.readReviewRequest).mockResolvedValue({
     status: "ok",
-    value: { id: requestId, contactId, status: "outstanding", reviewer: details.name, fingerprint },
+    value: {
+      id: requestId,
+      contactId,
+      status: "outstanding",
+      reviewer: details.name,
+      fingerprint,
+      ...fixtures.reviewRequest,
+    },
   });
   vi.mocked(ops.applicationRecords.readAssessmentVersion).mockResolvedValue({
     status: "ok",
@@ -93,7 +122,7 @@ const setup = (withoutDraft = false) => {
   });
   vi.mocked(ops.contacts.getContact).mockResolvedValue({
     status: "ok",
-    contact: { contactId, ...details, contactRevision: 6, archived: false },
+    contact: { contactId, ...details, contactRevision: 6, archived: false, ...fixtures.contact },
   });
   const assignment = {
     id: assignmentId,
@@ -106,7 +135,7 @@ const setup = (withoutDraft = false) => {
   } as const;
   vi.mocked(ops.managerAssignments.forApplication, partial).mockResolvedValue({
     status: "ok",
-    value: [assignment],
+    value: [{ ...assignment, ...fixtures.assignment }],
   });
   vi.mocked(ops.applicationRecords.readWithdrawalReviews).mockResolvedValue({
     status: "ok",
@@ -157,7 +186,7 @@ const writes = {
   edit_funding_round: example({ roundId, change: { section: "details", title } }, [round], {
     expectedPreparationRevision: 1,
   }),
-  end_funding_round: example({ roundId, expectedToken: "a".repeat(64) }, [round]),
+  end_funding_round: example({ roundId, expectedToken: closureToken }, [round]),
   confirm_decision_conditions: example({ applicationId, expectedDecisionRevision: 5 }, [
     record("application", applicationId, "5"),
   ]),
@@ -282,6 +311,20 @@ it("exercises every write advertised by the workspace assistant", async () => {
   );
 });
 
+const stalePrecondition = (value: unknown) => {
+  if (typeof value === "number") {
+    return value + 1;
+  }
+  if (typeof value === "string") {
+    const first = value.startsWith("a") ? "b" : "a";
+    return first + value.slice(1);
+  }
+  assert(
+    value && typeof value === "object" && "version" in value && typeof value.version === "number",
+  );
+  return { ...value, version: value.version + 1 };
+};
+
 it.each(Object.entries(writes))(
   "binds %s to its affected records and revisions",
   async (name, { input, targets, addedRevisions }) => {
@@ -294,8 +337,8 @@ it.each(Object.entries(writes))(
     const bound = { ...input, workspaceSlug, ...addedRevisions };
     expect(preview.input).toEqual(bound);
     for (const [key, value] of Object.entries(bound)) {
-      if (key.startsWith("expected") && typeof value === "number") {
-        const stale = await catalog.preview(name, { ...input, [key]: value + 1 });
+      if (key.startsWith("expected")) {
+        const stale = await catalog.preview(name, { ...input, [key]: stalePrecondition(value) });
         expect(stale.result.status, key).toBe("conflict");
         expect(stale.preview).toBeUndefined();
       }
@@ -319,8 +362,105 @@ it.each(["save_reviewer_draft", "submit_reviewer_assessment"] as const)(
 it.each(["publish_application_revision", "discard_application_revision"])(
   "refuses to preview %s when the application has no working revision",
   async (name) => {
-    const { result, preview } = await setup(true).preview(name, intakeInput);
+    const { result, preview } = await setup({ withoutDraft: true }).preview(name, intakeInput);
     expect(result.status).toBe("conflict");
     expect(preview).toBeUndefined();
+  },
+);
+
+it("rebases a changed round closure token when refreshing the approval preview", async () => {
+  const token = "b".repeat(64);
+  const { result, preview } = await setup({ roundClosure: { token } }).preview(
+    "end_funding_round",
+    writes.end_funding_round.input,
+    "refresh",
+  );
+
+  expect(result.status).toBe("ok");
+  expect(preview?.input.expectedToken).toBe(token);
+});
+
+const refusals: {
+  name: keyof typeof writes;
+  reason: string;
+  fixtures?: PreviewFixtures;
+  input?: Record<string, unknown>;
+  status: string;
+}[] = [
+  {
+    name: "confirm_decision_conditions",
+    reason: "the application was withdrawn",
+    fixtures: { application: { withdrawn: true } },
+    status: "unavailable",
+  },
+  {
+    name: "confirm_decision_conditions",
+    reason: "the application's round has ended",
+    fixtures: { application: { roundEndedAt: endedAt } },
+    status: "unavailable",
+  },
+  {
+    name: "confirm_decision_conditions",
+    reason: "the decision has no conditions",
+    fixtures: { application: { decisionOutcome: "Fund" } },
+    status: "unavailable",
+  },
+  {
+    name: "end_funding_round",
+    reason: "the round has already ended",
+    fixtures: { roundClosure: { endedAt, endedBy: "Jo" } },
+    status: "ended",
+  },
+  {
+    name: "end_funding_round",
+    reason: "the round has an unresolved application",
+    fixtures: {
+      roundClosure: {
+        unresolved: [{ publicId: applicationId, title, reason: "undecided", decisionRevision: 0 }],
+      },
+    },
+    status: "unresolved",
+  },
+  {
+    name: "invite_reviewer",
+    reason: "the review request was cancelled",
+    fixtures: { reviewRequest: { status: "cancelled" } },
+    status: "conflict",
+  },
+  {
+    name: "invite_reviewer",
+    reason: "the reviewer contact is archived",
+    fixtures: { contact: { archived: true } },
+    status: "invalid",
+  },
+  {
+    name: "manage_reviewer_assignment",
+    reason: "the assignment belongs to another application",
+    input: { assignmentId: otherAssignmentId },
+    status: "not_found",
+  },
+  {
+    name: "manage_reviewer_assignment",
+    reason: "the submission email was already sent",
+    fixtures: {
+      assignment: {
+        status: "submitted",
+        hasSubmitted: true,
+        notification: "sent",
+        managerEmail: "manager@example.test",
+      },
+    },
+    input: { action: "retry_notification" },
+    status: "conflict",
+  },
+];
+
+it.each(refusals)(
+  "refuses to preview $name when $reason",
+  async ({ name, fixtures, input, status }) => {
+    const receipt = setup(fixtures).preview(name, { ...writes[name].input, ...input });
+
+    await expect(receipt).resolves.toMatchObject({ result: { status } });
+    expect((await receipt).preview).toBeUndefined();
   },
 );

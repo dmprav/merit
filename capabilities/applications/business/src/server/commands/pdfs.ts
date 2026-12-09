@@ -1,6 +1,6 @@
 import type { Database, Transaction } from "@merit/db";
 import type { Actor } from "@merit/identity";
-import { writeWorkspace } from "@merit/organizations/transactions";
+import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 import { lockPreparationRoundAccess } from "@merit/rounds/locks";
 import type { FileReference } from "@merit/storage";
 
@@ -11,6 +11,11 @@ import {
   type ApplicationPdf,
   type PdfSample,
 } from "../../domain/pdf";
+import {
+  findCasePdfReference,
+  readPdfCaseAccess,
+  readPdfRoundUploadAccess,
+} from "../persistence/application-pdf";
 import { findLockedIntakeApplication } from "../persistence/commands/intake";
 import { lockApplicationCase } from "../persistence/commands/locks";
 import {
@@ -18,8 +23,8 @@ import {
   discardOwnedStagedPdf,
   findStagedSamplePdf,
   insertApplicationPdf,
+  lockStagedApplicationPdfs,
 } from "../persistence/commands/pdfs";
-import { findCasePdfReference } from "../persistence/projections";
 
 type Target = { workspaceSlug: string } & ({ applicationId: string } | { roundId: string });
 
@@ -57,12 +62,13 @@ const uploadTarget = async (tx: Transaction, actor: Actor, target: Target) => {
 };
 
 export const applicationPdfUploadAccess = (db: Database, actor: Actor, target: Target) =>
-  writeWorkspace(
-    db,
-    actor.userId,
-    target.workspaceSlug,
-    async (tx) => (await uploadTarget(tx, actor, target))?.kind ?? null,
-  );
+  readWorkspace(db, actor.userId, target.workspaceSlug, async (tx) => {
+    if ("roundId" in target) {
+      return readPdfRoundUploadAccess(tx, { userId: actor.userId, ...target });
+    }
+    const access = await readPdfCaseAccess(tx, { userId: actor.userId, ...target });
+    return access?.canUpload ? access.kind : null;
+  });
 
 export type StagedApplicationPdf =
   | { filename: string; reference: FileReference }
@@ -86,6 +92,7 @@ export const registerApplicationPdf = (
     if (!scope || (scope.kind === "demo") !== (sample !== null)) {
       return { status: "unavailable" };
     }
+    await lockStagedApplicationPdfs(tx, scope.organizationId);
     const stagedFor = {
       organizationId: scope.organizationId,
       roundId: scope.roundId,
@@ -141,10 +148,7 @@ export const readManagerApplicationPdf = (
   actor: Actor,
   target: { workspaceSlug: string; applicationId: string; id: string },
 ) =>
-  writeWorkspace(db, actor.userId, target.workspaceSlug, async (tx) => {
-    const locked = await lockApplicationCase(tx, actor.userId, {
-      workspaceSlug: target.workspaceSlug,
-      publicId: target.applicationId,
-    });
-    return locked ? findCasePdfReference(tx, locked.caseId, target.id, actor.userId) : null;
+  readWorkspace(db, actor.userId, target.workspaceSlug, async (tx) => {
+    const access = await readPdfCaseAccess(tx, { userId: actor.userId, ...target });
+    return access ? findCasePdfReference(tx, access.caseId, target.id, actor.userId) : null;
   });

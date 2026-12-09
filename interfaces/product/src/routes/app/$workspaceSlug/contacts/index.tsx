@@ -48,9 +48,7 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/contacts/")({
   validateSearch: contactsSearch,
   loader: ({ params, context }) =>
     context.queryClient.fetchQuery(contactsOptions(params.workspaceSlug)),
-  staleTime: 0,
   gcTime: 0,
-  headers: () => ({ "Cache-Control": "private, no-store" }),
   head: ({ match: { context } }) => {
     const t = webTranslator(context.locale);
     return { meta: [{ title: t("common:pageTitle", { title: t("contacts:contacts") }) }] };

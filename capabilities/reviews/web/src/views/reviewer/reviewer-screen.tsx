@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -41,6 +41,7 @@ import { Text } from "@merit/ui/text";
 import type { ReviewerData } from "../../contracts/reviewer";
 import { useReviewer, type ReviewerSession } from "../../controllers/reviewer/use-reviewer";
 import { ReviewerAssessment } from "./reviewer-assessment";
+import { useRetainedDraftFocus } from "./reviewer-draft-form";
 import { type ReviewerWork } from "./reviewer-feedback";
 import { ReviewerParticipation } from "./reviewer-participation";
 import styles from "./reviewer.module.css";
@@ -64,13 +65,18 @@ export const ReviewerScreen = ({
   const work = useReviewer(initial, data, onDirtyChange, session);
   const { page } = work;
   const assignment = page.assignment;
-  const report = useConflictReport(work);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const report = useConflictReport(work, heading);
   const retainedReport = !report.open && report.retained;
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const expired = isInvitationExpired(assignment);
   // Reviews returns material only to a reviewer who may read it, including after withdrawal.
   const material = work.error === "accessLost" ? null : page.material;
   const errorKey = work.error;
+  const writing =
+    work.canWrite && Boolean(material && work.draft) && (!page.assessment || work.amending);
+  const { notice: retainedDraftRef, refresh } = useRetainedDraftFocus(work, writing);
+  const task = { ...work, refresh };
 
   return (
     <>
@@ -87,7 +93,14 @@ export const ReviewerScreen = ({
           toReferenceLabel={t("toMaterial")}
         >
           <ReviewerReference page={page} material={material} reference={reference} />
-          <ReviewerAssessment work={work}>{retainedReport}</ReviewerAssessment>
+          <ReviewerAssessment
+            work={task}
+            heading={heading}
+            writing={writing}
+            retainedDraftRef={retainedDraftRef}
+          >
+            {retainedReport}
+          </ReviewerAssessment>
         </ReferenceWorkspace>
       ) : (
         <div
@@ -97,8 +110,10 @@ export const ReviewerScreen = ({
           aria-label={t("assignment")}
         >
           <ReviewerParticipation
-            work={work}
+            work={task}
+            heading={heading}
             retainedReport={retainedReport}
+            retainedDraftRef={retainedDraftRef}
             expired={expired}
             onDecline={() => setWithdrawOpen(true)}
             onConflict={() => report.setOpen(true)}
@@ -289,7 +304,7 @@ const ReviewerHeader = ({
   );
 };
 
-const useConflictReport = (work: ReviewerWork) => {
+const useConflictReport = (work: ReviewerWork, heading: RefObject<HTMLHeadingElement | null>) => {
   const { t } = useTranslation("reviewer");
   const [open, setOpen] = useState(false);
   const { form, submission } = useForm({
@@ -315,7 +330,11 @@ const useConflictReport = (work: ReviewerWork) => {
             textToCopy={note}
             onDiscard={() => {
               form.reset();
-              setOpen(false);
+              if (open) {
+                setOpen(false);
+              } else {
+                heading.current?.focus();
+              }
             }}
           >
             {note}

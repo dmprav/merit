@@ -2,10 +2,14 @@ import { sql } from "drizzle-orm";
 import { assert, describe, expect } from "vite-plus/test";
 
 import { removeDemoAudit } from "@merit/audit/server/demo";
-import { readWorkspaceActivity, readAuditHistory } from "@merit/audit/server/read";
+import { readWorkspaceActivity as readActivity, readAuditHistory } from "@merit/audit/server/read";
+import { readTransaction, type Database } from "@merit/db";
 import { databaseTest } from "@merit/test-support/database";
 
 import { recordAuditEvent } from "../src/server/integrations";
+
+const readWorkspaceActivity = (db: Database, input: Parameters<typeof readActivity>[1]) =>
+  readTransaction(db, (tx) => readActivity(tx, input));
 
 // Events reference existing workspaces and people. Seed them directly so the audit
 // store stays independent of the capabilities that own them.
