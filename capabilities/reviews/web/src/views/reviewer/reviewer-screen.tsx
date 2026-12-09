@@ -11,6 +11,7 @@ import { useFormat } from "@merit/i18n/format";
 import { decodeMoney } from "@merit/money";
 import type { ReviewerPage } from "@merit/reviews/api";
 import { isInvitationExpired } from "@merit/reviews/domain";
+import { CriteriaEntries } from "@merit/rounds-web/preparation";
 import { ActionMenu } from "@merit/ui/action-menu";
 import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
@@ -196,24 +197,7 @@ const ReviewerReference = ({
         >
           <Stack gap={4}>
             {assignment.criteriaChanged && <Notice tone="warning">{t("changed")}</Notice>}
-            {page.criteria?.length ? (
-              <Stack as="dl" gap={3}>
-                {page.criteria.map((criterion, index) => (
-                  <Stack key={index} gap={1}>
-                    <dt>
-                      <Reading>
-                        <Text variant="emphasis">{criterion.title}</Text>
-                      </Reading>
-                    </dt>
-                    {criterion.description && (
-                      <dd>
-                        <Reading as="p">{criterion.description}</Reading>
-                      </dd>
-                    )}
-                  </Stack>
-                ))}
-              </Stack>
-            ) : null}
+            {page.criteria?.length ? <CriteriaEntries criteria={page.criteria} /> : null}
           </Stack>
         </Section>
       </div>

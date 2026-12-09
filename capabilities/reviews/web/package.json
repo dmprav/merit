@@ -29,6 +29,7 @@
     "@merit/query": "workspace:*",
     "@merit/reviews": "workspace:*",
     "@merit/rounds": "workspace:*",
+    "@merit/rounds-web": "workspace:*",
     "@merit/ui": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "i18next": "catalog:",
