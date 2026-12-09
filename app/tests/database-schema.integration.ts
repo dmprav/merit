@@ -164,6 +164,40 @@ it("indexes every foreign key with a leading non-partial index and avoids duplic
   expect(duplicateParentForeignKeys.rows).toEqual([]);
 });
 
+it("anchors case and round pairs with one foreign key to application_cases", async ({
+  database,
+}) => {
+  const { rows } = await database.client.query<{ table_name: string; round_column: string }>(`
+    SELECT c.relname AS table_name, round_col.attname AS round_column
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute case_col ON case_col.attrelid = c.oid AND case_col.attname = 'case_id'
+    JOIN pg_attribute round_col ON round_col.attrelid = c.oid
+      AND round_col.attname IN ('round_id', 'criteria_round_id')
+    WHERE n.nspname = 'public'
+      AND c.relkind = 'r'
+      AND c.oid <> 'public.application_cases'::regclass
+      AND NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint fk
+        WHERE fk.conrelid = c.oid
+          AND fk.confrelid = 'public.application_cases'::regclass
+          AND fk.contype = 'f'
+          AND case_col.attnum = ANY(fk.conkey)
+          AND round_col.attnum = ANY(fk.conkey)
+      )
+    ORDER BY c.relname, round_col.attname
+  `);
+
+  const allowedUnanchoredPairs = [
+    // Audit context IDs preserve history after live records are deleted.
+    { table_name: "audit_events", round_column: "round_id" },
+    // Navigation pins point to exactly one round, case, or assignment.
+    { table_name: "grant_navigation_pins", round_column: "round_id" },
+  ];
+  expect(rows).toEqual(allowedUnanchoredPairs);
+});
+
 it("enforces SQL CHECK constraints on status, kind, role, and delivery columns", async ({
   database,
 }) => {
