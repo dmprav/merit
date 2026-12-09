@@ -127,10 +127,16 @@ it("expires Undo if the server detects a newer revision first", async () => {
   data.selectContact.mockResolvedValueOnce({ status: "conflict" });
   await act(() => result.current.undoSelection());
 
-  expect(data.selectContact).toHaveBeenLastCalledWith("original", 4);
+  expect(data.selectContact).toHaveBeenLastCalledWith("original", 4, {
+    requireCurrentRevision: true,
+  });
+  expect(data.refreshCurrent).toHaveBeenCalledOnce();
   expect(result.current.failure).toEqual({ status: "conflict" });
   expect(result.current.canUndo).toBe(false);
   expect(result.current.saved).toBe(1);
+
+  await act(() => result.current.undoSelection());
+  expect(data.selectContact).toHaveBeenCalledTimes(2);
 });
 
 it("can undo a committed selection before refreshed props arrive and clears Undo after success", async () => {
@@ -141,7 +147,9 @@ it("can undo a committed selection before refreshed props arrive and clears Undo
 
   await act(() => result.current.undoSelection());
 
-  expect(data.selectContact).toHaveBeenLastCalledWith("original", 4);
+  expect(data.selectContact).toHaveBeenLastCalledWith("original", 4, {
+    requireCurrentRevision: true,
+  });
   expect(result.current.saved).toBe(2);
   expect(result.current.canUndo).toBe(false);
   expect(result.current.refreshError).toBeNull();

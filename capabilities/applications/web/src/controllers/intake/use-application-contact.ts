@@ -64,8 +64,10 @@ const useContactSelection = (
   const read = useContactRefresh(data, revision);
   const { needsRead, refresh } = read;
   const mutation = useMutation({
-    mutationFn: ({ contactId, revision }: { contactId: string | null; revision: number }) =>
-      data.selectContact(contactId, revision),
+    mutationFn: (input: { contactId: string | null; revision: number; undo: boolean }) =>
+      input.undo
+        ? data.selectContact(input.contactId, input.revision, { requireCurrentRevision: true })
+        : data.selectContact(input.contactId, input.revision),
   });
 
   const save = (selected: string | null, expectedRevision: number, action: "select" | "undo") =>
@@ -74,7 +76,8 @@ const useContactSelection = (
         await refresh("read");
         return;
       }
-      if (action === "select" && selected === contactId) {
+      const isUndo = action === "undo";
+      if (!isUndo && selected === contactId) {
         onSelected();
         return;
       }
@@ -85,6 +88,7 @@ const useContactSelection = (
         const result = await mutation.mutateAsync({
           contactId: selected,
           revision: expectedRevision,
+          undo: isUndo,
         });
         if (result.status !== "ok") {
           setFailure(result);
@@ -93,14 +97,14 @@ const useContactSelection = (
             (result.status === "invalid" && result.error === "round_ended")
           ) {
             read.reject(expectedRevision);
-            if (action === "undo") {
+            if (isUndo) {
               setUndo(null);
             }
             await refresh("read");
           }
         } else {
           read.clearRejection();
-          setUndo(action === "undo" ? null : { contactId, revision: result.revision });
+          setUndo(isUndo ? null : { contactId, revision: result.revision });
           setSaved((value) => value + 1);
           onSelected();
 

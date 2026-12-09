@@ -141,6 +141,16 @@ describe("intake command requests", () => {
     ).toBe(true);
   });
 
+  it("requires a revision only for contact selections that opt into a revision check", () => {
+    const selection = { ...address, contactId: null };
+    expect(selectContactRequestSchema.safeParse(selection).success).toBe(true);
+    const undo = { ...selection, requireCurrentRevision: true };
+    expect(selectContactRequestSchema.safeParse(undo).success).toBe(false);
+    expect(selectContactRequestSchema.safeParse({ ...undo, expectedRevision: 0 }).success).toBe(
+      true,
+    );
+  });
+
   it("accepts clearing the application contact but rejects an empty contact identity", () => {
     const selection = { ...address, expectedRevision: 0 };
 

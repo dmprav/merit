@@ -20,8 +20,14 @@ export const createIntakeData = (
     state,
     save: (change, revision) =>
       source.editApplication({ workspaceSlug, publicId, change, expectedRevision: revision }),
-    selectContact: (contactId, revision) =>
-      source.selectContact({ workspaceSlug, publicId, expectedRevision: revision, contactId }),
+    selectContact: (contactId, revision, options) =>
+      source.selectContact({
+        workspaceSlug,
+        publicId,
+        expectedRevision: revision,
+        contactId,
+        ...(options?.requireCurrentRevision ? { requireCurrentRevision: true } : {}),
+      }),
     refresh: () =>
       client.invalidateQueries({ queryKey: source.grantWorkScope }, { throwOnError: true }),
     refreshCurrent: () =>
