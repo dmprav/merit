@@ -232,6 +232,7 @@ it("installs the declared constraints and indexes in the baseline", async ({ dat
     reviewRequests,
     assessments,
     assessmentVersions,
+    fundingRounds,
   ];
   const declared = tables.flatMap((table) => {
     const config = getTableConfig(table);

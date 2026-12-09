@@ -17,7 +17,7 @@ const schemaMetadata = (json: string) =>
     objectEntries(JSON.parse(json)).filter(([key]) => !["id", "prevId", "_meta"].includes(key)),
   );
 
-const checkSchema = async () => {
+export const checkSchema = async () => {
   const root = resolve(import.meta.dirname, "..");
   assert(config.schema && config.out, "Configure Drizzle schema files and migration output");
   const metadataDir = resolve(root, config.out, "meta");
