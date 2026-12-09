@@ -45,7 +45,7 @@ export type AssistantPolicy<Name extends WorkspaceToolName> = {
   preview: WritePreview<ToolInput<Name>> | null;
   description?: string;
   workspaceDiscovery?: true;
-  generatedId?: keyof ToolInput<Name> & string;
+  generatedId?: { key: keyof ToolInput<Name> & string; retry: "keep" | "mint" };
   reviewRun?: { read: ReviewRunOperation<Name>; cancel: ReviewRunOperation<Name> };
   onSuccess?: (
     input: ToolInput<Name>,
@@ -70,12 +70,12 @@ const providerDefinition = <Name extends WorkspaceToolName>(
   tool: ActorTool<Name>,
   policy: AssistantPolicy<Name>,
 ) => {
-  const { generatedId } = policy;
+  const generatedKey = policy.generatedId?.key;
   const schema = z.toJSONSchema(tool.inputSchema, { io: "input", unrepresentable: "any" });
   const properties = { ...schema.properties };
   delete properties.workspaceSlug;
-  if (generatedId) {
-    delete properties[generatedId];
+  if (generatedKey) {
+    delete properties[generatedKey];
   }
   return {
     name: tool.name,
@@ -83,7 +83,7 @@ const providerDefinition = <Name extends WorkspaceToolName>(
     inputSchema: {
       ...schema,
       properties,
-      required: schema.required?.filter((key) => key !== "workspaceSlug" && key !== generatedId),
+      required: schema.required?.filter((key) => key !== "workspaceSlug" && key !== generatedKey),
     },
     write: policy.preview !== null,
   };
@@ -109,9 +109,11 @@ const resolveInput = async <Name extends WorkspaceToolName>(
   if (
     source !== "observe" &&
     generatedId &&
-    (source !== "refresh" || bound[generatedId] === undefined)
+    (source === "model" ||
+      (source === "retry" && generatedId.retry === "mint") ||
+      bound[generatedId.key] === undefined)
   ) {
-    bound[generatedId] = crypto.randomUUID();
+    bound[generatedId.key] = crypto.randomUUID();
   }
   const parsed = tool.inputSchema.safeParse(bound);
   if (!parsed.success) {

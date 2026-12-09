@@ -48,9 +48,24 @@ export const assistantPolicy = {
   cancel_review_request: write("grants", application("reviewRevision", cancelReviewPreview)),
   confirm_decision_conditions: write("grants", confirmConditions),
   correct_assessment: write("grants", application("reviewRevision", correctAssessmentPreview)),
-  create_application: write("grants", round(false), proposed("application")),
-  create_contact: { ...write("grants", newContact), project: evidence.contactResult },
-  create_funding_round: write("grants", proposed("round")),
+  create_application: {
+    ...write("grants", round(false), proposed("application")),
+    generatedId: { key: "requestId", retry: "keep" },
+    description:
+      "Propose partial application intake in roundId. Requested amount is a decimal EUR string. Leave it blank if unknown. Assign each initial answer a questionId UUID and reuse it on retry.",
+  },
+  create_contact: {
+    ...write("grants", newContact),
+    project: evidence.contactResult,
+    generatedId: { key: "contactId", retry: "keep" },
+    description: "Propose a new shared contact.",
+  },
+  create_funding_round: {
+    ...write("grants", proposed("round")),
+    generatedId: { key: "requestId", retry: "keep" },
+    description:
+      "Propose a funding round. Budget is an optional decimal EUR string. Supply budgetReason with the initial budget to record its reason in budget history. Use purpose for the round's grantmaking aims.",
+  },
   delete_application: write("grants", intake),
   delete_funding_round: changeRound,
   discard_application_revision: changeWorkingRevision,
@@ -125,7 +140,7 @@ export const assistantPolicy = {
   run_ai_review: {
     ...write("grants", application("material", aiReviewPreview)),
     project: evidence.acceptedRun,
-    generatedId: "runId",
+    generatedId: { key: "runId", retry: "mint" },
     reviewRun: { read: readReviewOutcome, cancel: cancelReviewOutcome },
     description:
       "Propose an AI review of this application's material against its round criteria. The manager approves the preview before Merit sends the material. The assistant reports the completed review in this conversation.",
