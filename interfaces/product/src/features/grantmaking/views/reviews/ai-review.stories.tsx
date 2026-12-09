@@ -142,7 +142,7 @@ export const Failed: Story = {
 
 export const RateLimitedDuringRun: Story = {
   beforeEach: () => {
-    mocked(startAiReviewRun).mockResolvedValueOnce({
+    mocked(startAiReviewRun).mockResolvedValue({
       status: "not_available",
       availability: "rate_limited",
       retryAt: "2027-01-19T02:30:00Z",
@@ -157,6 +157,7 @@ export const RateLimitedDuringRun: Story = {
     await expect(explanation).not.toHaveTextContent(/prepared review/);
     await expect(explanation).toHaveFocus();
     await expect(section.queryByRole("button", { name: /Run/ })).not.toBeInTheDocument();
+    await expect(section.getByRole("button", { name: "Refresh" })).toBeEnabled();
   },
 };
 
@@ -170,12 +171,13 @@ export const RateLimitedWithPreparedReview: Story = {
       /Merit AI has reached its shared limit\. Live reviews can resume from .* onward\. The prepared review above is unchanged\./,
     );
     await expect(section.getByRole("button", { name: /Merit AI/ })).toBeVisible();
+    await expect(section.getByRole("button", { name: "Refresh" })).toBeEnabled();
   },
 };
 
 export const TooLargeDuringRun: Story = {
   beforeEach: () => {
-    mocked(startAiReviewRun).mockResolvedValueOnce({
+    mocked(startAiReviewRun).mockResolvedValue({
       status: "not_available",
       availability: "too_large",
     });
@@ -187,6 +189,15 @@ export const TooLargeDuringRun: Story = {
     await expect(explanation).toHaveTextContent(/Nothing was sent/);
     await expect(explanation).toHaveFocus();
     await expect(section.queryByRole("button", { name: /Run/ })).not.toBeInTheDocument();
+
+    await context.userEvent.tab();
+    await expect(section.getByRole("button", { name: "Refresh" })).toHaveFocus();
+    await context.userEvent.keyboard("{Enter}");
+    await expect(await section.findByRole("button", { name: "Run AI review" })).toHaveFocus();
+
+    await context.userEvent.keyboard("{Enter}");
+    await expect(await section.findByRole("status")).toHaveTextContent(/too long to review/);
+    await expect(section.getByRole("button", { name: "Refresh" })).toBeEnabled();
   },
 };
 

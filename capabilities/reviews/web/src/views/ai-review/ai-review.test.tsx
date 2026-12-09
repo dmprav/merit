@@ -307,6 +307,80 @@ describe("AI review section", () => {
     },
   );
 
+  describe.each([
+    { status: "not_available", availability: "rate_limited", retryAt: "2027-01-19T02:30:00Z" },
+    { status: "not_available", availability: "too_large" },
+  ] as const)("recovery from a run-time $availability refusal", (refusal) => {
+    it.each(["Refresh", "Elsewhere"])(
+      "refreshes the page and offers a new Run when available (focused: %s)",
+      async (focused) => {
+        const user = userEvent.setup();
+        const run = vi.fn<AiReviewData["run"]>().mockResolvedValue(refusal);
+        let finish!: () => void;
+        const refresh = vi.fn<AiReviewData["refresh"]>(
+          () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            }),
+        );
+        render(<ReloadingHarness data={aiReviewDataFixture({ run, refresh })} reloaded={{}} />, {
+          wrapper: GrantmakingMessagesProvider,
+        });
+
+        await user.click(screen.getByRole("button", { name: "Run AI review" }));
+
+        const explanation = await screen.findByRole("status");
+        expect(explanation).toHaveFocus();
+        expect(screen.queryByRole("button", { name: "Run AI review" })).not.toBeInTheDocument();
+        expect(refresh).not.toHaveBeenCalled();
+
+        await user.tab();
+        const recovery = screen.getByRole("button", { name: "Refresh" });
+        expect(recovery).toHaveFocus();
+        await user.keyboard("{Enter}");
+        expect(recovery).toHaveFocus();
+        expect(recovery).toHaveAttribute("aria-disabled", "true");
+        await user.keyboard("{Enter}");
+        expect(refresh).toHaveBeenCalledOnce();
+        expect(run).toHaveBeenCalledOnce();
+
+        const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" });
+        if (focused === "Elsewhere") {
+          await user.click(elsewhere);
+        }
+        await act(async () => finish());
+
+        expect(recovery).not.toBeInTheDocument();
+        const rerun = screen.getByRole("button", { name: "Run AI review" });
+        expect(rerun).toBeEnabled();
+        expect(focused === "Refresh" ? rerun : elsewhere).toHaveFocus();
+
+        await user.click(rerun);
+        expect(run).toHaveBeenCalledTimes(2);
+        expect(await screen.findByRole("button", { name: "Refresh" })).toBeVisible();
+      },
+    );
+  });
+
+  it("shows why Run is unavailable when the refreshed page refuses it", async () => {
+    const data = aiReviewDataFixture({
+      run: vi.fn<AiReviewData["run"]>().mockResolvedValue({
+        status: "not_available",
+        availability: "too_large",
+      }),
+    });
+    render(<ReloadingHarness data={data} reloaded={{ availability: "round_ended" }} />, {
+      wrapper: GrantmakingMessagesProvider,
+    });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Run AI review" }));
+    await user.click(await screen.findByRole("button", { name: "Refresh" }));
+
+    expect(await screen.findByText("This funding round has ended.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^(Run|Refresh)/ })).not.toBeInTheDocument();
+  });
+
   it("states that nothing was saved after a failure and tries again", async () => {
     const user = userEvent.setup();
     const run = vi
