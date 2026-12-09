@@ -34,7 +34,11 @@ export type IntakeData = {
   publicId: string;
   state: IntakeState;
   save: (change: IntakeChange, revision: number) => Promise<IntakeSaveResult>;
-  selectContact?: (contactId: string | null, revision: number) => Promise<IntakeSaveResult>;
+  selectContact?: (
+    contactId: string | null,
+    revision: number,
+    options?: { requireCurrentRevision?: boolean },
+  ) => Promise<IntakeSaveResult>;
   refresh: () => Promise<void>;
   refreshCurrent: () => Promise<CurrentIntake | void>;
 };

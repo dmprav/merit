@@ -119,8 +119,13 @@ it("serializes competing Tier 1 contact selections and applies the later choice"
   const contactId = await contact(db);
   const result = await locks.race(
     (tx) => selectApplicationContact(tx, actor, { ...address, contactId }),
-    (second) => selectApplicationContact(second, actor, { ...address, contactId: null }),
+    (second) =>
+      selectApplicationContact(second, actor, {
+        ...address,
+        contactId: null,
+        expectedRevision: 0,
+      }),
   );
-  expect(result).toMatchObject({ status: "ok" });
+  expect(result).toEqual({ status: "ok", revision: 2 });
   expect((await readPersistedApplication(db, address.publicId))?.application.contactId).toBeNull();
 });

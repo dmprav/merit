@@ -192,7 +192,9 @@ it.each([false, true])(
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument(),
     );
-    expect(data.selectContact).toHaveBeenLastCalledWith(null, 4);
+    expect(data.selectContact).toHaveBeenLastCalledWith(null, 4, {
+      requireCurrentRevision: true,
+    });
   },
 );
 
@@ -337,7 +339,9 @@ it("keeps Undo and refresh recovery after closing the section and returns focus 
   await user.click(within(warning).getByRole("button", { name: "Refresh" }));
   expect(data.selectContact).toHaveBeenCalledExactlyOnceWith("sam", 3);
   await user.click(screen.getByRole("button", { name: "Undo" }));
-  expect(data.selectContact).toHaveBeenLastCalledWith(null, 4);
+  expect(data.selectContact).toHaveBeenLastCalledWith(null, 4, {
+    requireCurrentRevision: true,
+  });
 });
 
 it.each([

@@ -4,7 +4,11 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { assert, expect } from "vite-plus/test";
 
 import type { IntakeChange } from "@merit/applications/domain";
-import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
+import {
+  createFundingApplication,
+  editFundingApplication,
+  selectApplicationContact,
+} from "@merit/applications/server";
 import { contactApplicationWork } from "@merit/applications/server/integrations";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { ContactGrantWork } from "@merit/contacts/server/grant-work";
@@ -75,7 +79,10 @@ const content = {
   ],
 };
 
-const setupContact = async (db: NodePgDatabase) => {
+const setupContact = async (
+  db: NodePgDatabase,
+  details = { name: "Sam Morgan", email: "sam@example.test" },
+) => {
   const saved = await changeWorkspaceContact(
     db,
     actor,
@@ -83,7 +90,7 @@ const setupContact = async (db: NodePgDatabase) => {
       workspaceSlug,
       contactId: randomUUID(),
       action: "create",
-      details: { name: "Sam Morgan", email: "sam@example.test", affiliation: "" },
+      details: { ...details, affiliation: "" },
     },
     contactWork,
   );
@@ -260,6 +267,50 @@ it("rejects a concurrent edit at a stale revision and preserves the winner", asy
       noApplicationWork,
     ),
   ).toEqual({ status: "conflict" });
+  expect(await read()).toEqual(winner);
+});
+
+it("restores the previous contact when the saved selection revision is current", async ({ db }) => {
+  const { address, read } = await setup(db);
+  const contact = await setupContact(db);
+  const saved = await selectApplicationContact(db, actor, { ...address, contactId: contact.id });
+  assert(saved.status === "ok");
+
+  expect(
+    await selectApplicationContact(db, actor, {
+      ...address,
+      contactId: null,
+      expectedRevision: saved.revision,
+      requireCurrentRevision: true,
+    }),
+  ).toEqual({ status: "ok", revision: saved.revision + 1 });
+  expect((await read()).application.contactId).toBeNull();
+});
+
+it("rejects stale contact Undo and preserves the newer selection and history", async ({ db }) => {
+  const { address, read } = await setup(db);
+  const alex = await setupContact(db, { name: "Alex Green", email: "alex@example.test" });
+  const sam = await setupContact(db);
+  const saved = await selectApplicationContact(db, actor, { ...address, contactId: alex.id });
+  assert(saved.status === "ok");
+
+  expect(await selectApplicationContact(db, actor, { ...address, contactId: sam.id })).toEqual({
+    status: "ok",
+    revision: saved.revision + 1,
+  });
+  const winner = await read();
+  expect(winner.application.contactId).toBe(sam.id);
+
+  for (const contactId of [null, sam.id]) {
+    expect(
+      await selectApplicationContact(db, actor, {
+        ...address,
+        contactId,
+        expectedRevision: saved.revision,
+        requireCurrentRevision: true,
+      }),
+    ).toEqual({ status: "conflict" });
+  }
   expect(await read()).toEqual(winner);
 });
 

@@ -61,3 +61,36 @@ it("keeps PDF selection out of MCP creation and draft editing", () => {
     expect(tool.inputSchema.safeParse(input).success).toBe(false);
   }
 });
+
+it("keeps the existing MCP contact selection input and omits the Undo revision check", async () => {
+  const actor = { userId: "manager" };
+  const selectContact = vi
+    .fn<ApplicationsService["selectContact"]>()
+    .mockResolvedValue({ status: "ok", revision: 5 });
+  const tools = createApplicationTools(actor, {
+    editApplication: vi.fn(),
+    createApplication: vi.fn(),
+    selectContact,
+  });
+  const select = tools.find((tool) => tool.name === "select_application_contact");
+  assert(select);
+
+  const input = {
+    workspaceSlug: "alder",
+    applicationId: "k7m2p9x4n6rt",
+    contactId: null,
+  };
+  expect(select.inputSchema.safeParse(input).success).toBe(true);
+  expect(select.inputSchema.safeParse({ ...input, requireCurrentRevision: true }).success).toBe(
+    false,
+  );
+  expect(
+    await select.executeParsed(select.inputSchema.parse({ ...input, expectedIntakeRevision: 2 })),
+  ).toEqual({ status: "ok", applicationId: input.applicationId, intakeRevision: 5 });
+  expect(selectContact).toHaveBeenCalledExactlyOnceWith(actor, {
+    workspaceSlug: input.workspaceSlug,
+    publicId: input.applicationId,
+    contactId: null,
+    expectedRevision: 2,
+  });
+});

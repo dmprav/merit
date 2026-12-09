@@ -33,6 +33,10 @@ export const selectApplicationContact = async (
       return { status: "not_found" } as const;
     }
 
+    if (request.requireCurrentRevision && row.revision !== request.expectedRevision) {
+      return { status: "conflict" } as const;
+    }
+
     const contact = request.contactId
       ? await lockContactProfile(tx, access.organizationId, request.contactId, "share")
       : null;

@@ -28,3 +28,35 @@ it("namespaces intake draftKey by workspaceSlug and application publicId", () =>
   expect(birch.draftKey).toBe("birch/shared-id");
   expect(alder.draftKey).not.toBe(birch.draftKey);
 });
+
+it("passes the revision check to the transport only when requested", async () => {
+  const client = new QueryClient();
+  const state = { revision: 0, workingRevision: null, history: [] };
+  const address = { workspaceSlug: "alder", publicId: "k7m2p9x4n6rt" };
+  const selectContact = vi.fn().mockResolvedValue({ status: "ok", revision: 2 });
+  const data = createIntakeData(
+    client,
+    { ...address, state },
+    {
+      applicationScope: ["app"],
+      grantWorkScope: ["grant"],
+      editApplication: vi.fn(),
+      selectContact,
+    },
+  );
+
+  await data.selectContact?.(null, 1);
+  expect(selectContact).toHaveBeenLastCalledWith({
+    ...address,
+    expectedRevision: 1,
+    contactId: null,
+  });
+
+  await data.selectContact?.(null, 2, { requireCurrentRevision: true });
+  expect(selectContact).toHaveBeenLastCalledWith({
+    ...address,
+    expectedRevision: 2,
+    contactId: null,
+    requireCurrentRevision: true,
+  });
+});

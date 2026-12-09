@@ -5,7 +5,7 @@ import { writeErrorSchema, revision } from "@merit/ai/contracts";
 import {
   createApplicationRequestSchema,
   editApplicationRequestSchema,
-  selectContactRequestSchema,
+  selectContactInputSchema,
   type ApplicationsService,
 } from "@merit/applications/api";
 import { intakeChanges, intakeContentSchema } from "@merit/applications/domain";
@@ -82,7 +82,7 @@ export const createApplicationTools = (actor: Actor, applications: ApplicationsS
       errorSchema: writeErrorSchema,
       description:
         "Set or clear the shared applicant contact on one application. Contact details remain owned by the contact. If the user also asks which applications the person is linked to, call list_contact_applications with their contactId after saving the link.",
-      inputSchema: selectContactRequestSchema
+      inputSchema: selectContactInputSchema
         .omit({ publicId: true, expectedRevision: true })
         .extend({ applicationId: publicIdSchema, expectedIntakeRevision: revision.optional() }),
       outputSchema: applicationSavedSchema,
