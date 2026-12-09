@@ -81,16 +81,14 @@ const turnOffUnreadable = (
 const mergeOrPreview = (
   client: GitHubRestClient,
   { number, headSha }: ReturnType<GitHubRestClient["getPull"]>,
-  { apply, checkMain }: { apply: boolean; checkMain: boolean },
+  apply: boolean,
 ): string => {
-  if (checkMain) {
-    const { checkRuns } = client.listCommitChecks("main");
-    const verify = checkRuns.filter(
-      ({ name, appId }) => name === VERIFY_CHECK_NAME && appId === CHECK_APPS.get(name),
-    );
-    if (hasFailedRequiredCheck(normalizeRestChecks({ checkRuns: verify, statuses: [] }))) {
-      return `auto-merge held #${number}: verify failed on main`;
-    }
+  const { checkRuns } = client.listCommitChecks("main");
+  const verify = checkRuns.filter(
+    ({ name, appId }) => name === VERIFY_CHECK_NAME && appId === CHECK_APPS.get(name),
+  );
+  if (hasFailedRequiredCheck(normalizeRestChecks({ checkRuns: verify, statuses: [] }))) {
+    return `auto-merge held #${number}: verify failed on main`;
   }
   if (apply) {
     client.squashMerge(number, headSha);
@@ -135,7 +133,7 @@ const settleAutoMerge = (
   const reason = blocker ?? blockedBy;
   if (reason === null) {
     return {
-      notes: [mergeOrPreview(client, pull, { apply, checkMain: !cancelNative })],
+      notes: [mergeOrPreview(client, pull, apply)],
       heldBack: false,
     };
   }

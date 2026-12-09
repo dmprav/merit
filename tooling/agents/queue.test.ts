@@ -218,6 +218,10 @@ describe("runQueueCommand", () => {
       }));
 
     const ALL_CHECKS = ["verify", "agent-policy", GITAR_CHECK];
+    const FAILED_MAIN_VERIFY = checks(["verify"]).map((run) => ({
+      ...run,
+      conclusion: "failure",
+    }));
 
     const skimPr = (number: number): FakeItem => ({
       number,
@@ -263,7 +267,7 @@ describe("runQueueCommand", () => {
       failPull = null,
       prNumber,
       mergeOnly = false,
-      mainVerifyFailed = false,
+      mainChecks = checks(["verify"]),
     }: {
       deskLabels: string[];
       mergedSkim: number;
@@ -274,7 +278,7 @@ describe("runQueueCommand", () => {
       failPull?: number | null;
       prNumber?: number;
       mergeOnly?: boolean;
-      mainVerifyFailed?: boolean;
+      mainChecks?: ReturnType<GitHubRestClient["listCommitChecks"]>["checkRuns"];
     }) => {
       const { client, writes } = fakeRepository(
         [
@@ -321,16 +325,9 @@ describe("runQueueCommand", () => {
         }
         return listReviews(number);
       };
-      if (mainVerifyFailed) {
-        const listCommitChecks = client.listCommitChecks;
-        client.listCommitChecks = (ref) =>
-          ref === "main"
-            ? {
-                checkRuns: checks(["verify"]).map((run) => ({ ...run, conclusion: "failure" })),
-                statuses: [],
-              }
-            : listCommitChecks(ref);
-      }
+      const listCommitChecks = client.listCommitChecks;
+      client.listCommitChecks = (ref) =>
+        ref === "main" ? { checkRuns: mainChecks, statuses: [] } : listCommitChecks(ref);
       const command = prNumber === undefined && !mergeOnly ? ["check"] : ["auto-merge"];
       if (prNumber !== undefined) {
         command.push("--pr", String(prNumber));
@@ -375,20 +372,35 @@ describe("runQueueCommand", () => {
       });
     });
 
-    test("with the label and the gate passed, merges the evaluated heads and turns off ineligible native auto-merge", () => {
-      expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10 })).toEqual({
-        notes: [
-          "auto-merge merged #301 at sha301",
-          "auto-merge merged #302 at sha302",
-          "auto-merge off #303: Gitar did not pass on the head commit",
-        ],
-        writes: [
-          "auto-merge squash 301 sha301",
-          "auto-merge squash 302 sha302",
-          "auto-merge off 303",
-        ],
-      });
-    });
+    test.each([
+      { state: "green", mainChecks: checks(["verify"]) },
+      {
+        state: "pending",
+        mainChecks: checks(["verify"]).map((run) => ({
+          ...run,
+          status: "in_progress",
+          conclusion: null,
+        })),
+      },
+    ])(
+      "with the label and the gate passed, merges eligible heads when main is $state",
+      ({ mainChecks }) => {
+        expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, mainChecks })).toEqual(
+          {
+            notes: [
+              "auto-merge merged #301 at sha301",
+              "auto-merge merged #302 at sha302",
+              "auto-merge off #303: Gitar did not pass on the head commit",
+            ],
+            writes: [
+              "auto-merge squash 301 sha301",
+              "auto-merge squash 302 sha302",
+              "auto-merge off 303",
+            ],
+          },
+        );
+      },
+    );
 
     test("scopes the apply to the selected pull request and its evaluated head", () => {
       expect(
@@ -423,7 +435,7 @@ describe("runQueueCommand", () => {
           deskLabels: [AGENT_LABELS.autoMerge],
           mergedSkim: 10,
           mergeOnly: true,
-          mainVerifyFailed: true,
+          mainChecks: FAILED_MAIN_VERIFY,
         }),
       ).toEqual({
         notes: [
@@ -433,6 +445,30 @@ describe("runQueueCommand", () => {
         writes: [],
       });
     });
+
+    test.each([
+      { action: "apply", apply: true, writes: ["auto-merge off 303"] },
+      { action: "preview", apply: false, writes: [] },
+    ])(
+      "the maintenance check holds eligible pull requests while main is red in $action",
+      ({ apply, writes }) => {
+        expect(
+          check({
+            deskLabels: [AGENT_LABELS.autoMerge],
+            mergedSkim: 10,
+            apply,
+            mainChecks: FAILED_MAIN_VERIFY,
+          }),
+        ).toEqual({
+          notes: [
+            "auto-merge held #301: verify failed on main",
+            "auto-merge held #302: verify failed on main",
+            "auto-merge off #303: Gitar did not pass on the head commit",
+          ],
+          writes,
+        });
+      },
+    );
 
     test("turns auto-merge off when it cannot read whether a pull request still qualifies", () => {
       expect(
