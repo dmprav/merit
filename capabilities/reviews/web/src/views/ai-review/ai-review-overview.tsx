@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefCallback } from "react";
+import { useCallback, useLayoutEffect, useRef, type Ref, type RefCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFormat } from "@merit/i18n/format";
@@ -60,58 +60,49 @@ export const AiReviewOverview = ({
 };
 
 const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
-  // Held here because the button and the explanation never exist together: whether the button had
-  // focus as it left decides whether the explanation that replaces it takes it.
-  const buttonHadFocus = useRef(false);
+  const { explanation, registerRun, returnFocusToRun } = useRunControlFocus();
   return !work.refusal || work.canEnable || work.cancel ? (
-    <RunControl
-      work={work}
-      onLeave={(hadFocus) => {
-        buttonHadFocus.current = hadFocus;
-      }}
-    />
+    <RunControl work={work} registerRun={registerRun} returnFocusToRun={returnFocusToRun} />
   ) : (
     <RunUnavailable
+      work={work}
       refusal={work.refusal}
-      prepared={work.reviews.length > 0}
-      takesFocus={() => {
-        const takes = buttonHadFocus.current;
-        buttonHadFocus.current = false;
-        return takes;
-      }}
+      explanation={explanation}
+      returnFocusToRun={returnFocusToRun}
     />
   );
 };
 
-/** Why a run is not offered, in visible text. Focus follows the run button it replaced, if it held focus. */
+/** Why a run is not offered and how to recheck a refusal made when starting it. */
 const RunUnavailable = ({
+  work,
   refusal,
-  prepared,
-  takesFocus,
+  explanation,
+  returnFocusToRun,
 }: {
+  work: AiReviewWork;
   refusal: NonNullable<AiReviewWork["refusal"]>;
-  /** Whether a saved review stays on the page. */
-  prepared: boolean;
-  /** Whether the run button held focus when it left; asking resets it. */
-  takesFocus: () => boolean;
+  explanation: Ref<HTMLDivElement>;
+  returnFocusToRun: RefCallback<HTMLButtonElement>;
 }) => {
   const { t } = useTranslation("aiReview");
-  const explanation = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (takesFocus()) {
-      explanation.current?.focus();
-    }
-  }, [takesFocus]);
   return (
-    <div role="status" tabIndex={-1} ref={explanation}>
-      <Text as="p" variant="supporting">
-        {refusal.availability === "rate_limited" ? (
-          <SharedLimit retryAt={refusal.retryAt} prepared={prepared} />
-        ) : (
-          t(`availability.${refusal.availability}`)
-        )}
-      </Text>
-    </div>
+    <>
+      <div role="status" tabIndex={-1} ref={explanation}>
+        <Text as="p" variant="supporting">
+          {refusal.availability === "rate_limited" ? (
+            <SharedLimit retryAt={refusal.retryAt} prepared={work.reviews.length > 0} />
+          ) : (
+            t(`availability.${refusal.availability}`)
+          )}
+        </Text>
+      </div>
+      {(refusal.availability === "rate_limited" || refusal.availability === "too_large") && (
+        <div>
+          <RefreshReview work={work} returnFocusToRun={returnFocusToRun} />
+        </div>
+      )}
+    </>
   );
 };
 
@@ -124,6 +115,28 @@ const SharedLimit = ({ retryAt, prepared }: { retryAt: string; prepared: boolean
       {t("limit.resumeAt", { time: timestamp(retryAt) })}
       {prepared && ` ${t("limit.prepared")}`}
     </>
+  );
+};
+
+const RefreshReview = ({
+  work,
+  returnFocusToRun,
+}: {
+  work: AiReviewWork;
+  returnFocusToRun: RefCallback<HTMLButtonElement>;
+}) => {
+  const { t } = useTranslation("aiReview");
+  return (
+    <Button
+      ref={returnFocusToRun}
+      variant="quiet"
+      alignment="start"
+      aria-busy={work.pending}
+      aria-disabled={work.pending}
+      onPress={work.pending ? undefined : () => void work.refresh()}
+    >
+      {t("refresh")}
+    </Button>
   );
 };
 
@@ -147,14 +160,7 @@ const RunFailure = ({
       actions={
         failure.kind === "unconfirmed" ? (
           <>
-            <Button
-              ref={returnFocusToRun}
-              variant="quiet"
-              isDisabled={work.pending}
-              onPress={() => void work.refresh()}
-            >
-              {t("refresh")}
-            </Button>
+            <RefreshReview work={work} returnFocusToRun={returnFocusToRun} />
             {work.retry && (
               <Button
                 ref={returnFocusToRun}
@@ -196,42 +202,56 @@ const RunStatus = ({ work }: { work: AiReviewWork }) => {
   );
 };
 
-const useRunControlFocus = (onLeave: (hadFocus: boolean) => void) => {
-  const button = useRef<HTMLButtonElement | null>(null);
+const useRunControlFocus = () => {
+  const button = useRef<HTMLButtonElement>(null);
+  const explanation = useRef<HTMLDivElement>(null);
+  const actionHadFocus = useRef(false);
+
   const returnFocusToRun = useCallback<RefCallback<HTMLButtonElement>>((element) => {
     if (!element) {
       return;
     }
     return () => {
       if (element === document.activeElement) {
-        button.current?.focus();
+        actionHadFocus.current = true;
       }
     };
   }, []);
 
-  const registerRun = (element: HTMLButtonElement | null) => {
-    if (element) {
+  const registerRun = useCallback<RefCallback<HTMLButtonElement>>(
+    (element) => {
       button.current = element;
-    } else {
-      // Both controls can leave at once when availability changes.
-      onLeave(Boolean(button.current?.parentElement?.contains(document.activeElement)));
-    }
-  };
+      const rememberFocus = returnFocusToRun(element);
+      return () => {
+        rememberFocus?.();
+        button.current = null;
+      };
+    },
+    [returnFocusToRun],
+  );
 
-  return { registerRun, returnFocusToRun };
+  // The replacement for a focused action may mount in the same commit that removes it.
+  useLayoutEffect(() => {
+    if (actionHadFocus.current && document.activeElement === document.body) {
+      (button.current ?? explanation.current)?.focus();
+    }
+    actionHadFocus.current = false;
+  });
+
+  return { explanation, registerRun, returnFocusToRun };
 };
 
 const RunControl = ({
   work,
-  onLeave,
+  registerRun,
+  returnFocusToRun,
 }: {
   work: AiReviewWork;
-  /** Called as the button is removed, with whether it still held focus. */
-  onLeave: (hadFocus: boolean) => void;
+  registerRun: RefCallback<HTMLButtonElement>;
+  returnFocusToRun: RefCallback<HTMLButtonElement>;
 }) => {
   const { t } = useTranslation("aiReview");
   const { failure, pending, provider, reviews } = work;
-  const { registerRun, returnFocusToRun } = useRunControlFocus(onLeave);
   const latest = reviews[0];
   const runDisabled = pending || work.running;
   // One button keeps its place, and focus, through a run and a retry.

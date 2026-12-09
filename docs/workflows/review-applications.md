@@ -134,6 +134,10 @@ tool returns `not_available` with the reason:
 | `rate_limited`          | The workspace has reached its hourly or daily Merit AI limit. Nothing was sent. The refusal says when the oldest call in the full window ages out. |
 | `too_large`             | The application is too long to review in one pass. Nothing was sent.                                                                               |
 
+When a run is refused for its size or the shared limit, the AI review section
+offers **Refresh** to reread the application. If **Run** returns, the next request
+checks the current application size and workspace limit again.
+
 The page shows outstanding runs after a reload. Managers can cancel a queued or running review,
 or leave the page and return to its result. The workspace shares two provider slots with the
 assistant. When both slots are busy, a review stays queued until it can take a slot. Once it
