@@ -323,9 +323,9 @@ changes into the existing baseline and its Drizzle snapshot. Local databases
 initialized with an earlier revision of the baseline need
 [recreation](#local-database-recovery). When regenerating the baseline, carry forward
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
-outstanding-review index, the audit organization foreign key, and immutability
+audit organization foreign key, and immutability
 triggers, including the contact public ID trigger. Immutable version parents open a
-database-private `version_recordings` row; a
+database-private `version_recordings` row in an unlogged table. A
 deferred trigger closes it before commit. One short-lived insert and delete per
 parent lets the database recognize children written in the same transaction,
 including through savepoints, without persisting transaction IDs in history or
@@ -341,7 +341,8 @@ the AI review run discovery functions and cancellation triggers, the
 provider-attempt settlement function and policy with their restricted privileges,
 and the application PDF deletion trigger and `merit_discard_staged_pdf`.
 Once deployed, keep applied migrations unchanged and add a migration for each change.
-`vp run @merit/db#db:check` checks migration metadata.
+`vp run @merit/db#db:check` checks migration history and agreement between the
+latest snapshot and the Drizzle schema definitions.
 
 ## Local database recovery
 

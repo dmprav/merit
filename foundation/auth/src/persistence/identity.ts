@@ -160,7 +160,6 @@ export const removeExpiredGuestBatch = async (
         return;
       }
 
-      await tx.delete(guestSessions).where(eq(guestSessions.userId, userId));
       await tx.delete(appUsers).where(eq(appUsers.id, userId));
       removed++;
     });

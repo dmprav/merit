@@ -1,6 +1,7 @@
 import { customType, pgTable, primaryKey } from "drizzle-orm/pg-core";
 
 // A DB-private marker for the lifetime of a version's inserting transaction.
+// The baseline declares it UNLOGGED because Drizzle cannot represent table persistence.
 export const versionRecordings = pgTable(
   "version_recordings",
   {

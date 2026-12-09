@@ -54,7 +54,7 @@ export const organizations = pgTable(
       .on(table.demoExpiresAt)
       .where(sql`${table.kind} = 'demo'`),
   ],
-);
+).enableRLS();
 
 export const memberships = pgTable(
   "memberships",
@@ -95,7 +95,7 @@ export const memberships = pgTable(
     ),
     nonNegativeCheck("memberships_version_check", table.version),
   ],
-);
+).enableRLS();
 
 /** One admitted provider call. Assistant model steps and AI reviews share the table. */
 const providerCallKinds = ["assistant_step", "ai_review"] as const;
@@ -127,4 +127,4 @@ export const providerAdmissions = pgTable(
     index("provider_admissions_started_idx").on(table.organizationId, table.startedAt),
     index("provider_admissions_user_idx").on(table.userId),
   ],
-);
+).enableRLS();

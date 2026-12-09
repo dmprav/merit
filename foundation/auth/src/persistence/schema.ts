@@ -13,7 +13,7 @@ export const guestSessions = pgTable(
     tokenHash: text("token_hash").primaryKey(),
     userId: text("user_id")
       .notNull()
-      .references(() => appUsers.id),
+      .references(() => appUsers.id, { onDelete: "cascade" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (table) => [

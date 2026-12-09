@@ -102,7 +102,7 @@ export const aiReviewRuns = pgTable(
     enumCheck("ai_review_runs_state_check", t.state, aiReviewRunStates),
     provenanceCheck("ai_review_runs_provenance_check", t.provenanceInterface, t.provenanceClientId),
   ],
-);
+).enableRLS();
 
 /** A saved AI review run. Immutable: runs are never edited, and removed only with their application (when an in-preparation application is deleted) or their workspace. */
 export const aiReviews = pgTable(
@@ -179,7 +179,7 @@ export const aiReviews = pgTable(
     // Both columns are NOT NULL, so a run always records who ran it; the helper rejects the rest.
     provenanceCheck("ai_reviews_provenance_check", t.provenanceInterface, t.provenanceClientId),
   ],
-);
+).enableRLS();
 
 /**
  * One live provider call for an AI review run. The row exists only while the call is in
@@ -218,7 +218,7 @@ export const aiReviewRunLeases = pgTable(
     index("ai_review_run_leases_user_idx").on(t.userId),
     unique("ai_review_run_leases_admission_key").on(t.organizationId, t.admissionId),
   ],
-);
+).enableRLS();
 
 export const aiReviewSections = pgTable(
   "ai_review_sections",
@@ -241,7 +241,7 @@ export const aiReviewSections = pgTable(
     nonBlankCheck("ai_review_sections_title_check", t.criterionTitle),
     check("ai_review_sections_title_length_check", sql`length(${t.criterionTitle}) <= 200`),
   ],
-);
+).enableRLS();
 
 const itemKinds = ["claim", "gap", "strength", "weakness", "concern"] as const;
 
@@ -271,7 +271,7 @@ export const aiReviewItems = pgTable(
     nonBlankCheck("ai_review_items_text_check", t.text),
     check("ai_review_items_text_length_check", sql`length(${t.text}) <= 2000`),
   ],
-);
+).enableRLS();
 
 export const aiReviewCitations = pgTable(
   "ai_review_citations",
@@ -327,7 +327,7 @@ export const aiReviewCitations = pgTable(
       )`,
     ),
   ],
-);
+).enableRLS();
 
 export const aiReviewQuestions = pgTable(
   "ai_review_questions",
@@ -348,4 +348,4 @@ export const aiReviewQuestions = pgTable(
     nonBlankCheck("ai_review_questions_text_check", t.text),
     check("ai_review_questions_text_length_check", sql`length(${t.text}) <= 2000`),
   ],
-);
+).enableRLS();

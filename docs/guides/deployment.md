@@ -45,7 +45,7 @@ does not know is omitted, and its name is printed. A web file containing
 `WORKER_DATABASE_URL`, or a worker file containing `DATABASE_URL`, is rejected.
 Use the same `APP_ORIGIN`, payload key, invitation key, namespace, and task queues in both slots.
 
-Apply any schema changes with the migration credential before switching. The
+[Apply migrations and grants](#apply-migrations) before switching. The
 old and new processes share the database and Temporal history during a deploy.
 Schema changes, activities, and workflow code must work with both versions
 through the rollback window. Create a bridge with a subnet that is free on the host.
@@ -239,13 +239,25 @@ create memberships; the example seed task remains limited to local databases.
 
 ### Apply migrations
 
-For a new database or pending schema changes on an existing deployment, set
-`DATABASE_URL` to the database's direct connection URL with the migration
-credential, then run:
+For the first deployment, [create the runtime roles](#check-runtime-privileges)
+before running this step. For each release, set `MIGRATION_DATABASE_URL` to the
+database's direct connection URL with the migration credential. Run the
+migration and apply all three grant files from the same release before starting
+the candidate processes.
 
 ```sh
-vp run @merit/db#db:migrate
+DATABASE_URL="$MIGRATION_DATABASE_URL" vp run @merit/db#db:migrate &&
+  psql "$MIGRATION_DATABASE_URL" -X --single-transaction -v ON_ERROR_STOP=1 \
+    -v runtime_role=merit_app -v web_role=merit_web -v worker_role=merit_worker \
+    -f foundation/db/database/runtime-grants.sql \
+    -f foundation/db/database/web-grants.sql \
+    -f foundation/db/database/worker-grants.sql
 ```
+
+Include an explicit `REVOKE` for the affected role when removing a privilege.
+Removing a `GRANT` from a file leaves permissions applied by earlier releases in
+place. Stage revocations until the active and rollback releases can both run
+without them.
 
 The migrations create the complete current schema. Use an empty database
 for the first deployment. Prototype databases must be recreated; they have no
@@ -256,6 +268,14 @@ to disposable Compose databases.
 The migration command revokes `TEMP` on the current database from `PUBLIC`.
 Use the database owner or a migration credential authorized to revoke that
 privilege. The web and worker logins do not need temporary tables.
+
+The migration connection waits up to 10 seconds per lock, including the lock
+that serializes migration runners. Keep schema changes compatible with both
+releases during the rollback window. Add new structures first, backfill in
+bounded batches, and remove old structures after the rollback window. Drizzle
+runs migrations in a transaction. Run operations such as
+`CREATE INDEX CONCURRENTLY` separately with the migration credential and verify
+they succeeded before applying migrations that depend on them.
 
 Workspace search needs the `pg_trgm` and `unaccent` extensions, which the migrations
 create in the `public` schema. PostgreSQL 13 and later treat both as trusted
@@ -290,20 +310,12 @@ GRANT CONNECT ON DATABASE :"DBNAME" TO merit_web, merit_worker;
 SQL
 ```
 
-After migrating, apply the [runtime grants](../../foundation/db/database/runtime-grants.sql)
-to the shared group. Then apply the [web grants](../../foundation/db/database/web-grants.sql)
-and [worker grants](../../foundation/db/database/worker-grants.sql) to their
-respective logins. Reapply all three files before starting the processes after
-an upgrade. The runtime file revokes former broad table and function privileges
-from the shared group. Invitation dispatch ciphertext is read through the
+The [migration step](#apply-migrations) applies the shared runtime grants and
+the grants for each login in one transaction. The runtime file revokes former
+broad table and function privileges from the shared group.
+Invitation dispatch ciphertext is read through the
 worker reconciliation function. The PDF deletion trigger is installed by the
 migration owner and runs without a runtime grant to execute its function.
-
-```sh
-psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_app -f foundation/db/database/runtime-grants.sql
-psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v web_role=merit_web -f foundation/db/database/web-grants.sql
-psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f foundation/db/database/worker-grants.sql
-```
 
 When a process cannot connect or an authorized operation fails, use the
 reported error to choose the next check.

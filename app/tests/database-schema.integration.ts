@@ -416,6 +416,13 @@ it("enables row-level security on every public table outside the runtime allowli
   expect(unprotectedTables.rows).toEqual([]);
 });
 
+it("keeps version recording markers in unlogged storage", async ({ database }) => {
+  const { rows } = await database.client.query(`
+    SELECT relpersistence FROM pg_class WHERE oid = 'public.version_recordings'::regclass
+  `);
+  expect(rows).toEqual([{ relpersistence: "u" }]);
+});
+
 // RLS policies evaluate these scope helpers directly under the calling role;
 // every other SECURITY DEFINER function must revoke PUBLIC execute explicitly.
 const PUBLIC_RLS_SCOPE_HELPERS = new Set([
@@ -791,13 +798,18 @@ it("guards audit events and immutable grantmaking and AI review records with row
 }) => {
   // pg_trigger.tgtype flags for row triggers before changes and after child inserts.
   const beforeUpdateOrDelete = 1 | 2 | 8 | 16;
-  const beforeInsertUpdateOrDelete = beforeUpdateOrDelete | 4;
   const afterInsert = 1 | 4;
   const versionChildren = [
     "assessment_version_observations",
     "criteria_version_items",
     "material_version_answers",
     "material_version_evidence",
+  ];
+  const aiReviewChildren = [
+    "ai_review_citations",
+    "ai_review_items",
+    "ai_review_questions",
+    "ai_review_sections",
   ];
   const expectedTriggers = [
     {
@@ -826,17 +838,12 @@ it("guards audit events and immutable grantmaking and AI review records with row
     {
       functionName: "ai_reviews_preserve",
       type: beforeUpdateOrDelete,
-      tables: ["ai_reviews"],
+      tables: ["ai_reviews", ...aiReviewChildren],
     },
     {
       functionName: "ai_reviews_preserve",
-      type: beforeInsertUpdateOrDelete,
-      tables: [
-        "ai_review_citations",
-        "ai_review_items",
-        "ai_review_questions",
-        "ai_review_sections",
-      ],
+      type: afterInsert,
+      tables: aiReviewChildren,
     },
   ];
   const { rows } = await database.client.query<{
@@ -908,6 +915,57 @@ const reviewTest = it.extend("reviewCases", async ({ database }) => {
   );
   return database.client;
 });
+
+reviewTest(
+  "records an AI review and its child in a single writable CTE",
+  async ({ reviewCases }) => {
+    const runId = crypto.randomUUID();
+    await reviewCases.query(
+      `INSERT INTO ai_review_runs
+      (organization_id, run_id, case_id, round_id, application_version, criteria_version,
+       user_id, provenance_interface, provider, model, state)
+    VALUES ('alder', $1, 'reviewed', 'round-1', 1, 1, 'manager', 'web', 'test', 'test', 'saved')`,
+      [runId],
+    );
+    const { rows } = await reviewCases.query<{ ai_review_id: string }>(
+      `WITH saved AS (
+      INSERT INTO ai_reviews
+        (organization_id, run_id, case_id, round_id, application_version, criteria_version,
+         provider, model, run_by_user_id, run_by_name, provenance_interface,
+         position, amount_minor_units, amount_currency, reasoning)
+      VALUES ('alder', $1, 'reviewed', 'round-1', 1, 1, 'test', 'test', 'manager', 'Dana',
+        'web', 'Defer', 0, 'EUR', 'Needs clarification')
+      RETURNING organization_id, id
+    )
+    INSERT INTO ai_review_questions (organization_id, ai_review_id, ordinal, text)
+    SELECT organization_id, id, 0, 'Clarify the timeline' FROM saved
+    RETURNING ai_review_id`,
+      [runId],
+    );
+    expect(rows).toHaveLength(1);
+    const [question] = rows;
+    assert.isDefined(question);
+    await expect(
+      reviewCases.query(
+        "INSERT INTO ai_review_questions VALUES ('alder', $1, 1, 'A later question')",
+        [question.ai_review_id],
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+  },
+);
+
+reviewTest(
+  "keeps the funding round manager name after deleting the user",
+  async ({ reviewCases }) => {
+    await reviewCases.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
+    await reviewCases.query("UPDATE funding_rounds SET manager_user_id = 'manager'");
+    await reviewCases.query("DELETE FROM app_users WHERE id = 'manager'");
+    const { rows } = await reviewCases.query(
+      "SELECT manager_user_id, manager_name FROM funding_rounds",
+    );
+    expect(rows).toEqual([{ manager_user_id: null, manager_name: "Dana" }]);
+  },
+);
 
 reviewTest(
   "stores application, review, and recommendation revisions independently",
