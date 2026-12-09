@@ -337,6 +337,31 @@ it("reattaches on reload, polls the exact run and stops polling after it saves",
   }
 });
 
+it("follows a lost submission once the page lists its accepted run as running", async () => {
+  const { page, result, rerender } = setupPage({ status: "unavailable" });
+  await act(() => result.current!.run());
+  const [runId] = vi.mocked(page.run).mock.calls[0]!;
+
+  rerender({
+    page: {
+      ...page,
+      activeRuns: [
+        { runId: crypto.randomUUID(), state: "queued" },
+        { runId, state: "running" },
+      ],
+    },
+  });
+
+  expect(result.current).toMatchObject({
+    running: true,
+    activeState: "running",
+    retry: null,
+  });
+  expect(result.current?.cancel).toBeTypeOf("function");
+  await act(() => result.current!.run());
+  expect(page.run).toHaveBeenCalledOnce();
+});
+
 it("cancels the observed run and moves to the next active run", async () => {
   const first = crypto.randomUUID();
   const second = crypto.randomUUID();

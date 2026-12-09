@@ -14,6 +14,7 @@ import { createFundingApplication, editFundingApplication } from "@merit/applica
 import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
 import type { Database, DatabaseRunner } from "@merit/db";
+import { fromMinorUnits } from "@merit/money";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { ProviderSpendLimitError } from "@merit/organizations/domain/provider-attempt";
 import { setWorkspaceAiConsent } from "@merit/organizations/server/ai-consent";
@@ -28,6 +29,7 @@ import {
   readApplicationAiReviews,
 } from "@merit/reviews/server";
 import { applicationReviewWork } from "@merit/reviews/server/integrations";
+import { editFundingRound } from "@merit/rounds/server";
 import * as telemetry from "@merit/telemetry";
 
 import {
@@ -1679,6 +1681,57 @@ it("loads the pinned version when the application changes before dispatch", asyn
     run: { state: "saved", review: { applicationVersion: 1, freshness: "outdated" } },
   });
 });
+
+it("uses the pinned criteria when the round changes after acceptance", async ({
+  db,
+  aiReviewSetup,
+}) => {
+  const criteria = reviewCriteria();
+  const { address, round, runtime } = await aiReviewSetup({ roundCriteria: criteria });
+  const { reviewer, calls } = stub();
+  const service = createReviewService({ database: runtime, reviewer });
+  const work = { organizationId: "alder", runId: randomUUID() };
+  const request = { ...address, runId: work.runId };
+  expect(await service.startAiReviewRun(actor, request)).toMatchObject({
+    status: "ok",
+    run: { state: "queued" },
+  });
+
+  expect(
+    await editFundingRound(
+      db,
+      actor,
+      {
+        workspaceSlug,
+        publicId: round.publicId,
+        expectedRevision: 1,
+        change: {
+          section: "criteria",
+          criteria: [
+            ...criteria,
+            { id: randomUUID(), title: "Added after acceptance", description: "" },
+          ],
+        },
+      },
+      async () => fromMinorUnits(0n),
+    ),
+  ).toMatchObject({ status: "ok", revision: 2 });
+
+  await executeAiReviewRun(runtime, work, { reviewer });
+
+  expect(calls[0]?.input.criteria).toEqual(criteria);
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    status: "ok",
+    run: {
+      state: "saved",
+      review: {
+        freshness: "outdated",
+        criteria: criteria.map(({ id, title }) => ({ criterionId: id, title })),
+      },
+    },
+  });
+});
+
 it("saves nothing and reports interruption when the activity aborts while the save waits for the application", async ({
   aiReviewSetup,
   database,
