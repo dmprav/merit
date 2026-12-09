@@ -28,7 +28,8 @@ for (const story of [
   { id: "features-applications-application-detail--changed-evidence", ready: "h1" },
   {
     id: "features-applications-application-detail--reviews",
-    ready: "[data-reference-body] section[data-section]",
+    // The other references stay mounted, hidden, so wait for a section of the one shown.
+    ready: "[data-reference-body] section[data-section]:visible",
   },
   { id: "features-applications-recommendation-editor--no-recommendation", ready: "button" },
   { id: "features-applications-recommendation-editor--validation", ready: '[aria-invalid="true"]' },
