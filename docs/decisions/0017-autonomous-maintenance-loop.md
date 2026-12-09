@@ -68,6 +68,8 @@ Everything that could send a session back to push after its report, a failed che
 anyone's comment or finding, also blocks auto-merge, and a check that passes later gives
 the session nothing to answer. The dispatcher supplies the evaluated head SHA to GitHub's
 squash merge API, which rejects the merge if the session pushed a different head.
+The dispatcher and the hosted runner both hold eligible Tier 1 squash merges when
+the GitHub Actions app's `verify` has failed on `main`. Previews report the same hold.
 
 ## Require evidence before filing
 

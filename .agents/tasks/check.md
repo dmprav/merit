@@ -76,8 +76,11 @@ work.
    a review requesting changes, or any comment, review, or review
    comment from a person that no agent session wrote holds the merge. The session reports last in an
    agent-written comment, review, or reply later than the head commit, with no takeover
-   marker after it. GitHub rejects the merge if the evaluated head changed. The check
-   tries to turn native GitHub auto-merge off for every
+   marker after it. GitHub rejects the merge if the evaluated head changed. Before each
+   squash merge or preview, the dispatcher and the hosted runner check `verify` from the
+   GitHub Actions app on `main`. A failed run holds the merge and adds
+   `auto-merge held #<n>: verify failed on main` to `notes`. The check tries to turn
+   native GitHub auto-merge off for every
    open `agent:pr` pull request that has it but no longer qualifies or cannot be read (an
    unreadable pull request is turned off blind), including one the maintainer armed by hand,
    or while the label is missing or the gate has not passed; pull requests without `agent:pr`
