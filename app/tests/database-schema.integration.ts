@@ -266,10 +266,12 @@ it("installs the declared constraints and indexes in the baseline", async ({ dat
   ]);
   const missing: string[] = [];
   for (const table of tables) {
-    const { name, checks, uniqueConstraints, foreignKeys, indexes } = getTableConfig(table);
+    const { name, columns, checks, uniqueConstraints, foreignKeys, indexes } =
+      getTableConfig(table);
     const declared = postgresNames([
       ...checks.map(({ name }) => name),
       ...uniqueConstraints.map((constraint) => constraint.getName()),
+      ...columns.filter(({ isUnique }) => isUnique).map(({ uniqueName }) => uniqueName),
       ...foreignKeys.map((key) => key.getName()),
     ]);
     const indexNames = postgresNames(indexes.map(({ config }) => config.name));
