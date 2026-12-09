@@ -32,10 +32,10 @@ const directionRules = capabilityGroups.flatMap((group, index) =>
     }
     return forbid(
       {
-        element: { path: `capabilities/${from}/business` },
+        element: { path: `capabilities/${from}/*` },
         file: { categories: { noneOf: ["composition-test"] } },
       },
-      { element: { path: targets.map((name) => `capabilities/${name}/business`) } },
+      { element: { path: targets.map((name) => `capabilities/${name}/*`) } },
       "Capability server imports require an approved consumer and public entry.",
     );
   }),
@@ -128,25 +128,12 @@ export const policies = [
   ),
   forbid(
     {
-      element: {
-        path: "capabilities/{rounds,applications,reviews,recommendations,decisions}/{business,web}",
-      },
-    },
-    {
-      element: { path: "capabilities/grantmaking/business" },
-      ...category("{business-examples,business-demo,test}"),
-    },
-    "Use capability-owned test fixtures. Combined grantmaking fixtures belong in composition.",
-  ),
-  forbid(
-    {
       element: { path: ["capabilities/access", "capabilities/audit/business"] },
       file: { categories: { noneOf: ["composition-test"] } },
     },
     { element: { type: "business", path: "!{{ from.element.path }}" } },
     "Capability server imports require an approved consumer and public entry.",
   ),
-  ...directionRules,
   forbid(
     { element: { type: "foundation" } },
     { element: { type: ["ai", "business", "web", "interface", "app"] } },
@@ -217,6 +204,20 @@ export const policies = [
     category("web-data", ["test"]),
     category("{web-view,web-controller}"),
     "Data adapters cannot depend on views or controllers.",
+  ),
+  // Capability direction takes precedence over general layer rules.
+  ...directionRules,
+  forbid(
+    {
+      element: {
+        path: "capabilities/{rounds,applications,reviews,recommendations,decisions}/{business,web}",
+      },
+    },
+    {
+      element: { path: "capabilities/grantmaking/business" },
+      ...category("{business-examples,business-demo,test}"),
+    },
+    "Use capability-owned test fixtures. Combined grantmaking fixtures belong in composition.",
   ),
   ...Object.entries(businessRoles).map(([role, [, allowed]]) =>
     forbid(

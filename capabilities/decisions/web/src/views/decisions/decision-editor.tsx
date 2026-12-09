@@ -8,7 +8,6 @@ import {
   RetainedDraftNotice,
   type DraftEditorSlots,
 } from "@merit/forms";
-import type { Recommendation } from "@merit/recommendations/domain";
 import { Button } from "@merit/ui/button";
 import { DialogContent } from "@merit/ui/dialog";
 import { useEditorFocusRestore } from "@merit/ui/editor-focus";
@@ -20,6 +19,7 @@ import type {
   DecisionApplication,
   DecisionRound,
   DecisionDraft,
+  ManagerRecommendation,
   SaveDecision,
 } from "../../contracts/decisions";
 import type { DecisionConflict } from "../../controllers/decisions/use-decision";
@@ -78,8 +78,8 @@ const useDenial = (editor: { isOpen: boolean; save: SaveDecision }) => {
   return { denied, save };
 };
 
-type DecisionEditorProps = {
-  application: DecisionApplication;
+type DecisionEditorProps<Recommendation extends ManagerRecommendation> = {
+  application: DecisionApplication<Recommendation>;
   round: DecisionRound;
   versions: readonly DecisionVersion[];
   /** How the composer presents the manager recommendation in the form's reference section. */
@@ -94,7 +94,9 @@ type DecisionEditorProps = {
   onSave: SaveDecision;
 };
 
-export const DecisionEditor = (props: DecisionEditorProps) => {
+export const DecisionEditor = <Recommendation extends ManagerRecommendation>(
+  props: DecisionEditorProps<Recommendation>,
+) => {
   // The rest (record, round, draft, conflict, recommendation) passes through to the writing frame.
   const { disabled = false, ready = true, onSave, onClose, children, ...shared } = props;
   const { application, round, versions } = shared;
@@ -167,13 +169,13 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
   );
 };
 
-const DecisionWriting = ({
+const DecisionWriting = <Recommendation extends ManagerRecommendation>({
   ready,
   reason,
   draft,
   closeAction,
   ...props
-}: Omit<DecisionFormProps, "initialDraft"> & {
+}: Omit<DecisionFormProps<Recommendation>, "initialDraft"> & {
   ready: boolean;
   reason: Denial | null;
   draft?: DecisionDraft;

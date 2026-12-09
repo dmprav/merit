@@ -18,7 +18,6 @@ import {
   useTranslatedSchema,
 } from "@merit/forms";
 import { useFormat } from "@merit/i18n/format";
-import type { Recommendation } from "@merit/recommendations/domain";
 import { Stack } from "@merit/ui/layout";
 import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
@@ -28,6 +27,7 @@ import type {
   DecisionApplication,
   DecisionRound,
   DecisionDraft,
+  ManagerRecommendation,
   SaveDecision,
 } from "../../contracts/decisions";
 import type { DecisionConflict } from "../../controllers/decisions/use-decision";
@@ -37,8 +37,8 @@ import { DecisionSummary } from "./decision-summary";
 import { decisionFormSchema } from "./form-schema";
 import { decisionError, decisionOutcomeKeys, decisionSaveError } from "./messages";
 
-export type DecisionFormProps = {
-  application: DecisionApplication;
+export type DecisionFormProps<Recommendation extends ManagerRecommendation> = {
+  application: DecisionApplication<Recommendation>;
   round: DecisionRound;
   versions: readonly DecisionVersion[];
   initialDraft: DecisionDraft;
@@ -66,7 +66,7 @@ const useConflictSubmitLabel = (conflict: DecisionConflict | null) => {
   return t(labels?.submit ?? "editor.save");
 };
 
-export const DecisionForm = ({
+export const DecisionForm = <Recommendation extends ManagerRecommendation>({
   application,
   round,
   versions,
@@ -76,7 +76,7 @@ export const DecisionForm = ({
   onDraftChange,
   onSave,
   close,
-}: DecisionFormProps) => {
+}: DecisionFormProps<Recommendation>) => {
   const { t } = useTranslation(["committeeDecisions", "common"]);
   const { money } = useFormat();
   const amending = versions.length > 0;
@@ -155,7 +155,7 @@ export const DecisionForm = ({
 };
 
 /** The records the decision answers to: the manager recommendation, and the decision being amended. */
-const ReferenceSections = ({
+const ReferenceSections = <Recommendation extends ManagerRecommendation>({
   recommendation,
   renderRecommendation,
   versions,
