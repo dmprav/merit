@@ -75,4 +75,4 @@ export const recommendationVersions = pgTable(
       },
     ),
   ],
-);
+).enableRLS();

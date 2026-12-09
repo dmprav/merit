@@ -75,32 +75,13 @@ it("runs once at a time and refreshes the page after a saved review", async () =
   expect(result.current?.failure).toBeNull();
 });
 
-it("refreshes stale material before allowing another explicitly requested run", async () => {
+it("reports an unexpected conflict as a failed run without refreshing the page", async () => {
   const { page, result } = setupPage({ status: "conflict" });
-  let finishEarlierRead!: () => void;
-  vi.mocked(page.refresh)
-    .mockReturnValueOnce(
-      new Promise<void>((resolve) => {
-        finishEarlierRead = resolve;
-      }),
-    )
-    .mockRejectedValueOnce(new Error("Offline"));
-  let earlierRead!: Promise<void>;
-  act(() => {
-    earlierRead = result.current!.refresh();
-  });
+
   await act(() => result.current!.run());
-  await act(async () => {
-    finishEarlierRead();
-    await earlierRead;
-  });
-  expect(result.current!.awaitingCurrent).toBe(true);
-  await act(() => result.current!.run());
-  await act(() => result.current!.refresh());
-  expect(result.current!.awaitingCurrent).toBe(false);
-  expect(page.run).toHaveBeenCalledOnce();
-  await act(() => result.current!.run());
-  expect(page.run).toHaveBeenCalledTimes(2);
+
+  expect(result.current?.failure).toEqual({ kind: "failed" });
+  expect(page.refresh).not.toHaveBeenCalled();
 });
 
 it("reports a failed run without counting a save", async () => {
@@ -335,6 +316,31 @@ it("reattaches on reload, polls the exact run and stops polling after it saves",
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("follows a lost submission once the page lists its accepted run as running", async () => {
+  const { page, result, rerender } = setupPage({ status: "unavailable" });
+  await act(() => result.current!.run());
+  const [runId] = vi.mocked(page.run).mock.calls[0]!;
+
+  rerender({
+    page: {
+      ...page,
+      activeRuns: [
+        { runId: crypto.randomUUID(), state: "queued" },
+        { runId, state: "running" },
+      ],
+    },
+  });
+
+  expect(result.current).toMatchObject({
+    running: true,
+    activeState: "running",
+    retry: null,
+  });
+  expect(result.current?.cancel).toBeTypeOf("function");
+  await act(() => result.current!.run());
+  expect(page.run).toHaveBeenCalledOnce();
 });
 
 it("cancels the observed run and moves to the next active run", async () => {

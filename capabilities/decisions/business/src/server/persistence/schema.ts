@@ -80,7 +80,7 @@ export const committeeDecisionVersions = pgTable(
       { user: t.actorUserId },
     ),
   ],
-);
+).enableRLS();
 
 /** Meeting a condition records a new fact about the exact decision version. */
 export const decisionConditionConfirmations = pgTable(
@@ -111,4 +111,4 @@ export const decisionConditionConfirmations = pgTable(
       t.outcome,
     ),
   ],
-);
+).enableRLS();

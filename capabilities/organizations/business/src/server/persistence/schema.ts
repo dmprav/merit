@@ -63,7 +63,7 @@ export const invitations = pgTable(
     ),
     enumCheck("organization_invitations_delivery_check", table.delivery, invitationDeliveries),
   ],
-);
+).enableRLS();
 
 const { dispatchCiphertext: _dispatchCiphertext, ...readableInvitation } =
   getTableColumns(invitations);

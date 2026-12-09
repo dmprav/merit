@@ -8,6 +8,7 @@ import {
 
 import { Button } from "@merit/ui/button";
 import { DialogContent, FrameFooter, ModalDialog } from "@merit/ui/dialog";
+import { isComposing } from "@merit/ui/is-composing";
 import { Notice } from "@merit/ui/notice";
 import { Text } from "@merit/ui/text";
 
@@ -137,7 +138,7 @@ export const Form = ({
       event.target.closest("form") === event.currentTarget &&
       event.key === "Enter" &&
       (event.metaKey || event.ctrlKey) &&
-      !event.nativeEvent.isComposing
+      !isComposing(event.nativeEvent)
     ) {
       event.preventDefault();
       event.stopPropagation();

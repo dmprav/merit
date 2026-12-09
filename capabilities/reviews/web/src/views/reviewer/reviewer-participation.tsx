@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -30,6 +30,7 @@ export const ReviewerParticipation = ({
   expired,
   retainedReport,
   retainedDraftRef,
+  onAccepted,
   onDecline,
   onConflict,
 }: {
@@ -38,12 +39,12 @@ export const ReviewerParticipation = ({
   expired: boolean;
   retainedReport: ReactNode;
   retainedDraftRef: RefObject<HTMLElement | null>;
+  onAccepted: () => void;
   onDecline: () => void;
   onConflict: () => void;
 }) => {
   const { t } = useTranslation("reviewer");
   const assignment = work.page.assignment;
-  const format = useFormat();
   const invited = work.canRespond("accept");
   const ended = ["cancelled", "declined"].includes(assignment.status);
   const statusTitleKey =
@@ -76,16 +77,7 @@ export const ReviewerParticipation = ({
               </Link>
             )}
           </Text>
-          {invited && (
-            <>
-              <p className={styles.responseDate}>
-                {assignment.dueDate
-                  ? t("dueOn", { date: format.calendarDate(assignment.dueDate) })
-                  : t("noDue")}
-              </p>
-              <p>{t("invitationTask")}</p>
-            </>
-          )}
+          {invited && <InvitationInstructions dueDate={assignment.dueDate} />}
           {expired && <p>{t("expired")}</p>}
           {ended && <p>{t("ended")}</p>}
           {assignment.status === "conflict" && (
@@ -115,6 +107,7 @@ export const ReviewerParticipation = ({
           <ParticipationActions
             work={work}
             canDecline={work.canRespond("decline")}
+            onAccepted={onAccepted}
             onDecline={onDecline}
             onConflict={onConflict}
           />
@@ -124,23 +117,52 @@ export const ReviewerParticipation = ({
   );
 };
 
+const InvitationInstructions = ({
+  dueDate,
+}: Pick<ReviewerWork["page"]["assignment"], "dueDate">) => {
+  const { t } = useTranslation("reviewer");
+  const format = useFormat();
+
+  return (
+    <>
+      <p className={styles.responseDate}>
+        {dueDate ? t("dueOn", { date: format.calendarDate(dueDate) }) : t("noDue")}
+      </p>
+      <p>{t("invitationTask")}</p>
+    </>
+  );
+};
+
 const ParticipationActions = ({
   work,
   canDecline,
+  onAccepted,
   onDecline,
   onConflict,
 }: {
   work: ReviewerWork;
   canDecline: boolean;
+  onAccepted: () => void;
   onDecline: () => void;
   onConflict: () => void;
 }) => {
   const { t } = useTranslation("reviewer");
+
+  const accept = async () => {
+    if (await work.respond("accept", "")) {
+      onAccepted();
+    }
+  };
+
   return (
     <Stack gap={4}>
       <Divider spacing={4} />
       <Inline>
-        <Button isDisabled={work.busy} onPress={() => void work.respond("accept", "")}>
+        <Button
+          aria-busy={work.busy}
+          aria-disabled={work.busy}
+          onPress={work.busy ? undefined : () => void accept()}
+        >
           {t("accept")}
         </Button>
         {canDecline && (
@@ -256,4 +278,26 @@ export const ConflictDialog = ({
       )}
     </FormDialog>
   );
+};
+
+export const useAcceptedReviewFocus = (
+  assessmentVisible: boolean,
+  heading: RefObject<HTMLHeadingElement | null>,
+) => {
+  const [accepted, setAccepted] = useState(false);
+
+  useEffect(() => {
+    if (!accepted || !assessmentVisible) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      setAccepted(false);
+      if (document.activeElement === document.body) {
+        heading.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [accepted, assessmentVisible, heading]);
+
+  return () => setAccepted(true);
 };

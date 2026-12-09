@@ -35,7 +35,7 @@ export const fundingRounds = pgTable(
       .notNull()
       .references(() => organizations.id),
     revision: optimisticRevision(),
-    managerUserId: text("manager_user_id").references(() => appUsers.id),
+    managerUserId: text("manager_user_id").references(() => appUsers.id, { onDelete: "set null" }),
     managerName: text("manager_name").notNull(),
     title: text().notNull(),
     purpose: text().notNull(),
@@ -64,7 +64,7 @@ export const fundingRounds = pgTable(
     nonBlankCheck("funding_rounds_decision_status_check", t.decisionStatus),
     positiveCheck("funding_rounds_criteria_version_check", t.criteriaVersion),
   ],
-);
+).enableRLS();
 export const criteriaVersions = pgTable(
   "criteria_versions",
   {
@@ -78,7 +78,7 @@ export const criteriaVersions = pgTable(
     primaryKey({ columns: [t.roundPublicId, t.version] }),
     positiveCheck("criteria_version_positive", t.version),
   ],
-);
+).enableRLS();
 export const criteriaVersionItems = pgTable(
   "criteria_version_items",
   {
@@ -99,7 +99,7 @@ export const criteriaVersionItems = pgTable(
     nonNegativeCheck("criteria_version_items_position_check", t.position),
     nonBlankCheck("criteria_version_items_title_check", t.title),
   ],
-);
+).enableRLS();
 export const roundCreationReceipts = pgTable(
   "round_creation_receipts",
   {
@@ -108,6 +108,7 @@ export const roundCreationReceipts = pgTable(
       .references(() => organizations.id),
     requestId: uuid("request_id").notNull(),
     publicId: text("round_id").notNull(),
+    recordedAt: recordedAt(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.requestId] })],
-);
+).enableRLS();

@@ -38,7 +38,7 @@ const renderReviewer = (
       <Toasts />
     </GrantmakingMessagesProvider>,
   );
-  return { user: userEvent.setup() };
+  return { user: userEvent.setup(), data };
 };
 
 const dialog = (name: string) => screen.getByRole("dialog", { name });
@@ -148,13 +148,78 @@ it("accepts a review and opens the assessment", async () => {
   expect(screen.queryByRole("button", { name: "Accept review" })).not.toBeInTheDocument();
 });
 
-it("keeps the invitation response visibly pending until it is confirmed", () => {
-  renderReviewer(invitation(), "ordinary", { busy: true });
+it.each([
+  { name: "Enter", key: "{Enter}" },
+  { name: "Space", key: " " },
+])("focuses the assessment after accepting with $name", async ({ key }) => {
+  const { user } = renderReviewer(invitation());
+  const accept = screen.getByRole("button", { name: "Accept review" });
+  await user.tab();
+  await user.tab();
+  expect(accept).toHaveFocus();
+
+  await user.keyboard(key);
+
+  expect(accept).not.toBeInTheDocument();
+  const heading = await screen.findByRole("heading", { name: "Your assessment" });
+  await waitFor(() => expect(heading).toHaveFocus());
+});
+
+it("keeps focus on a control chosen while accepting a review", async () => {
+  const { user, data } = renderReviewer(invitation());
+  const accepted = reviewerPage();
+  let finishAccept!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishAccept = resolve;
+  });
+  vi.spyOn(data, "respond").mockImplementationOnce(async () => {
+    await pending;
+    return { status: "ok", value: accepted.assignment };
+  });
+  vi.spyOn(data, "read").mockResolvedValueOnce({ status: "ok", value: accepted });
+  render(<button type="button">My work</button>);
+  const myWork = screen.getByRole("button", { name: "My work" });
+  screen.getByRole("button", { name: "Accept review" }).focus();
+
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("status")).toHaveTextContent("Saving changes…");
+  await user.tab();
+  expect(myWork).toHaveFocus();
+
+  finishAccept();
+  expect(await screen.findByRole("heading", { name: "Your assessment" })).toBeVisible();
+  await new Promise(requestAnimationFrame);
+  expect(myWork).toHaveFocus();
+});
+
+it.each([{ status: "unavailable" }, { status: "invalid", error: "action_unavailable" }] as const)(
+  "keeps focus on Accept review when the response is $status",
+  async (response) => {
+    const { user, data } = renderReviewer(invitation());
+    vi.spyOn(data, "respond").mockResolvedValueOnce(response);
+    const accept = screen.getByRole("button", { name: "Accept review" });
+    accept.focus();
+
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Review invitation" })).toBeVisible();
+    expect(accept).toHaveFocus();
+  },
+);
+
+it("keeps the invitation response visibly pending until it is confirmed", async () => {
+  const { user, data } = renderReviewer(invitation(), "ordinary", { busy: true });
+  const accept = screen.getByRole("button", { name: "Accept review" });
 
   expect(screen.getByRole("status")).toHaveTextContent("Saving changes…");
-  expect(screen.getByRole("button", { name: "Accept review" })).toBeDisabled();
+  expect(accept).toHaveAttribute("aria-disabled", "true");
   expect(screen.getByRole("button", { name: "Decline review" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Report a possible conflict" })).toBeDisabled();
+  accept.focus();
+  await user.keyboard("{Enter}");
+  expect(accept).toHaveFocus();
+  expect(data.respond).not.toHaveBeenCalled();
 });
 
 it("focuses the first incomplete field when submission is rejected", async () => {

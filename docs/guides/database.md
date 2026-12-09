@@ -64,10 +64,54 @@ so storage rejects invalid writes regardless of caller.**
   `application_cases` and `contacts`), declare the composite
   `(organization_id, <fk>)` foreign key and omit a redundant single-column FK on
   the same columns.
+- **Case and round anchoring:** A table with `case_id` and `round_id` or
+  `criteria_round_id` must use one foreign key to `application_cases` covering
+  the case and round columns. The anchoring rule has two exceptions.
+  `audit_events` keeps historical context after live records are deleted, and
+  each `grant_navigation_pins` row targets exactly one round, case, or assignment.
 - **Intentional non-FK snapshots:** Creation idempotency receipts
   (`round_creation_receipts`, `application_creation_receipts`) and historical
   membership references (`review_assignments.membership_id`) intentionally survive
   or detect deletion without a blocking FK; document exceptions beside the table.
+
+## Retain attribution when deleting identities
+
+- **Owned session and UI state.** Deleting an `app_users` row cascades to its
+  guest sessions and navigation pins. Guest cleanup still checks that the
+  identity has neither a live session nor a remaining workspace membership.
+- **Optional references with durable names.** Deleting a user clears
+  `funding_rounds.manager_user_id` and preserves `manager_name`.
+- **Required identities and recorded attribution.** Other user FKs retain
+  `ON DELETE NO ACTION`. This includes the nullable recorder on material versions,
+  actors on recommendations and committee decisions, and the assessment author.
+  Their references are part of provenance or protected by immutability rules.
+  Audit events require an actor. Review assignments, invitation acceptance, access
+  request review, and message delivery also retain their identity links.
+  Disable an account to revoke access while its records still reference it.
+  Future hard deletion must resolve owned records and explicitly address
+  historical attribution before removing the identity.
+
+Creation and reviewer command receipts store `recorded_at`. Define a supported
+retry window before pruning them, since an expired receipt can no longer prevent
+the operation from running again. Material drafts refresh `updated_at` on every
+save so a future cleanup can distinguish stale drafts from recent work.
+
+## Plan audit archival
+
+Keep `audit_events` unpartitioned at launch. PostgreSQL requires every unique or
+primary key on a partitioned table to include `recorded_at` if it is the
+partition key. The current UUID-only primary key supports lookup by event ID,
+and workspace history pages use `(recorded_at, id)` cursors. Revisit monthly
+partitioning when measured growth warrants changing the key, after verifying
+event lookup, indexes, RLS, and immutability in the catalog tests.
+[PostgreSQL partitioning limitations](https://www.postgresql.org/docs/18/ddl-partitioning.html#DDL-PARTITIONING-DECLARATIVE-LIMITATIONS)
+
+Set a retention window and define who can retrieve archived events before
+pruning standard workspace history. Export closed monthly ranges in bounded
+`(recorded_at, id)` batches to access-controlled durable storage. Verify counts,
+checksums, and a restore before removing any exported rows. A forward migration
+must give a dedicated maintenance role a deletion path limited to verified
+archive batches. Today the audit trigger only permits deletion for expired demos.
 
 ## Index every foreign key and tenant path
 
@@ -94,8 +138,22 @@ grant change.
 
 ## Diagnose a failed schema check
 
-`db:check` validates Drizzle migration metadata. The
-[database schema tests](../../app/tests/database-schema.integration.ts) inspect
+`db:check` validates migration history and compares the live Drizzle definitions
+with the latest committed snapshot. It compares all modeled structure and ignores
+snapshot IDs and rename bookkeeping. The baseline keeps the following definitions in SQL.
+
+- The `UNLOGGED` setting and transaction-marker triggers for `version_recordings`.
+  The markers are local to the writer and PostgreSQL can truncate them after a crash.
+- The `audit_events_organization_fk` constraint, which avoids a reverse package
+  dependency from audit to organizations.
+- The deferred `application_cases_current_material_fk` and
+  `funding_rounds_current_criteria_fk` constraints and the
+  `assessments_previous_fk` self-reference.
+- The `application_cases_search_idx` and `funding_rounds_title_search_idx` GIN indexes.
+- Row-security policies, grants, and SQL functions and triggers. Drizzle records
+  which tables enable row security.
+
+The [database schema tests](../../app/tests/database-schema.integration.ts) inspect
 the catalog of a newly migrated test database, including constraints, indexes,
 tenant policies, function permissions and audit immutability. With the
 [local PostgreSQL service](development.md#start-and-seed-postgresql) available,

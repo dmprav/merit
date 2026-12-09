@@ -87,7 +87,7 @@ export const applicationCases = pgTable(
       sql`(${t.summaryAuthorUserId} IS NULL AND ${t.summaryAuthorName} IS NULL AND ${t.summaryRecordedAt} IS NULL) OR (${t.summaryAuthorUserId} IS NOT NULL AND ${t.summaryAuthorName} IS NOT NULL AND ${t.summaryRecordedAt} IS NOT NULL)`,
     ),
   ],
-);
+).enableRLS();
 export const materialVersions = pgTable(
   "material_versions",
   {
@@ -139,7 +139,7 @@ export const materialVersions = pgTable(
       "fictional_example",
     ]),
   ],
-);
+).enableRLS();
 
 /** Keep a reference to the exact material version a record was based on. */
 export const applicationMaterialForeignKey = (caseId: AnyPgColumn, version: AnyPgColumn) =>
@@ -167,7 +167,7 @@ export const materialVersionAnswers = pgTable(
     unique("material_version_answers_question_key").on(t.caseId, t.materialVersion, t.questionId),
     nonNegativeCheck("material_version_answers_position_check", t.position),
   ],
-);
+).enableRLS();
 export const materialVersionEvidence = pgTable(
   "material_version_evidence",
   {
@@ -186,7 +186,7 @@ export const materialVersionEvidence = pgTable(
     nonNegativeCheck("material_version_evidence_position_check", t.position),
     positiveCheck("material_version_evidence_version_check", t.evidenceVersion),
   ],
-);
+).enableRLS();
 export const materialDrafts = pgTable(
   "material_drafts",
   {
@@ -202,6 +202,7 @@ export const materialDrafts = pgTable(
     requested: text().notNull(),
     reason: text().notNull(),
     revision: integer().notNull(),
+    updatedAt: recordedAt("updated_at"),
   },
   (t) => [
     foreignKey({
@@ -217,7 +218,7 @@ export const materialDrafts = pgTable(
     enumCheck("material_drafts_kind_check", t.kind, ["correction", "revision"]),
     nonNegativeCheck("material_drafts_revision_check", t.revision),
   ],
-);
+).enableRLS();
 export const materialDraftAnswers = pgTable(
   "material_draft_answers",
   {
@@ -234,7 +235,7 @@ export const materialDraftAnswers = pgTable(
     unique("material_draft_answers_question_key").on(t.caseId, t.questionId),
     nonNegativeCheck("material_draft_answers_position_check", t.position),
   ],
-);
+).enableRLS();
 
 // Receipts survive deletion so a lost creation response cannot create a second case.
 export const applicationCreationReceipts = pgTable(
@@ -245,9 +246,10 @@ export const applicationCreationReceipts = pgTable(
       .references(() => organizations.id),
     requestId: uuid("request_id").notNull(),
     publicId: text("case_id").notNull(),
+    recordedAt: recordedAt(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.requestId] })],
-);
+).enableRLS();
 
 const applicationFileKey = (column: AnyPgColumn) =>
   sql`${column} ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'`;
@@ -309,7 +311,7 @@ export const applicationPdfs = pgTable(
       sql`((${t.sample} IS NOT NULL AND ${t.objectKey} IS NULL AND ${t.sha256} IS NULL) OR (${t.sample} IS NULL AND ${t.objectKey} IS NOT NULL AND ${t.sha256} IS NOT NULL)) IS TRUE`,
     ),
   ],
-);
+).enableRLS();
 
 // Keys removed from application_pdfs, including cascade from a round, case, or demo.
 // The operator cleanup command deletes the objects and then these rows.

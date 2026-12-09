@@ -108,6 +108,9 @@ export const reviewRequests = pgTable(
     index("review_requests_contact_idx").on(t.organizationId, t.contactId),
     index("review_requests_material_idx").on(t.caseId, t.applicationVersion),
     index("review_requests_criteria_idx").on(t.criteriaRoundPublicId, t.criteriaVersion),
+    uniqueIndex("review_requests_outstanding_key")
+      .on(t.caseId, t.contactId)
+      .where(sql`${t.status} = 'outstanding'`),
     enumCheck("review_requests_status_check", t.status, ["outstanding", "received", "cancelled"]),
     nonNegativeCheck("review_requests_position_check", t.position),
     check(
@@ -141,7 +144,7 @@ export const reviewRequests = pgTable(
         AND (${t.status} = 'cancelled' OR ${t.closedCause} IS NULL)`,
     ),
   ],
-);
+).enableRLS();
 
 export const assessments = pgTable(
   "assessments",
@@ -175,7 +178,7 @@ export const assessments = pgTable(
     check("assessments_previous_check", sql`${t.previousId} IS NULL OR ${t.previousId} <> ${t.id}`),
     nonNegativeCheck("assessments_position_check", t.position),
   ],
-);
+).enableRLS();
 
 export const assessmentVersions = pgTable(
   "assessment_versions",
@@ -256,7 +259,7 @@ export const assessmentVersions = pgTable(
       { user: t.recorderUserId },
     ),
   ],
-);
+).enableRLS();
 
 export const assessmentVersionObservations = pgTable(
   "assessment_version_observations",
@@ -284,7 +287,7 @@ export const assessmentVersionObservations = pgTable(
     check("assessment_version_observations_criterion_check", sql`length(${t.criterion}) <= 200`),
     check("assessment_version_observations_text_check", sql`length(${t.text}) <= 5000`),
   ],
-);
+).enableRLS();
 
 export const reviewStates = pgTable(
   "review_states",
@@ -295,4 +298,4 @@ export const reviewStates = pgTable(
     revision: optimisticRevision(),
   },
   (t) => [nonNegativeCheck("review_states_revision_check", t.revision)],
-);
+).enableRLS();

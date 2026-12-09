@@ -1,4 +1,4 @@
-import { act, render as renderBase, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as renderBase, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode, ReactElement } from "react";
 import { createPortal } from "react-dom";
@@ -76,6 +76,24 @@ it("validates and submits from the keyboard without form layout configuration", 
   await user.keyboard("{Meta>}{Enter}{/Meta}");
 
   await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith({ title: "Useful evidence" }));
+});
+
+it.each([
+  ["active composition", { isComposing: true }],
+  ["Safari composition confirmation", { isComposing: false, keyCode: 229 }],
+])("ignores Mod+Enter during %s", async (_scenario, composition) => {
+  const user = userEvent.setup();
+  const save = vi.fn(async () => null);
+  render(<Example save={save} />);
+  await user.click(screen.getByRole("button", { name: "Write" }));
+  const title = screen.getByRole("textbox", { name: "Title" });
+  await user.type(title, "Useful evidence");
+
+  const submitted = vi.fn();
+  screen.getByRole("form", { name: "Review" }).addEventListener("submit", submitted);
+  fireEvent.keyDown(title, { key: "Enter", metaKey: true, ...composition });
+
+  expect(submitted).not.toHaveBeenCalled();
 });
 
 it("keeps a pending dialog open and preserves the draft and recovery after failure", async () => {

@@ -190,6 +190,7 @@ const writeIntakeApplication = async (
       requested: draft.content.requested,
       reason: draft.reason,
       revision: values.revision,
+      updatedAt: sql`statement_timestamp()`,
     };
     await db
       .insert(materialDrafts)

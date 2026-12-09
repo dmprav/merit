@@ -41,11 +41,36 @@ const subtleDigest = defineRule({
   },
 });
 
+const keyboardComposition = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Use the shared composition check for keyboard events." },
+    messages: {
+      useHelper: "Use isComposing from @merit/ui/is-composing to handle Safari IME keys.",
+    },
+  },
+  createOnce(context) {
+    return {
+      MemberExpression(node) {
+        if (propertyName(node) === "isComposing") {
+          context.report({ node, messageId: "useHelper" });
+        }
+      },
+      Property(node) {
+        if (node.parent.type === "ObjectPattern" && propertyName(node) === "isComposing") {
+          context.report({ node, messageId: "useHelper" });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "merit-architecture" },
   rules: {
     "business-server-role": businessServerRole,
     "feature-view-date-formatting": featureViewDateFormatting,
+    "keyboard-composition": keyboardComposition,
     "subtle-digest": subtleDigest,
   },
 });

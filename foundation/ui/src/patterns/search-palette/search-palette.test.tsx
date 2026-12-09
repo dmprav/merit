@@ -62,14 +62,34 @@ const Palette = (props: Partial<React.ComponentProps<typeof SearchPalette>>) => 
 };
 
 describe("search palette", () => {
-  it("does not dismiss on Escape during IME composition", () => {
-    const onEscape = vi.fn();
-    render(<Palette onEscape={onEscape} />);
+  it.each([
+    ["active composition", { isComposing: true }],
+    ["Safari composition cancellation", { isComposing: false, keyCode: 229 }],
+  ])(
+    "lets Escape handle %s without dismissing or clearing the search",
+    async (_scenario, composition) => {
+      const onEscape = vi.fn();
+      const onOpenChange = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <SearchPaletteDialog title="Search the workspace" defaultOpen onOpenChange={onOpenChange}>
+          <Palette onEscape={onEscape} />
+        </SearchPaletteDialog>,
+      );
+      const search = screen.getByRole("searchbox");
+      await user.type(search, "Harbour");
 
-    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape", isComposing: true });
+      expect(fireEvent.keyDown(search, { key: "Escape", ...composition })).toBe(true);
 
-    expect(onEscape).not.toHaveBeenCalled();
-  });
+      expect(search).toHaveValue("Harbour");
+      expect(onEscape).not.toHaveBeenCalled();
+      expect(onOpenChange).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(search, { key: "Escape" });
+
+      expect(onEscape).toHaveBeenCalledOnce();
+    },
+  );
 
   it("renders each group under its heading with real links and a note below its rows", () => {
     render(<Palette />);

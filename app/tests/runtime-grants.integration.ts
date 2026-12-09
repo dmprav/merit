@@ -264,6 +264,7 @@ const sharedColumnUpdates: Record<string, string[]> = {
     "requested",
     "reason",
     "revision",
+    "updated_at",
   ],
   memberships: ["version"],
   organization_invitations: ["delivery"],

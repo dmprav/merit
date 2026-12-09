@@ -57,4 +57,4 @@ export const auditEvents = pgTable(
       .where(sql`${table.assignmentId} IS NOT NULL`),
     positiveCheck("audit_events_format_version_check", table.formatVersion),
   ],
-);
+).enableRLS();

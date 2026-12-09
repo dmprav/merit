@@ -30,7 +30,9 @@ manager and response date belong to the assessment task beneath its heading.
 Occasional, consequential actions—reporting a possible conflict and withdrawing—sit
 in **More actions**. Before acceptance, a bounded invitation leads with the task
 title, then the application identity, requester, response date, and response actions.
-Application material remains unavailable until acceptance. Authorized submission
+Application material remains unavailable until acceptance. When acceptance removes
+the focused button, **Your assessment** receives focus. A reviewer who moved to
+another control while acceptance was pending keeps that focus. Authorized submission
 answers use the same reading component as the manager's intake view; each caller
 retains its own material source and access checks.
 

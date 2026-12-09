@@ -151,9 +151,11 @@ const setup = (fixtures: PreviewFixtures = {}) => {
   });
 };
 
-const record = (kind: string, id: string, version: string) => ({ kind, id, version });
+const record = (kind: string, id: unknown, version: string) => ({ kind, id, version });
 
-const proposed = (kind: string) => ({ kind, requestId, version: "proposed" });
+const generatedId: unknown = expect.stringMatching(/^[0-9a-f-]{36}$/);
+
+const proposed = (kind: string) => ({ kind, requestId: generatedId, version: "proposed" });
 
 const round = record("round", roundId, "1");
 const intake = record("application", applicationId, "2");
@@ -178,11 +180,11 @@ const draftInput = { assignmentId, commandId, expectedDraftRevision: 10 };
 const example = (
   input: Record<string, unknown>,
   targets: (ReturnType<typeof record> | ReturnType<typeof proposed>)[],
-  addedRevisions: Record<string, unknown> = {},
-) => ({ input, targets, addedRevisions });
+  boundFields: Record<string, unknown> = {},
+) => ({ input, targets, boundFields });
 
 const writes = {
-  create_funding_round: example({ requestId, title }, [proposed("round")]),
+  create_funding_round: example({ title }, [proposed("round")], { requestId: generatedId }),
   edit_funding_round: example({ roundId, change: { section: "details", title } }, [round], {
     expectedPreparationRevision: 1,
   }),
@@ -191,7 +193,9 @@ const writes = {
     record("application", applicationId, "5"),
   ]),
   delete_funding_round: example({ roundId, expectedPreparationRevision: 1 }, [round]),
-  create_application: example({ roundId, requestId, title }, [round, proposed("application")]),
+  create_application: example({ roundId, title }, [round, proposed("application")], {
+    requestId: generatedId,
+  }),
   edit_application: example(
     { applicationId, change: { action: "save_content", content: { title }, contactId } },
     [intake, contact],
@@ -211,7 +215,9 @@ const writes = {
   ),
   reinstate_application: example({ ...intakeInput, reason: "Reopened" }, [intake]),
   delete_application: example(intakeInput, [intake]),
-  create_contact: example({ contactId, details }, [record("contact", contactId, "new")]),
+  create_contact: example({ details }, [record("contact", generatedId, "new")], {
+    contactId: generatedId,
+  }),
   update_contact: example({ contactId, details }, [contact]),
   archive_contact: example(archiveInput, [contact]),
   restore_contact: example(archiveInput, [contact]),
@@ -272,7 +278,7 @@ const writes = {
     { applicationId },
     [record("application", applicationId, "application version 8, criteria version 9")],
     {
-      runId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      runId: generatedId,
       expectedApplicationVersion: 8,
       expectedCriteriaVersion: 9,
     },
@@ -327,14 +333,14 @@ const stalePrecondition = (value: unknown) => {
 
 it.each(Object.entries(writes))(
   "binds %s to its affected records and revisions",
-  async (name, { input, targets, addedRevisions }) => {
+  async (name, { input, targets, boundFields }) => {
     const catalog = setup();
     const { result, preview } = await catalog.preview(name, input);
     expect(result.status).toBe("ok");
     assert(preview);
     expect(preview.targets.map(({ label: _label, ...identity }) => identity)).toEqual(targets);
     expect(preview.effects.length).toBeGreaterThan(0);
-    const bound = { ...input, workspaceSlug, ...addedRevisions };
+    const bound = { ...input, workspaceSlug, ...boundFields };
     expect(preview.input).toEqual(bound);
     for (const [key, value] of Object.entries(bound)) {
       if (key.startsWith("expected")) {

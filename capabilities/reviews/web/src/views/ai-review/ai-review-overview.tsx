@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type RefCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFormat } from "@merit/i18n/format";
@@ -37,7 +37,7 @@ export const AiReviewOverview = ({
       <Stack gap={3}>
         {latest ? (
           <JudgmentChoice
-            ref={(element) => work.reading.registerTrigger(latest.id, element)}
+            ref={(element) => work.reading.registerOverviewTrigger(element)}
             onPress={() => onSelect(latest.id)}
             author={t("author")}
             authorIcon="assistant"
@@ -127,7 +127,13 @@ const SharedLimit = ({ retryAt, prepared }: { retryAt: string; prepared: boolean
   );
 };
 
-const RunFailure = ({ work }: { work: AiReviewWork }) => {
+const RunFailure = ({
+  work,
+  returnFocusToRun,
+}: {
+  work: AiReviewWork;
+  returnFocusToRun: RefCallback<HTMLButtonElement>;
+}) => {
   const { t } = useTranslation("aiReview");
   const { failure } = work;
   if (!failure || failure.kind === "not_available") {
@@ -139,13 +145,23 @@ const RunFailure = ({ work }: { work: AiReviewWork }) => {
       tone="danger"
       role="alert"
       actions={
-        failure.kind === "unconfirmed" || (work.awaitingCurrent && work.refreshError) ? (
+        failure.kind === "unconfirmed" ? (
           <>
-            <Button variant="quiet" isDisabled={work.pending} onPress={() => void work.refresh()}>
+            <Button
+              ref={returnFocusToRun}
+              variant="quiet"
+              isDisabled={work.pending}
+              onPress={() => void work.refresh()}
+            >
               {t("refresh")}
             </Button>
             {work.retry && (
-              <Button variant="quiet" isDisabled={work.pending} onPress={() => void work.retry?.()}>
+              <Button
+                ref={returnFocusToRun}
+                variant="quiet"
+                isDisabled={work.pending}
+                onPress={() => void work.retry?.()}
+              >
                 {t("retrySubmission")}
               </Button>
             )}
@@ -182,12 +198,15 @@ const RunStatus = ({ work }: { work: AiReviewWork }) => {
 
 const useRunControlFocus = (onLeave: (hadFocus: boolean) => void) => {
   const button = useRef<HTMLButtonElement | null>(null);
-  const cancelButton = useRef<HTMLButtonElement | null>(null);
-  const registerCancel = useCallback((element: HTMLButtonElement | null) => {
-    if (!element && cancelButton.current === document.activeElement) {
-      button.current?.focus();
+  const returnFocusToRun = useCallback<RefCallback<HTMLButtonElement>>((element) => {
+    if (!element) {
+      return;
     }
-    cancelButton.current = element;
+    return () => {
+      if (element === document.activeElement) {
+        button.current?.focus();
+      }
+    };
   }, []);
 
   const registerRun = (element: HTMLButtonElement | null) => {
@@ -199,7 +218,7 @@ const useRunControlFocus = (onLeave: (hadFocus: boolean) => void) => {
     }
   };
 
-  return { registerRun, registerCancel };
+  return { registerRun, returnFocusToRun };
 };
 
 const RunControl = ({
@@ -212,9 +231,9 @@ const RunControl = ({
 }) => {
   const { t } = useTranslation("aiReview");
   const { failure, pending, provider, reviews } = work;
-  const { registerRun, registerCancel } = useRunControlFocus(onLeave);
+  const { registerRun, returnFocusToRun } = useRunControlFocus(onLeave);
   const latest = reviews[0];
-  const runDisabled = pending || work.running || work.awaitingCurrent;
+  const runDisabled = pending || work.running;
   // One button keeps its place, and focus, through a run and a retry.
   const label = work.running
     ? t("running")
@@ -231,7 +250,7 @@ const RunControl = ({
         </Text>
       )}
       <RunStatus work={work} />
-      <RunFailure work={work} />
+      <RunFailure work={work} returnFocusToRun={returnFocusToRun} />
       <div>
         <Button
           ref={registerRun}
@@ -245,7 +264,7 @@ const RunControl = ({
         </Button>
         {work.cancel && (
           <Button
-            ref={registerCancel}
+            ref={returnFocusToRun}
             variant="quiet"
             aria-disabled={pending}
             onPress={pending ? undefined : () => void work.cancel?.()}

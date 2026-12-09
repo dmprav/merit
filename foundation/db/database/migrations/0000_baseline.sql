@@ -47,6 +47,7 @@ CREATE TABLE "application_creation_receipts" (
 	"organization_id" text NOT NULL,
 	"request_id" uuid NOT NULL,
 	"case_id" text NOT NULL,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "application_creation_receipts_organization_id_request_id_pk" PRIMARY KEY("organization_id","request_id")
 );
 --> statement-breakpoint
@@ -101,6 +102,7 @@ CREATE TABLE "material_drafts" (
 	"requested" text NOT NULL,
 	"reason" text NOT NULL,
 	"revision" integer NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "material_drafts_base_material_version_check" CHECK ("material_drafts"."base_material_version" > 0),
 	CONSTRAINT "material_drafts_kind_check" CHECK ("material_drafts"."kind" IN ('correction', 'revision')),
 	CONSTRAINT "material_drafts_revision_check" CHECK ("material_drafts"."revision" >= 0),
@@ -380,6 +382,7 @@ CREATE TABLE "reviewer_command_receipts" (
 	"command_id" uuid NOT NULL,
 	"action" text NOT NULL,
 	"result_revision" integer NOT NULL,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "reviewer_command_receipts_assignment_id_command_id_pk" PRIMARY KEY("assignment_id","command_id"),
 	CONSTRAINT "reviewer_command_receipts_action_check" CHECK ("reviewer_command_receipts"."action" IN ('invite', 'cancel', 'reinstate', 'clear_conflict', 'resend', 'retry_notification', 'accept', 'decline', 'report_conflict', 'submit')),
 	CONSTRAINT "reviewer_command_receipts_revision_check" CHECK ("reviewer_command_receipts"."result_revision" >= 0)
@@ -581,6 +584,7 @@ CREATE TABLE "round_creation_receipts" (
 	"organization_id" text NOT NULL,
 	"request_id" uuid NOT NULL,
 	"round_id" text NOT NULL,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "round_creation_receipts_organization_id_request_id_pk" PRIMARY KEY("organization_id","request_id")
 );
 --> statement-breakpoint
@@ -779,9 +783,9 @@ ALTER TABLE "review_states" ADD CONSTRAINT "review_states_case_id_application_ca
 ALTER TABLE "criteria_version_items" ADD CONSTRAINT "criteria_version_items_round_id_version_criteria_versions_round_id_version_fk" FOREIGN KEY ("round_id","version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "criteria_versions" ADD CONSTRAINT "criteria_versions_round_id_funding_rounds_id_fk" FOREIGN KEY ("round_id") REFERENCES "public"."funding_rounds"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "funding_rounds" ADD CONSTRAINT "funding_rounds_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "funding_rounds" ADD CONSTRAINT "funding_rounds_manager_user_id_app_users_id_fk" FOREIGN KEY ("manager_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "funding_rounds" ADD CONSTRAINT "funding_rounds_manager_user_id_app_users_id_fk" FOREIGN KEY ("manager_user_id") REFERENCES "public"."app_users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "round_creation_receipts" ADD CONSTRAINT "round_creation_receipts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "guest_sessions" ADD CONSTRAINT "guest_sessions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "guest_sessions" ADD CONSTRAINT "guest_sessions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "application_cases_contact_idx" ON "application_cases" USING btree ("organization_id","contact_id");--> statement-breakpoint
 CREATE INDEX "application_cases_current_material_idx" ON "application_cases" USING btree ("id","material_version");--> statement-breakpoint
 CREATE INDEX "application_pdfs_round_idx" ON "application_pdfs" USING btree ("organization_id","round_id","case_id");--> statement-breakpoint
@@ -859,13 +863,13 @@ ALTER TABLE funding_rounds ADD CONSTRAINT funding_rounds_current_criteria_fk
   FOREIGN KEY (id, criteria_version) REFERENCES criteria_versions(round_id, version) DEFERRABLE INITIALLY DEFERRED;
 ALTER TABLE assessments ADD CONSTRAINT assessments_previous_fk
   FOREIGN KEY (case_id, previous_id) REFERENCES assessments(case_id, id);
-CREATE UNIQUE INDEX review_requests_outstanding_key ON review_requests(case_id, contact_id) WHERE status = 'outstanding';
+CREATE UNIQUE INDEX "review_requests_outstanding_key" ON "review_requests" USING btree ("case_id","contact_id") WHERE "review_requests"."status" = 'outstanding';
 --> statement-breakpoint
 -- Only the inserting transaction can see a recording marker. Its deferred trigger removes it
 -- before commit. No transaction identifier survives to collide after wraparound or restore.
 -- A version's tuple location is stable for the transaction: its parent is immutable and the
 -- insert holds a relation lock that prevents rewrites. Application roles have no table grants.
-CREATE TABLE version_recordings (
+CREATE UNLOGGED TABLE version_recordings (
   parent_table oid NOT NULL,
   parent_row tid NOT NULL,
   CONSTRAINT version_recordings_parent_table_parent_row_pk PRIMARY KEY (parent_table, parent_row)
@@ -2218,10 +2222,14 @@ BEGIN
 END $$;
 --> statement-breakpoint
 CREATE TRIGGER ai_reviews_immutable BEFORE UPDATE OR DELETE ON ai_reviews FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
-CREATE TRIGGER ai_review_sections_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_sections FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
-CREATE TRIGGER ai_review_items_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_items FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
-CREATE TRIGGER ai_review_citations_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_citations FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
-CREATE TRIGGER ai_review_questions_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_questions FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+CREATE TRIGGER ai_review_sections_recording AFTER INSERT ON ai_review_sections FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+CREATE TRIGGER ai_review_sections_immutable BEFORE UPDATE OR DELETE ON ai_review_sections FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+CREATE TRIGGER ai_review_items_recording AFTER INSERT ON ai_review_items FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+CREATE TRIGGER ai_review_items_immutable BEFORE UPDATE OR DELETE ON ai_review_items FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+CREATE TRIGGER ai_review_citations_recording AFTER INSERT ON ai_review_citations FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+CREATE TRIGGER ai_review_citations_immutable BEFORE UPDATE OR DELETE ON ai_review_citations FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+CREATE TRIGGER ai_review_questions_recording AFTER INSERT ON ai_review_questions FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+CREATE TRIGGER ai_review_questions_immutable BEFORE UPDATE OR DELETE ON ai_review_questions FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 --> statement-breakpoint
 CREATE TABLE "provider_admissions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,

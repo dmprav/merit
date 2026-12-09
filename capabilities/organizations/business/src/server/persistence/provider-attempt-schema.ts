@@ -74,7 +74,7 @@ export const aiProviderAttempts = pgTable(
       sql`${t.cachedInputTokens} IS NULL OR (${t.inputTokens} IS NOT NULL AND ${t.cachedInputTokens} <= ${t.inputTokens})`,
     ),
   ],
-);
+).enableRLS();
 
 // A demo can expire or be reset before the spending window ends. Only its attribution is
 // cleared on deletion; its charge continues to count toward the deployment's budget.
@@ -93,4 +93,4 @@ export const aiProviderSpend = pgTable(
     index("ai_provider_spend_demo_organization_idx").on(t.demoOrganizationId),
     nonNegativeCheck("ai_provider_spend_amount_check", t.amountMicros),
   ],
-);
+).enableRLS();

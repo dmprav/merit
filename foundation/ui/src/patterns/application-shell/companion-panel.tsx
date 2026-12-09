@@ -10,6 +10,7 @@ import {
 
 import { FrameBody, FrameFooter, FrameHeader, FrameRoot } from "../../components/dialog/frame";
 import { ModalFrame } from "../../components/dialog/modal-frame";
+import { isComposing } from "../../foundations/is-composing";
 import { pushQuery, useMediaQuery } from "../../foundations/viewport";
 import styles from "./companion-panel.module.css";
 import { companionWidthLimits, clampWidth, ResizeSeparator } from "./companion-resize";
@@ -105,7 +106,7 @@ const PanelBody = ({
 /** Escape reaches the panel only when no menu or popup inside it has used it. */
 const closeOnEscape = (onClose: () => void) => (event: KeyboardEvent<HTMLElement>) => {
   // Escape that cancels an IME composition belongs to the composition, as in the modal sheet.
-  if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+  if (event.key === "Escape" && !isComposing(event.nativeEvent)) {
     onClose();
   }
 };

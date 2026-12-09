@@ -882,8 +882,9 @@ it("gives changed aggregate facts a new evidence reference while preserving the 
 
 it("distinguishes a proposed round from the public record id assigned on creation", async () => {
   const { catalog, ops } = setup();
-  const prepared = await catalog.preview("create_funding_round", { requestId, title: "Spring" });
+  const prepared = await catalog.preview("create_funding_round", { title: "Spring" });
   assert(prepared.preview);
+  const { requestId } = prepared.preview.input;
   expect(prepared.preview.targets).toEqual([
     { kind: "round", requestId, label: "Spring", version: "proposed" },
   ]);
@@ -892,6 +893,10 @@ it("distinguishes a proposed round from the public record id assigned on creatio
     status: "ok",
     roundId: applicationId,
   });
+  expect(ops.rounds.createRound).toHaveBeenCalledExactlyOnceWith(
+    actor,
+    expect.objectContaining({ workspaceSlug, requestId, title: "Spring" }),
+  );
 });
 
 it.each(["invited", "accepted"])(
@@ -1059,7 +1064,58 @@ it("previews an AI review run with its application and criteria versions and its
   expect(ops.reviews.startAiReviewRun).not.toHaveBeenCalled();
 });
 
-it("generates a run identity for the approved action, keeps it for a stored retry and never takes the model's", async () => {
+it.each([
+  {
+    name: "create_contact",
+    idField: "contactId",
+    copiedId: contactId,
+    input: { details: { name: "New Person", email: "new@example.test", affiliation: "" } },
+  },
+  {
+    name: "create_funding_round",
+    idField: "requestId",
+    copiedId: requestId,
+    input: { title: "Autumn" },
+  },
+  {
+    name: "create_application",
+    idField: "requestId",
+    copiedId: requestId,
+    input: { roundId: applicationId, title: "Second proposal" },
+  },
+])(
+  "binds a server-generated identity to $name through refresh and retry",
+  async ({ name, idField, copiedId, input }) => {
+    const { catalog, ops } = setup();
+    vi.mocked(ops.grantmaking.readRound, { deep: true, partial: true }).mockResolvedValue({
+      status: "ok",
+      round: { roundId: applicationId, title: "Community grants", preparationRevision: 1 },
+    });
+
+    const listed = (await catalog.list()).find((tool) => tool.name === name);
+    assert(listed);
+    expect(listed.inputSchema.properties).not.toHaveProperty(idField);
+    expect(listed.inputSchema.required ?? []).not.toContain(idField);
+    expect(listed.description).not.toContain(idField);
+
+    const { preview } = await catalog.preview(name, { ...input, [idField]: copiedId });
+    assert(preview);
+    const id = preview.input[idField];
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(id).not.toBe(copiedId);
+    expect(preview.targets).toContainEqual(
+      expect.objectContaining(idField === "contactId" ? { id } : { requestId: id }),
+    );
+
+    const next = await catalog.preview(name, input);
+    expect(next.preview?.input[idField]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(next.preview?.input[idField]).not.toBe(id);
+    expect((await catalog.preview(name, preview.input, "refresh")).preview).toEqual(preview);
+    expect((await catalog.preview(name, preview.input, "retry")).preview).toEqual(preview);
+  },
+);
+
+it("generates a run identity for a new AI review and preserves it when refreshing approval", async () => {
   const { catalog } = aiReviewSetup();
   const { preview } = await catalog.preview("run_ai_review", { applicationId });
   assert(preview);
@@ -1071,7 +1127,6 @@ it("generates a run identity for the approved action, keeps it for a stored retr
   expect(listed?.description).not.toMatch(/runId|get_ai_review_run/);
   expect(listed?.inputSchema.properties).toHaveProperty("applicationId");
   expect(listed?.inputSchema.properties).not.toHaveProperty("runId");
-  // Previewing the same input again, as a retry does, keeps the identity.
   expect(
     (await catalog.preview("run_ai_review", preview.input, "refresh")).preview?.input.runId,
   ).toBe(runId);

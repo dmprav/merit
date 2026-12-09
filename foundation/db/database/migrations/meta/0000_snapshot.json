@@ -284,7 +284,7 @@
           "value": "(\"application_cases\".\"summary_author_user_id\" IS NULL AND \"application_cases\".\"summary_author_name\" IS NULL AND \"application_cases\".\"summary_recorded_at\" IS NULL) OR (\"application_cases\".\"summary_author_user_id\" IS NOT NULL AND \"application_cases\".\"summary_author_name\" IS NOT NULL AND \"application_cases\".\"summary_recorded_at\" IS NOT NULL)"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.application_creation_receipts": {
       "name": "application_creation_receipts",
@@ -307,6 +307,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {},
@@ -330,7 +337,7 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.application_pdfs": {
       "name": "application_pdfs",
@@ -566,7 +573,7 @@
           "value": "\"application_pdfs\".\"object_key\" ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.material_draft_answers": {
       "name": "material_draft_answers",
@@ -635,7 +642,7 @@
           "value": "\"material_draft_answers\".\"position\" >= 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.material_drafts": {
       "name": "material_drafts",
@@ -701,6 +708,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {
@@ -767,7 +781,7 @@
           "value": "\"material_drafts\".\"revision\" >= 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.material_version_answers": {
       "name": "material_version_answers",
@@ -842,7 +856,7 @@
           "value": "\"material_version_answers\".\"position\" >= 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.material_version_evidence": {
       "name": "material_version_evidence",
@@ -909,7 +923,7 @@
           "value": "\"material_version_evidence\".\"evidence_version\" > 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.material_versions": {
       "name": "material_versions",
@@ -1080,7 +1094,7 @@
           "value": "\"material_versions\".\"source_kind\" IN ('recorded_external', 'fictional_example')"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.pending_file_deletions": {
       "name": "pending_file_deletions",
@@ -1478,7 +1492,7 @@
           "value": "\"audit_events\".\"format_version\" > 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.contacts": {
       "name": "contacts",
@@ -1579,7 +1593,7 @@
           "value": "\"contacts\".\"email\" = lower(btrim(\"contacts\".\"email\"))"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.committee_decision_versions": {
       "name": "committee_decision_versions",
@@ -1799,7 +1813,7 @@
           "value": "((\"committee_decision_versions\".\"provenance_interface\" IS NULL AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (\"committee_decision_versions\".\"actor_user_id\" IS NOT NULL AND ((\"committee_decision_versions\".\"provenance_interface\" IN ('web', 'assistant') AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (\"committee_decision_versions\".\"provenance_interface\" = 'mcp' AND \"committee_decision_versions\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.decision_condition_confirmations": {
       "name": "decision_condition_confirmations",
@@ -1886,7 +1900,7 @@
           "value": "\"decision_condition_confirmations\".\"outcome\" IN ('Fund with conditions')"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.grant_navigation_pins": {
       "name": "grant_navigation_pins",
@@ -2121,7 +2135,7 @@
           "value": "\"grant_navigation_pins\".\"position\" >= 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.access_request_limits": {
       "name": "access_request_limits",
@@ -2335,7 +2349,7 @@
           "value": "\"assistant_consents\".\"scope\" IN ('merit_ai')"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.assistant_conversations": {
       "name": "assistant_conversations",
@@ -2562,7 +2576,7 @@
           "value": "NOT \"assistant_conversations\".\"stopped_by_consent\" OR \"assistant_conversations\".\"status\" IN ('stopped','unavailable')"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.demo_entry_limits": {
       "name": "demo_entry_limits",
@@ -2782,7 +2796,7 @@
           "value": "\"memberships\".\"administration\" <> 'owner' OR \"memberships\".\"role\" = 'program_manager'"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.organizations": {
       "name": "organizations",
@@ -2886,7 +2900,7 @@
           "value": "\"organizations\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(\"organizations\".\"slug\") <= 80 AND \"organizations\".\"slug\" NOT IN ('sign-in', 'organizations')"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.provider_admissions": {
       "name": "provider_admissions",
@@ -3007,7 +3021,7 @@
           "value": "\"provider_admissions\".\"finished_at\" IS NULL OR \"provider_admissions\".\"finished_at\" >= \"provider_admissions\".\"started_at\""
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_provider_attempts": {
       "name": "ai_provider_attempts",
@@ -3225,7 +3239,7 @@
           "value": "\"ai_provider_attempts\".\"completed_at\" IS NULL OR \"ai_provider_attempts\".\"completed_at\" >= \"ai_provider_attempts\".\"started_at\""
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.organization_invitations": {
       "name": "organization_invitations",
@@ -3494,7 +3508,7 @@
           "value": "\"organization_invitations\".\"expires_at\" > \"organization_invitations\".\"created_at\""
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.recommendation_versions": {
       "name": "recommendation_versions",
@@ -3708,7 +3722,7 @@
           "value": "((\"recommendation_versions\".\"provenance_interface\" IS NULL AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"actor_user_id\" IS NOT NULL AND ((\"recommendation_versions\".\"provenance_interface\" IN ('web', 'assistant') AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"provenance_interface\" = 'mcp' AND \"recommendation_versions\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.review_assignments": {
       "name": "review_assignments",
@@ -4021,7 +4035,7 @@
           "value": "\"review_assignments\".\"email\" = lower(btrim(\"review_assignments\".\"email\"))"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.reviewer_command_receipts": {
       "name": "reviewer_command_receipts",
@@ -4050,6 +4064,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {},
@@ -4082,7 +4103,7 @@
           "value": "\"reviewer_command_receipts\".\"result_revision\" >= 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.reviewer_draft_observations": {
       "name": "reviewer_draft_observations",
@@ -4153,7 +4174,7 @@
           "value": "length(\"reviewer_draft_observations\".\"text\") <= 5000"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.reviewer_drafts": {
       "name": "reviewer_drafts",
@@ -4249,7 +4270,7 @@
           "value": "length(\"reviewer_drafts\".\"note\") <= 2000"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.reviewer_messages": {
       "name": "reviewer_messages",
@@ -4433,7 +4454,7 @@
           "value": "\"reviewer_messages\".\"status\" IN ('pending', 'sent', 'failed')"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_review_citations": {
       "name": "ai_review_citations",
@@ -4593,7 +4614,7 @@
           "value": "(\n        \"ai_review_citations\".\"source\" in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')\n        and \"ai_review_citations\".\"part\" is null\n      ) or (\n        \"ai_review_citations\".\"source\" not in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')\n        and (\"ai_review_citations\".\"part\" is null or \"ai_review_citations\".\"part\" in ('question', 'response'))\n      )"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_review_items": {
       "name": "ai_review_items",
@@ -4674,7 +4695,7 @@
           "value": "length(\"ai_review_items\".\"text\") <= 2000"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_review_questions": {
       "name": "ai_review_questions",
@@ -4739,7 +4760,7 @@
           "value": "length(\"ai_review_questions\".\"text\") <= 2000"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_review_run_leases": {
       "name": "ai_review_run_leases",
@@ -4900,7 +4921,7 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_review_runs": {
       "name": "ai_review_runs",
@@ -5197,7 +5218,7 @@
           "value": "((\"ai_review_runs\".\"provenance_interface\" IS NULL AND \"ai_review_runs\".\"provenance_client_id\" IS NULL) OR (((\"ai_review_runs\".\"provenance_interface\" IN ('web', 'assistant') AND \"ai_review_runs\".\"provenance_client_id\" IS NULL) OR (\"ai_review_runs\".\"provenance_interface\" = 'mcp' AND \"ai_review_runs\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_review_sections": {
       "name": "ai_review_sections",
@@ -5268,7 +5289,7 @@
           "value": "length(\"ai_review_sections\".\"criterion_title\") <= 200"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_reviews": {
       "name": "ai_reviews",
@@ -5600,7 +5621,7 @@
           "value": "((\"ai_reviews\".\"provenance_interface\" IS NULL AND \"ai_reviews\".\"provenance_client_id\" IS NULL) OR (((\"ai_reviews\".\"provenance_interface\" IN ('web', 'assistant') AND \"ai_reviews\".\"provenance_client_id\" IS NULL) OR (\"ai_reviews\".\"provenance_interface\" = 'mcp' AND \"ai_reviews\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.assessment_version_observations": {
       "name": "assessment_version_observations",
@@ -5687,7 +5708,7 @@
           "value": "length(\"assessment_version_observations\".\"text\") <= 5000"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.assessment_versions": {
       "name": "assessment_versions",
@@ -5994,7 +6015,7 @@
           "value": "((\"assessment_versions\".\"recorder_provenance_interface\" IS NULL AND \"assessment_versions\".\"recorder_provenance_client_id\" IS NULL) OR (\"assessment_versions\".\"recorder_user_id\" IS NOT NULL AND ((\"assessment_versions\".\"recorder_provenance_interface\" IN ('web', 'assistant') AND \"assessment_versions\".\"recorder_provenance_client_id\" IS NULL) OR (\"assessment_versions\".\"recorder_provenance_interface\" = 'mcp' AND \"assessment_versions\".\"recorder_provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.assessments": {
       "name": "assessments",
@@ -6219,7 +6240,7 @@
           "value": "\"assessments\".\"previous_id\" IS NULL OR \"assessments\".\"previous_id\" <> \"assessments\".\"id\""
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.review_requests": {
       "name": "review_requests",
@@ -6463,6 +6484,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "review_requests_outstanding_key": {
+          "name": "review_requests_outstanding_key",
+          "columns": [
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"review_requests\".\"status\" = 'outstanding'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -6545,7 +6588,7 @@
           "value": "(\"review_requests\".\"status\" <> 'outstanding' OR \"review_requests\".\"closed_by_user_id\" IS NULL)\n        AND (\"review_requests\".\"status\" <> 'cancelled' OR \"review_requests\".\"closed_by_user_id\" IS NOT NULL)\n        AND (\"review_requests\".\"status\" = 'cancelled' OR \"review_requests\".\"closed_cause\" IS NULL)"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.review_states": {
       "name": "review_states",
@@ -6586,7 +6629,7 @@
           "value": "\"review_states\".\"revision\" >= 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.criteria_version_items": {
       "name": "criteria_version_items",
@@ -6665,7 +6708,7 @@
           "value": "length(btrim(\"criteria_version_items\".\"title\")) > 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.criteria_versions": {
       "name": "criteria_versions",
@@ -6717,7 +6760,7 @@
           "value": "\"criteria_versions\".\"version\" > 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.funding_rounds": {
       "name": "funding_rounds",
@@ -6880,7 +6923,7 @@
           "tableTo": "app_users",
           "columnsFrom": ["manager_user_id"],
           "columnsTo": ["id"],
-          "onDelete": "no action",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -6919,7 +6962,7 @@
           "value": "\"funding_rounds\".\"budget_established\" = (\"funding_rounds\".\"budget_minor_units\" IS NOT NULL)"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.round_creation_receipts": {
       "name": "round_creation_receipts",
@@ -6942,6 +6985,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {},
@@ -6965,7 +7015,7 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.app_users": {
       "name": "app_users",
@@ -7085,7 +7135,7 @@
           "tableTo": "app_users",
           "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -7209,7 +7259,7 @@
           "value": "length(btrim(\"assistant_actions\".\"action_id\")) > 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.assistant_dependencies": {
       "name": "assistant_dependencies",
@@ -7309,7 +7359,7 @@
           "value": "(\"assistant_dependencies\".\"kind\" = 'assignment') = (\"assistant_dependencies\".\"assignment_id\" IS NOT NULL) AND (\"assistant_dependencies\".\"kind\" = 'assignment') = (\"assistant_dependencies\".\"evidence\" IS NOT NULL) AND (\"assistant_dependencies\".\"active\" IS NULL OR (\"assistant_dependencies\".\"kind\" = 'assignment' AND \"assistant_dependencies\".\"active\"))"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.assistant_messages": {
       "name": "assistant_messages",
@@ -7411,7 +7461,7 @@
           "value": "\"assistant_messages\".\"position\" >= 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.assistant_sources": {
       "name": "assistant_sources",
@@ -7482,7 +7532,7 @@
           "value": "length(btrim(\"assistant_sources\".\"citation_key\")) > 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.assistant_message_citations": {
       "name": "assistant_message_citations",
@@ -7559,7 +7609,7 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.ai_provider_spend": {
       "name": "ai_provider_spend",
@@ -7643,7 +7693,7 @@
           "value": "\"ai_provider_spend\".\"amount_micros\" >= 0"
         }
       },
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     }
   },
   "enums": {},
