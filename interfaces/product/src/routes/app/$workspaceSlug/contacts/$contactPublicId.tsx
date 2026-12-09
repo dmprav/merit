@@ -61,9 +61,7 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/contacts/$con
     );
     return { title: page.status === "ok" ? page.contact.name || page.contact.email : undefined };
   },
-  staleTime: 0,
   gcTime: 0,
-  headers: () => ({ "Cache-Control": "private, no-store" }),
   head: ({ loaderData, match: { context } }) =>
     grantWorkPageHead(context.locale, { title: loaderData?.title, fallback: "page.contact" }),
   component: ContactRoutePage,

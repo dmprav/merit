@@ -68,9 +68,7 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/rounds/$round
 
     return { title: page.status === "ok" ? page.round.title : undefined };
   },
-  staleTime: 0,
   gcTime: 0,
-  headers: () => ({ "Cache-Control": "private, no-store" }),
   head: ({ loaderData, match: { context } }) =>
     grantWorkPageHead(context.locale, { title: loaderData?.title, fallback: "page.round" }),
   component: RoundPage,
