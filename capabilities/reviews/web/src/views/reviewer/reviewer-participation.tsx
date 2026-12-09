@@ -1,6 +1,15 @@
-import { type ReactNode, type RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 
+import {
+  Form,
+  FormActions,
+  FormDialog,
+  FormTextField,
+  RetainedDraftNotice,
+  useForm,
+} from "@merit/forms";
 import { useFormat } from "@merit/i18n/format";
 import { Button } from "@merit/ui/button";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
@@ -144,5 +153,107 @@ const ParticipationActions = ({
         </Button>
       </Inline>
     </Stack>
+  );
+};
+
+export const useConflictReport = (
+  work: ReviewerWork,
+  heading: RefObject<HTMLHeadingElement | null>,
+) => {
+  const { t } = useTranslation("reviewer");
+  const [open, setOpen] = useState(false);
+  const { form, submission } = useForm({
+    defaultValues: { note: "" },
+    schema: z.object({ note: z.string().trim().min(1, t("conflictRequired")).max(2000) }),
+    onSubmit: async ({ note }) => {
+      if (await work.respond("report_conflict", note)) {
+        form.reset();
+        setOpen(false);
+      }
+      return null;
+    },
+    submitErrorMessage: t("unavailable"),
+  });
+  const retained = !work.canRespond("report_conflict") && (
+    <form.Subscribe selector={(state) => state.values.note}>
+      {(note) =>
+        note.trim() && (
+          <RetainedDraftNotice
+            autoFocus
+            title={t("unsavedConflictReport")}
+            message={t("reportUnavailable")}
+            textToCopy={note}
+            onDiscard={() => {
+              form.reset();
+              if (open) {
+                setOpen(false);
+              } else {
+                heading.current?.focus();
+              }
+            }}
+          >
+            {note}
+          </RetainedDraftNotice>
+        )
+      }
+    </form.Subscribe>
+  );
+  return { form, submission, retained, open, setOpen };
+};
+
+export const ConflictDialog = ({
+  work,
+  report,
+}: {
+  work: ReviewerWork;
+  report: ReturnType<typeof useConflictReport>;
+}) => {
+  const { t } = useTranslation("reviewer");
+  const { form, submission, retained, open: isOpen, setOpen: onOpenChange } = report;
+  const errorKey = work.error;
+  const status = {
+    ...submission,
+    isSubmitting: submission.isSubmitting || work.busy,
+    error: errorKey ? t(errorKey) : submission.error,
+  };
+  return (
+    <FormDialog
+      title={t("conflict")}
+      context={work.page.assignment.applicationTitle}
+      trigger={null}
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      isDismissDisabled={status.isSubmitting}
+    >
+      {retained || (
+        <Form
+          label={t("conflict")}
+          submission={status}
+          actions={
+            <FormActions
+              submission={status}
+              onCancel={() => onOpenChange(false)}
+              cancelLabel={t("close")}
+              submitLabel={t("report")}
+              submittingLabel={t("working")}
+            />
+          }
+        >
+          <p>{t("conflictEffect")}</p>
+          <form.Field name="note">
+            {(field) => (
+              <FormTextField
+                field={field}
+                label={t("conflictNote")}
+                isRequired
+                multiline
+                rows={3}
+                maxLength={2000}
+              />
+            )}
+          </form.Field>
+        </Form>
+      )}
+    </FormDialog>
   );
 };
