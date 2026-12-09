@@ -1,10 +1,9 @@
 import type { Decision, DecisionOutcome } from "@merit/decisions/domain";
 import { fromMinorUnits, toDecimal } from "@merit/money";
-import type { Recommendation } from "@merit/recommendations/domain";
 
-import type { DecisionDraft } from "../../contracts/decisions";
+import type { DecisionDraft, ManagerRecommendation } from "../../contracts/decisions";
 
-const recommendedOutcome = (position: Recommendation["position"]): DecisionOutcome =>
+const recommendedOutcome = (position: ManagerRecommendation["position"]): DecisionOutcome =>
   position === "Fund with a condition" ? "Fund with conditions" : position;
 
 /**
@@ -13,7 +12,7 @@ const recommendedOutcome = (position: Recommendation["position"]): DecisionOutco
  */
 export const decisionDraft = (
   decision: Decision | null,
-  recommendation: Recommendation | null,
+  recommendation: ManagerRecommendation | null,
 ): DecisionDraft => {
   if (decision) {
     return {

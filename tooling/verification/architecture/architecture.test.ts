@@ -16,7 +16,12 @@ const vp = join(dirname(vpPackage), "bin/vp");
 const oxlint = join(dirname(createRequire(vpPackage).resolve("oxlint/package.json")), "bin/oxlint");
 const resultSchema = z.object({
   diagnostics: z.array(
-    z.object({ code: z.string(), message: z.string(), help: z.string().nullish() }),
+    z.object({
+      code: z.string(),
+      filename: z.string(),
+      message: z.string(),
+      help: z.string().nullish(),
+    }),
   ),
 });
 const source = "capabilities/grantmaking/web/src/views/probe.ts";
@@ -2308,6 +2313,46 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       },
       crossCapabilityMessage,
     );
+  });
+
+  test("capability direction covers business, web, and AI packages", async () => {
+    const report = await check(
+      {
+        ...extractedCapabilityFiles,
+        "capabilities/reviews/web/package.json": JSON.stringify({
+          name: "@merit/reviews-web",
+          type: "module",
+          exports: { ".": "./src/index.ts" },
+        }),
+        "capabilities/reviews/web/src/index.ts": "export const judgment = 1;",
+        "capabilities/grantmaking/ai/package.json": JSON.stringify({
+          name: "@merit/grantmaking-ai",
+          type: "module",
+          exports: { ".": "./src/index.ts" },
+        }),
+        "capabilities/grantmaking/ai/src/index.ts": "export const tools = 1;",
+        "capabilities/recommendations/business/src/domain/probe.ts":
+          'export type { Value } from "@merit/reviews/domain";',
+        "capabilities/recommendations/web/src/probe-business.ts":
+          'export type { Value } from "@merit/reviews/domain";',
+        "capabilities/recommendations/web/src/probe-web.ts":
+          'export { judgment } from "@merit/reviews-web";',
+        "capabilities/recommendations/ai/src/probe.ts":
+          'export { tools } from "@merit/grantmaking-ai";',
+        "capabilities/recommendations/web/src/allowed.ts":
+          'export type { Value as Round } from "@merit/rounds/domain"; export type { Value } from "@merit/recommendations/domain";',
+        "capabilities/recommendations/web/tests/scenario.integration.ts":
+          'export { judgment } from "@merit/reviews-web";',
+      },
+      crossCapabilityMessage,
+    );
+
+    expect(report.diagnostics.map(({ filename }) => filename).toSorted()).toEqual([
+      "capabilities/recommendations/ai/src/probe.ts",
+      "capabilities/recommendations/business/src/domain/probe.ts",
+      "capabilities/recommendations/web/src/probe-business.ts",
+      "capabilities/recommendations/web/src/probe-web.ts",
+    ]);
   });
 
   test.each([

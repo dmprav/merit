@@ -5,20 +5,20 @@ import type { DecisionVersion } from "@merit/decisions/domain";
 import { Section } from "@merit/ui/sections";
 import { useEventToast } from "@merit/ui/toast";
 
-import type { DecisionData } from "../../contracts/decisions";
+import type { DecisionData, ManagerRecommendation } from "../../contracts/decisions";
 import { useDecision } from "../../controllers/decisions/use-decision";
 import { DecisionEditor } from "./decision-editor";
 import { DecisionSummary } from "./decision-summary";
 
-type ApplicationDecisionProps = Pick<
-  ComponentProps<typeof DecisionEditor>,
+type ApplicationDecisionProps<Recommendation extends ManagerRecommendation> = Pick<
+  ComponentProps<typeof DecisionEditor<Recommendation>>,
   "application" | "round" | "renderRecommendation" | "onClose" | "children"
 > & {
   applicationKey: string;
   data: DecisionData;
 };
 
-export const ApplicationDecision = ({
+export const ApplicationDecision = <Recommendation extends ManagerRecommendation>({
   applicationKey,
   application,
   round,
@@ -26,7 +26,7 @@ export const ApplicationDecision = ({
   data,
   onClose,
   children,
-}: ApplicationDecisionProps) => {
+}: ApplicationDecisionProps<Recommendation>) => {
   const { t } = useTranslation("committeeDecisions");
   const { draft, conflict, saved, unchanged, save, updateDraft, ready } = useDecision(
     applicationKey,

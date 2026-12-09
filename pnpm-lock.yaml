@@ -1354,9 +1354,6 @@ importers:
       '@merit/query':
         specifier: workspace:*
         version: link:../../../foundation/query
-      '@merit/recommendations':
-        specifier: workspace:*
-        version: link:../../recommendations/business
       '@merit/ui':
         specifier: workspace:*
         version: link:../../../foundation/ui

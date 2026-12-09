@@ -32,10 +32,10 @@ const directionRules = capabilityGroups.flatMap((group, index) =>
     }
     return forbid(
       {
-        element: { path: `capabilities/${from}/business` },
+        element: { path: `capabilities/${from}/*` },
         file: { categories: { noneOf: ["composition-test"] } },
       },
-      { element: { path: targets.map((name) => `capabilities/${name}/business`) } },
+      { element: { path: targets.map((name) => `capabilities/${name}/*`) } },
       "Capability server imports require an approved consumer and public entry.",
     );
   }),
@@ -126,6 +126,7 @@ export const policies = [
     },
     "Business persistence schemas can only be imported from persistence.",
   ),
+  ...directionRules,
   forbid(
     {
       element: {
@@ -146,7 +147,6 @@ export const policies = [
     { element: { type: "business", path: "!{{ from.element.path }}" } },
     "Capability server imports require an approved consumer and public entry.",
   ),
-  ...directionRules,
   forbid(
     { element: { type: "foundation" } },
     { element: { type: ["ai", "business", "web", "interface", "app"] } },

@@ -10,13 +10,17 @@ import type {
   DecisionInput,
   DecisionVersion,
 } from "@merit/decisions/domain";
-import type { MoneyData } from "@merit/money";
-import type { Recommendation } from "@merit/recommendations/domain";
+import type { Money, MoneyData } from "@merit/money";
 
-export type DecisionApplication = Pick<
-  IntakeApplication,
-  "title" | "intakeStatus" | "withdrawal"
-> & {
+export type ManagerRecommendation = {
+  position: "Fund" | "Fund with a condition" | "Defer";
+  allocation: Money;
+  reasoning: string;
+};
+
+export type DecisionApplication<
+  Recommendation extends ManagerRecommendation = ManagerRecommendation,
+> = Pick<IntakeApplication, "title" | "intakeStatus" | "withdrawal"> & {
   managerRecommendation: Recommendation | null;
 };
 
