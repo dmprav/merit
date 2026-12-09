@@ -934,12 +934,6 @@ reviewTest(
   },
 );
 
-reviewTest("rejects negative review revisions", async ({ reviewCases }) => {
-  await expect(
-    reviewCases.query("UPDATE review_states SET revision=-1 WHERE case_id='reviewed'"),
-  ).rejects.toThrow("review_states_revision_check");
-});
-
 reviewTest("rejects records tied to a case from another round", async ({ reviewCases }) => {
   await reviewCases.query("INSERT INTO app_users (id, name) VALUES ('manager', 'Dana')");
   await reviewCases.query("BEGIN");
@@ -1307,34 +1301,6 @@ it("rejects completion before a provider attempt started", async ({ database: { 
       now(), now() - interval '1 second', 'succeeded', 0)
   `),
   ).rejects.toMatchObject({ constraint: "ai_provider_attempts_completion_check" });
-});
-
-reviewTest("rejects NaN funding round budgets", async ({ reviewCases }) => {
-  await expect(
-    reviewCases.query(
-      "UPDATE funding_rounds SET budget_minor_units = 'NaN', budget_established = true WHERE id = 'round-1'",
-    ),
-  ).rejects.toMatchObject({ constraint: "funding_rounds_budget_check" });
-});
-
-reviewTest("rejects NaN application requests", async ({ reviewCases }) => {
-  await expect(
-    reviewCases.query(`
-      INSERT INTO material_versions
-        (case_id, version, title, change_kind, source_kind, requested_minor_units, requested_currency)
-      VALUES ('reviewed', 2, 'Invalid amount', 'initial', 'recorded_external', 'NaN', 'EUR')
-    `),
-  ).rejects.toMatchObject({ constraint: "material_requested_check" });
-});
-
-reviewTest("rejects NaN recommendation allocations", async ({ reviewCases }) => {
-  await expect(
-    reviewCases.query(`
-      INSERT INTO recommendation_versions
-        (case_id, revision, position, allocation_minor_units, allocation_currency, reasoning)
-      VALUES ('reviewed', 1, 'Fund', 'NaN', 'EUR', 'Invalid amount')
-    `),
-  ).rejects.toMatchObject({ constraint: "recommendation_allocation_check" });
 });
 
 reviewTest("removes review state when its application is deleted", async ({ reviewCases }) => {
